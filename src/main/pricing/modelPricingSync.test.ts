@@ -18,6 +18,71 @@ function pricingRow(overrides: Partial<ModelPricing> & Pick<ModelPricing, "model
 }
 
 describe("syncModelPricingFromRemote", () => {
+  function mockManifest(updatedAt: string) {
+    return vi.fn(async () => new Response(JSON.stringify({
+      updatedAt,
+      pricing: [pricingRow({ modelId: "example-model" })],
+    })));
+  }
+
+  it("uses the built-in default catalog when the hosted catalog is older", async () => {
+    const upsertModelPricing = vi.fn();
+
+    await expect(syncModelPricingFromRemote({
+      remoteUrl: DEFAULT_MODEL_PRICING_REMOTE_URL,
+      historyStore: { upsertModelPricing },
+      bundledDefault: true,
+      fetchImpl: mockManifest("2026-06-18"),
+    })).resolves.toMatchObject({ ok: true });
+
+    expect(upsertModelPricing).toHaveBeenCalledWith(expect.objectContaining({ modelId: "gpt-6.2-sol" }));
+    expect(upsertModelPricing).not.toHaveBeenCalledWith(expect.objectContaining({ modelId: "example-model" }));
+  });
+
+  it("uses the built-in default catalog when the first check is offline", async () => {
+    const upsertModelPricing = vi.fn();
+
+    await expect(syncModelPricingFromRemote({
+      remoteUrl: DEFAULT_MODEL_PRICING_REMOTE_URL,
+      historyStore: { upsertModelPricing },
+      bundledDefault: true,
+      fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+    })).resolves.toMatchObject({ ok: true });
+
+    expect(upsertModelPricing).toHaveBeenCalledWith(expect.objectContaining({ modelId: "gpt-6.2-sol" }));
+  });
+
+  it("does not replace a newer installed default catalog while offline", async () => {
+    const upsertModelPricing = vi.fn();
+
+    await expect(syncModelPricingFromRemote({
+      remoteUrl: DEFAULT_MODEL_PRICING_REMOTE_URL,
+      historyStore: { upsertModelPricing, getPricingManifestUpdatedAt: () => "2099-01-01" },
+      bundledDefault: true,
+      fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+    })).resolves.toMatchObject({ ok: true, unchanged: true });
+
+    expect(upsertModelPricing).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [DEFAULT_MODEL_PRICING_REMOTE_URL, "2099-01-01"],
+    ["https://example.com/custom.json", "2026-06-18"],
+  ])("uses the remote catalog from %s dated %s", async (remoteUrl, updatedAt) => {
+    const upsertModelPricing = vi.fn();
+
+    await expect(syncModelPricingFromRemote({
+      remoteUrl,
+      historyStore: { upsertModelPricing },
+      bundledDefault: true,
+      fetchImpl: mockManifest(updatedAt),
+    })).resolves.toMatchObject({ ok: true, imported: 1 });
+
+    expect(upsertModelPricing).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ modelId: "example-model" }),
+    );
+  });
+
   it("imports current remote pricing rows and records local history snapshots", async () => {
     const upsertModelPricing = vi.fn();
     const upsertModelPricingHistory = vi.fn();

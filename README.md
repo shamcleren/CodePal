@@ -53,9 +53,7 @@ CodePal is a dashboard, not a middleman. The agents you already use stay in char
 |:---:|:---:|
 | ![CodePal Analytics](docs/assets/analytics-overview.png) | ![CodePal Work Review](docs/assets/work-review.png) |
 
-| Local Provider Gateway |
 |:---:|
-| ![CodePal Provider Gateway](docs/assets/settings-focus.png) |
 
 ## What You Get
 
@@ -66,7 +64,6 @@ CodePal is a dashboard, not a middleman. The agents you already use stay in char
 - **Daily Work Review**: recent sessions grouped by day and project so finished, running, and waiting work can be reviewed quickly.
 - **Work health and Attention signals**: waiting sessions, context pressure, unrecovered failures, and follow-up needs rise to the top.
 - **Session history persistence**: normalized activity history stored locally and restored across app restarts.
-- **Local Provider Gateway**: connect supported desktop clients to third-party providers while keeping real provider tokens inside CodePal.
 - **Capability-gated local operations**: notifications, click-to-navigate, terminal message delivery, integration repair, and local action surfaces stay user-triggered.
 - **Bilingual UI**: English and Simplified Chinese, following your system language by default.
 

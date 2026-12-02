@@ -1,6 +1,6 @@
 # Workspace refresh
 
-CodePal has four paths: Sessions for live activity, Subscription Quotas for provider-reported allowances, Analytics for local token/cost history, and Work Review for what happened. Session search works across displayed titles, projects, providers and models. A desktop sidebar becomes a compact top navigation below 761 px. Settings do not sit in the main data flow. No gateway or provider authentication behavior was added by the redesign.
+CodePal has four paths: Sessions for live activity, Subscription Quotas for provider-reported allowances, Analytics for local token/cost history, and Work Review for what happened. Session search works across displayed titles, projects, providers and models. A desktop sidebar becomes a compact top navigation below 761 px. Settings do not sit in the main data flow. The request proxy and its remote-report workflow have been retired. Startup only attempts to restore routes previously written by CodePal when the managed route is still selected. Quota pins are local preferences; Codex and Antigravity are refreshed using their official installed tools, while Cursor opens the official dashboard without cookie access.
 
 ## Dependency change policy
 

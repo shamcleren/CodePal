@@ -951,3 +951,45 @@ export function inspectProviderGatewayClientSetup(options: {
       : "Codex config.toml exists but does not match current CodePal Gateway settings.",
   };
 }
+
+// Migration only: unwind settings owned by the removed CodePal gateway. An unrelated
+// or manually switched provider is deliberately left untouched, even with old state.
+export function restoreRetiredGatewayClients(
+  status: ProviderGatewayStatus,
+  homeDir: string,
+  now = Date.now,
+): string[] {
+  const failures: string[] = [];
+  function attempt(name: string, restore: () => void) {
+    try { restore(); } catch { failures.push(name); }
+  }
+
+  attempt("Claude Desktop", () => {
+    const meta = readClaudeMeta(homeDir);
+    if (!meta.appliedId || !Object.hasOwn(meta, "codePalPreviousAppliedId")
+        || !meta.entries?.some((entry) => entry.id === meta.appliedId && entry.name === CLAUDE_CONFIG_NAME)
+        || claudeConfigId(findClaudeConfigPath(homeDir, status)) !== meta.appliedId) return;
+    restoreClaudeDesktop(status, homeDir, now);
+  });
+
+  attempt("Claude CLI", () => {
+    const configPath = claudeCliSettingsPath(homeDir);
+    if (!fs.existsSync(configPath)) return;
+    const settings = JSON.parse(fs.readFileSync(configPath, "utf8")) as { env?: Record<string, unknown> };
+    if (settings.env?.ANTHROPIC_BASE_URL !== status.claudeDesktop.baseUrl
+        || settings.env?.ANTHROPIC_AUTH_TOKEN !== status.claudeDesktop.apiKey) return;
+    restoreClaudeCliGatewayEnv(status, homeDir, now);
+  });
+
+  attempt("Codex", () => {
+    const configPath = codexConfigPath(homeDir);
+    if (!fs.existsSync(configPath)) return;
+    const contents = fs.readFileSync(configPath, "utf8");
+    if (codexRootValue(contents, "model_provider") !== "codepal"
+        || !contents.includes(CODEX_PROVIDER_BLOCK_START) || !contents.includes(CODEX_PROVIDER_BLOCK_END)) return;
+    const saved = readCodexGatewayRestoreState(homeDir);
+    if (!saved) throw new Error("Missing CodePal-owned restore state");
+    restoreCodexDesktop(status, homeDir, now);
+  });
+  return failures;
+}

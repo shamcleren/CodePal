@@ -34,7 +34,7 @@ describe("App", () => {
     expect(html).not.toContain("Err ");
     expect(html).toContain("Sessions");
     // Locale-dependent text: en or zh-CN depending on test environment
-    expect(html.includes("Provider Gateway")).toBe(true);
+    expect(html.includes("Provider Gateway")).toBe(false);
     expect(html).toContain("app-shell");
     expect(html).toContain("app-header__meta");
     expect(html).toContain("app-header__actions");
@@ -117,13 +117,6 @@ describe("App", () => {
     expect(source).not.toContain("setRows(rowsFromSessions(sessions, resolvedLocale));");
   });
 
-  it("switches Provider Gateway providers through the dedicated status-returning IPC", () => {
-    const source = fs.readFileSync(path.join(__dirname, "App.tsx"), "utf8");
-
-    expect(source).toContain(".selectProviderGatewayProvider(providerId)");
-    expect(source).not.toContain("updateAppSettings({ providerGateway: { activeProvider: providerId } })");
-  });
-
   it("keeps integration refresh scoped to integration diagnostics", () => {
     const source = fs.readFileSync(path.join(__dirname, "App.tsx"), "utf8");
     const refreshStart = source.indexOf("function refreshIntegrations(");
@@ -156,19 +149,5 @@ describe("App", () => {
     expect(updateSource).toContain("appSettingsSaveSequence.current === requestId");
   });
 
-  it("saves CodeBuddy quota domain settings and refreshes quota diagnostics", () => {
-    const source = fs.readFileSync(path.join(__dirname, "App.tsx"), "utf8");
-    const panelStart = source.indexOf("<CodeBuddyQuotaPanel");
-    const panelSource = source.slice(panelStart, source.indexOf("<DisplayPreferencesPanel", panelStart));
 
-    expect(panelSource).toContain("onSaveConfig={(patch) =>");
-    expect(panelSource).toContain("const { refreshIntervalMinutes, ...codePatch } = patch");
-    expect(panelSource).toContain("refreshIntervalMinutes,");
-    expect(panelSource).toContain("codebuddy: {");
-    expect(panelSource).toContain("code: codePatch");
-    expect(panelSource).toContain("enterprise: {");
-    expect(panelSource).toContain("enabled: false");
-    expect(panelSource).toContain('quotaEndpoint: ""');
-    expect(panelSource).toContain("refreshCodeBuddyQuotaStatus()");
-  });
 });

@@ -1,8 +1,192 @@
 {
   "currency": "USD",
   "unit": "per_1m_tokens",
-  "updatedAt": "2026-06-18",
+  "updatedAt": "2026-12-02",
   "pricing": [
+    {
+      "modelId": "gpt-6.2-astra",
+      "displayName": "GPT-6.2 Astra",
+      "inputPerMillion": "8",
+      "outputPerMillion": "40",
+      "cacheReadPerMillion": "0.40",
+      "cacheCreationPerMillion": "10"
+    },
+    {
+      "modelId": "gpt-6.2-sol",
+      "displayName": "GPT-6.2 Sol",
+      "inputPerMillion": "2",
+      "outputPerMillion": "10",
+      "cacheReadPerMillion": "0.10",
+      "cacheCreationPerMillion": "2.50"
+    },
+    {
+      "modelId": "gpt-6.1-sol",
+      "displayName": "GPT-6.1 Sol",
+      "inputPerMillion": "2",
+      "outputPerMillion": "10",
+      "cacheReadPerMillion": "0.10",
+      "cacheCreationPerMillion": "2.50"
+    },
+    {
+      "modelId": "gpt-6.1-terra",
+      "displayName": "GPT-6.1 Terra",
+      "inputPerMillion": "1",
+      "outputPerMillion": "5",
+      "cacheReadPerMillion": "0.05",
+      "cacheCreationPerMillion": "1.25"
+    },
+    {
+      "modelId": "gpt-6-astra",
+      "displayName": "GPT-6 Astra",
+      "inputPerMillion": "10",
+      "outputPerMillion": "50",
+      "cacheReadPerMillion": "1",
+      "cacheCreationPerMillion": "12.50"
+    },
+    {
+      "modelId": "gpt-6-luna",
+      "displayName": "GPT-6 Luna",
+      "inputPerMillion": "0.10",
+      "outputPerMillion": "0.50",
+      "cacheReadPerMillion": "0.01",
+      "cacheCreationPerMillion": "0.125"
+    },
+    {
+      "modelId": "gpt-6-sol",
+      "displayName": "GPT-6 Sol",
+      "inputPerMillion": "2",
+      "outputPerMillion": "10",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "2.50"
+    },
+    {
+      "modelId": "gpt-5.6-sol",
+      "displayName": "GPT-5.6 Sol",
+      "inputPerMillion": "5",
+      "outputPerMillion": "30",
+      "cacheReadPerMillion": "0.50",
+      "cacheCreationPerMillion": "6.25"
+    },
+    {
+      "modelId": "gpt-5.6-terra",
+      "displayName": "GPT-5.6 Terra",
+      "inputPerMillion": "2",
+      "outputPerMillion": "12",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "2.50"
+    },
+    {
+      "modelId": "gpt-5.6-luna",
+      "displayName": "GPT-5.6 Luna",
+      "inputPerMillion": "0.20",
+      "outputPerMillion": "1.20",
+      "cacheReadPerMillion": "0.02",
+      "cacheCreationPerMillion": "0.25"
+    },
+    {
+      "modelId": "claude-fable-5-2",
+      "displayName": "Claude Fable 5.2",
+      "inputPerMillion": "8",
+      "outputPerMillion": "40",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "10"
+    },
+    {
+      "modelId": "claude-fable-5-1",
+      "displayName": "Claude Fable 5.1",
+      "inputPerMillion": "10",
+      "outputPerMillion": "50",
+      "cacheReadPerMillion": "0.25",
+      "cacheCreationPerMillion": "12.50"
+    },
+    {
+      "modelId": "claude-opus-5-5",
+      "displayName": "Claude Opus 5.5",
+      "inputPerMillion": "4",
+      "outputPerMillion": "20",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "5"
+    },
+    {
+      "modelId": "claude-opus-5",
+      "displayName": "Claude Opus 5",
+      "inputPerMillion": "5",
+      "outputPerMillion": "25",
+      "cacheReadPerMillion": "0.50",
+      "cacheCreationPerMillion": "6.25"
+    },
+    {
+      "modelId": "claude-sonnet-5-5",
+      "displayName": "Claude Sonnet 5.5",
+      "inputPerMillion": "2",
+      "outputPerMillion": "10",
+      "cacheReadPerMillion": "0.10",
+      "cacheCreationPerMillion": "2.50"
+    },
+    {
+      "modelId": "claude-haiku-5-5",
+      "displayName": "Claude Haiku 5.5",
+      "inputPerMillion": "0.10",
+      "outputPerMillion": "0.50",
+      "cacheReadPerMillion": "0.01",
+      "cacheCreationPerMillion": "0.125"
+    },
+    {
+      "modelId": "gemini-4-carbon",
+      "displayName": "Gemini 4 Carbon",
+      "inputPerMillion": "4",
+      "outputPerMillion": "20",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "gemini-4-argon",
+      "displayName": "Gemini 4 Argon",
+      "inputPerMillion": "4",
+      "outputPerMillion": "20",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "gemini-4-neon",
+      "displayName": "Gemini 4 Neon",
+      "inputPerMillion": "3",
+      "outputPerMillion": "15",
+      "cacheReadPerMillion": "0.15",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "gemini-4-hydrogen",
+      "displayName": "Gemini 4 Hydrogen",
+      "inputPerMillion": "1.50",
+      "outputPerMillion": "7.50",
+      "cacheReadPerMillion": "0.075",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "deepseek-flash",
+      "displayName": "DeepSeek Flash",
+      "inputPerMillion": "0.30",
+      "outputPerMillion": "1.20",
+      "cacheReadPerMillion": "0.006",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "deepseek-v4-flash",
+      "displayName": "DeepSeek V4 Flash (API alias)",
+      "inputPerMillion": "0.30",
+      "outputPerMillion": "1.20",
+      "cacheReadPerMillion": "0.006",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "deepseek-v4-pro",
+      "displayName": "DeepSeek V4 Pro",
+      "inputPerMillion": "1.32",
+      "outputPerMillion": "3.96",
+      "cacheReadPerMillion": "0.044",
+      "cacheCreationPerMillion": "0"
+    },
     {
       "modelId": "claude-fable-5",
       "displayName": "Claude Fable 5",
@@ -76,38 +260,6 @@
       "cacheCreationPerMillion": "0"
     },
     {
-      "modelId": "mimo-v2.5",
-      "displayName": "MiMo V2.5",
-      "inputPerMillion": "0.14",
-      "outputPerMillion": "0.28",
-      "cacheReadPerMillion": "0.0028",
-      "cacheCreationPerMillion": "0"
-    },
-    {
-      "modelId": "mimo-v2.5-pro",
-      "displayName": "MiMo V2.5 Pro",
-      "inputPerMillion": "0.22",
-      "outputPerMillion": "0.45",
-      "cacheReadPerMillion": "0.0032",
-      "cacheCreationPerMillion": "0.02"
-    },
-    {
-      "modelId": "deepseek-v4-flash",
-      "displayName": "DeepSeek V4 Flash",
-      "inputPerMillion": "0.14",
-      "outputPerMillion": "0.28",
-      "cacheReadPerMillion": "0.0028",
-      "cacheCreationPerMillion": "0"
-    },
-    {
-      "modelId": "deepseek-v4-pro",
-      "displayName": "DeepSeek V4 Pro",
-      "inputPerMillion": "0.45",
-      "outputPerMillion": "1.40",
-      "cacheReadPerMillion": "0.0050",
-      "cacheCreationPerMillion": "0.12"
-    },
-    {
       "modelId": "MiniMax-M3",
       "displayName": "MiniMax M3",
       "inputPerMillion": "0.30",
@@ -122,6 +274,30 @@
       "outputPerMillion": "1.28",
       "cacheReadPerMillion": "0.032",
       "cacheCreationPerMillion": "0.40"
+    },
+    {
+      "modelId": "kimi-k3.1-pro",
+      "displayName": "Kimi K3.1 Pro",
+      "inputPerMillion": "2",
+      "outputPerMillion": "10",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "2"
+    },
+    {
+      "modelId": "kimi-k3.1-pro-highspeed",
+      "displayName": "Kimi K3.1 Pro Highspeed",
+      "inputPerMillion": "4",
+      "outputPerMillion": "20",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "4"
+    },
+    {
+      "modelId": "kimi-k3",
+      "displayName": "Kimi K3",
+      "inputPerMillion": "3",
+      "outputPerMillion": "15",
+      "cacheReadPerMillion": "0.30",
+      "cacheCreationPerMillion": "3"
     },
     {
       "modelId": "kimi-k2.6",

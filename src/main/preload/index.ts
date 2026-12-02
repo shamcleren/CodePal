@@ -1,6 +1,6 @@
-import type { AccountQuotaOverview } from "../../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview } from "../../shared/accountQuotaTypes";
 import { contextBridge, ipcRenderer } from "electron";
-import type { AppSettings, AppSettingsPatch, ProviderGatewayConfig } from "../../shared/appSettings";
+import type { AppSettings, AppSettingsPatch } from "../../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../../shared/analyticsTypes";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 import type {
@@ -19,19 +19,6 @@ import type { SessionRecord, SessionJumpTarget } from "../../shared/sessionTypes
 import type { SessionCapabilityManifest, SessionActionType } from "../../shared/capabilityTypes";
 import type { AppUpdateState } from "../../shared/updateTypes";
 import type { UsageOverview, TokenStatsResult, ModelPricing, SessionStatsEntry } from "../../shared/usageTypes";
-import type {
-  CodeBuddyQuotaConnectResult,
-  CodeBuddyQuotaDiagnostics,
-  CodeBuddyQuotaStatus,
-} from "../../shared/codebuddyQuotaTypes";
-import type {
-  ProviderGatewayClientSetupUpdateResult,
-  ProviderGatewayClientSetupTarget,
-  ProviderGatewayStatus,
-  ProviderGatewayProviderUpdateResult,
-  ProviderGatewayProviderSelectResult,
-  ProviderGatewayTokenUpdateResult,
-} from "../../shared/providerGatewayTypes";
 
 contextBridge.exposeInMainWorld("codepal", {
   getSessions() {
@@ -53,11 +40,17 @@ contextBridge.exposeInMainWorld("codepal", {
       ipcRenderer.removeListener(channel, listener);
     };
   },
+  getQuotaMenuPins() {
+    return ipcRenderer.invoke("codepal:get-quota-menu-pins") as Promise<AccountQuotaMenuItem[]>;
+  },
+  setQuotaMenuPins(pins: AccountQuotaMenuItem[]) {
+    return ipcRenderer.invoke("codepal:set-quota-menu-pins", pins) as Promise<AccountQuotaMenuItem[]>;
+  },
   getAccountQuotas(refresh = false) {
     return ipcRenderer.invoke("codepal:get-account-quotas", refresh) as Promise<AccountQuotaOverview>;
   },
-  openCursorQuotaLogin() {
-    return ipcRenderer.invoke("codepal:open-cursor-quota-login") as Promise<void>;
+  openCursorUsageDashboard() {
+    return ipcRenderer.invoke("codepal:open-cursor-usage-dashboard") as Promise<void>;
   },
   openAntigravityCliDocs() {
     return ipcRenderer.invoke("codepal:open-antigravity-cli-docs") as Promise<void>;
@@ -85,18 +78,6 @@ contextBridge.exposeInMainWorld("codepal", {
   getModelPricing() {
     return ipcRenderer.invoke("codepal:get-model-pricing") as Promise<ModelPricing[]>;
   },
-  getCodeBuddyQuotaStatus() {
-    return ipcRenderer.invoke("codepal:get-codebuddy-quota-status") as Promise<CodeBuddyQuotaStatus | null>;
-  },
-  refreshCodeBuddyQuota(endpoint: "code" | "enterprise") {
-    return ipcRenderer.invoke("codepal:refresh-codebuddy-quota", endpoint) as Promise<CodeBuddyQuotaConnectResult | null>;
-  },
-  connectCodeBuddyQuota(endpoint: "code" | "enterprise") {
-    return ipcRenderer.invoke("codepal:connect-codebuddy-quota", endpoint) as Promise<CodeBuddyQuotaConnectResult | null>;
-  },
-  clearCodeBuddyQuotaAuth(endpoint: "code" | "enterprise") {
-    return ipcRenderer.invoke("codepal:clear-codebuddy-quota-auth", endpoint) as Promise<CodeBuddyQuotaDiagnostics | null>;
-  },
   upsertModelPricing(pricing: ModelPricing) {
     return ipcRenderer.invoke("codepal:upsert-model-pricing", pricing) as Promise<void>;
   },
@@ -115,9 +96,6 @@ contextBridge.exposeInMainWorld("codepal", {
   }) {
     return ipcRenderer.invoke("codepal:generate-html-report", startMs, endMs, redactionOptions) as Promise<string>;
   },
-  generateLlmReport(startMs: number, endMs: number, options?: { model?: string; redaction?: { redactSessionTitles?: boolean; redactModelNames?: boolean } }) {
-    return ipcRenderer.invoke("codepal:generate-llm-report", startMs, endMs, options) as Promise<{ ok: boolean; report?: string; error?: string; model: string; estimatedInputTokens: number }>;
-  },
   getAppSettings() {
     return ipcRenderer.invoke("codepal:get-app-settings") as Promise<AppSettings>;
   },
@@ -132,53 +110,6 @@ contextBridge.exposeInMainWorld("codepal", {
   },
   updateAppSettings(settings: AppSettingsPatch) {
     return ipcRenderer.invoke("codepal:update-app-settings", settings) as Promise<AppSettings>;
-  },
-  getProviderGatewayStatus() {
-    return ipcRenderer.invoke(
-      "codepal:get-provider-gateway-status",
-    ) as Promise<ProviderGatewayStatus>;
-  },
-  updateProviderGatewayToken(providerId: string, token: string) {
-    return ipcRenderer.invoke("codepal:update-provider-gateway-token", {
-      providerId,
-      token,
-    }) as Promise<ProviderGatewayTokenUpdateResult>;
-  },
-  updateProviderGatewayProvider(providerId: string, provider: ProviderGatewayConfig) {
-    return ipcRenderer.invoke("codepal:update-provider-gateway-provider", {
-      providerId,
-      provider,
-    }) as Promise<ProviderGatewayProviderUpdateResult>;
-  },
-  selectProviderGatewayProvider(providerId: string) {
-    return ipcRenderer.invoke("codepal:select-provider-gateway-provider", {
-      providerId,
-    }) as Promise<ProviderGatewayProviderSelectResult>;
-  },
-  deleteProviderGatewayProvider(providerId: string) {
-    return ipcRenderer.invoke("codepal:delete-provider-gateway-provider", {
-      providerId,
-    }) as Promise<ProviderGatewayProviderUpdateResult>;
-  },
-  runProviderGatewayHealthCheck() {
-    return ipcRenderer.invoke(
-      "codepal:run-provider-gateway-health-check",
-    ) as Promise<ProviderGatewayStatus>;
-  },
-  startProviderGateway() {
-    return ipcRenderer.invoke(
-      "codepal:start-provider-gateway",
-    ) as Promise<ProviderGatewayStatus>;
-  },
-  stopProviderGateway() {
-    return ipcRenderer.invoke(
-      "codepal:stop-provider-gateway",
-    ) as Promise<ProviderGatewayStatus>;
-  },
-  configureProviderGatewayClient(target: ProviderGatewayClientSetupTarget) {
-    return ipcRenderer.invoke("codepal:configure-provider-gateway-client", {
-      target,
-    }) as Promise<ProviderGatewayClientSetupUpdateResult>;
   },
   getUpdateState() {
     return ipcRenderer.invoke("codepal:get-update-state") as Promise<AppUpdateState>;

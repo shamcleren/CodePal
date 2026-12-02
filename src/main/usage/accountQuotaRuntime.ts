@@ -1,62 +1,93 @@
-import { BrowserWindow, ipcMain, session, shell } from "electron";
-import type { AccountQuotaOverview, AccountQuotaReading } from "../../shared/accountQuotaTypes";
-import { quotaReading, readAntigravityQuota, readCodexQuota } from "./accountQuotaCli";
-import { parseCursorQuota } from "./accountQuotaParsers";
+import { ipcMain, shell } from "electron";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { ACCOUNT_QUOTA_PROVIDERS, normalizeQuotaMenuItems } from "../../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading } from "../../shared/accountQuotaTypes";
+import { readAntigravityQuota, readCodexQuota } from "./accountQuotaCli";
+import { formatQuotaMenu } from "./accountQuotaMenu";
 
 const cursorDashboard = "https://cursor.com/dashboard/usage";
-const cursorUsage = "https://cursor.com/api/usage-summary";
-const cursorPartition = "persist:codepal-cursor-dashboard";
+const refreshInterval = 5 * 60_000;
 
-export function registerAccountQuotaIpc() {
-  const cursorSession = session.fromPartition(cursorPartition);
-  let cursorWindow: BrowserWindow | null = null;
-  let pending: Promise<AccountQuotaOverview> | undefined;
-  let cached: { data: AccountQuotaOverview; receivedAt: number } | undefined;
+export function registerAccountQuotaIpc(options: {
+  preferencesPath: string;
+  onMenuQuotaChange: (title: string, tooltip: string) => void;
+}) {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let menuStarted = false;
+  const cached: Partial<Record<AccountQuotaProvider, { data: AccountQuotaReading; receivedAt: number }>> = {};
+  const pending: Partial<Record<AccountQuotaProvider, Promise<AccountQuotaReading>>> = {};
+  let selections: AccountQuotaMenuItem[] = [];
+  try { selections = normalizeQuotaMenuItems(JSON.parse(readFileSync(options.preferencesPath, "utf8"))); } catch { /* no stored pins */ }
 
-  async function readCursorQuota(): Promise<AccountQuotaReading> {
-    try {
-      const cookies = await cursorSession.cookies.get({
-        url: cursorUsage, name: "WorkosCursorSessionToken",
-      });
-      if (!cookies.length) return { status: "sign-in", windows: [] };
-      // Use only the isolated first-party login. No token import, cross-origin redirect or credential IPC.
-      const response = await cursorSession.fetch(cursorUsage, {
-        credentials: "include", redirect: "error", cache: "no-store",
-        headers: { accept: "application/json" }, signal: AbortSignal.timeout(8_000),
-      });
-      if (response.status === 401 || response.status === 403) return { status: "sign-in", windows: [] };
-      if (response.ok) return quotaReading(parseCursorQuota(await response.json()));
-    } catch { /* unavailable, without exposing response text or credentials */ }
-    return { status: "unavailable", windows: [] };
+  const readers: Record<AccountQuotaProvider, () => Promise<AccountQuotaReading>> = {
+    codex: readCodexQuota, antigravity: readAntigravityQuota,
+    // Cursor's publicly documented usage APIs cover team administrators, not personal subscription quota.
+    cursor: async () => ({ status: "official-dashboard", windows: [] }),
+  };
+
+  function publishMenu() {
+    if (!menuStarted) return;
+    const readings = Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((provider) => [provider, cached[provider]?.data]));
+    const display = formatQuotaMenu(selections, readings, Date.now());
+    options.onMenuQuotaChange(display.title, display.tooltip);
   }
 
-  ipcMain.handle("codepal:get-account-quotas", (_event, refresh: boolean) => {
-    if (pending) return pending;
-    if (cached && Date.now() - cached.receivedAt < (refresh === true ? 10_000 : 60_000)) return cached.data;
-    pending = Promise.all([readCodexQuota(), readCursorQuota(), readAntigravityQuota()])
-      .then(([codex, cursor, antigravity]) => {
-        const data = { codex, cursor, antigravity };
-        cached = { data, receivedAt: Date.now() };
+  async function getReading(provider: AccountQuotaProvider, maxAge: number) {
+    if (pending[provider]) return pending[provider];
+    const previous = cached[provider];
+    if (previous && Date.now() - previous.receivedAt < maxAge) return previous.data;
+    const task = readers[provider]()
+      .catch((): AccountQuotaReading => ({ status: "unavailable", windows: [] }))
+      .then((data) => {
+        cached[provider] = { data, receivedAt: Date.now() };
+        publishMenu();
         return data;
       })
-      .finally(() => { pending = undefined; });
-    return pending;
+      .finally(() => { delete pending[provider]; });
+    pending[provider] = task;
+    return task;
+  }
+
+  function refreshMenu() {
+    publishMenu();
+    for (const provider of new Set(selections.map((item) => item.provider))) {
+      void getReading(provider, refreshInterval - 1_000);
+    }
+  }
+
+  function scheduleMenu() {
+    if (timer) clearInterval(timer);
+    timer = undefined;
+    if (!menuStarted) return;
+    refreshMenu();
+    if (selections.length > 0) {
+      timer = setInterval(refreshMenu, refreshInterval);
+      timer.unref();
+    }
+  }
+
+  ipcMain.handle("codepal:get-account-quotas", async (_event, refresh: boolean) => {
+    const values = await Promise.all(ACCOUNT_QUOTA_PROVIDERS.map((provider) => getReading(provider, refresh === true ? 10_000 : 60_000)));
+    return Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((provider, i) => [provider, values[i]])) as AccountQuotaOverview;
+  });
+  ipcMain.handle("codepal:get-quota-menu-pins", () => selections);
+  ipcMain.handle("codepal:set-quota-menu-pins", (_event, value: unknown) => {
+    const next = normalizeQuotaMenuItems(value);
+    const temporary = `${options.preferencesPath}.tmp`;
+    writeFileSync(temporary, JSON.stringify(next), { mode: 0o600 });
+    renameSync(temporary, options.preferencesPath);
+    selections = next;
+    scheduleMenu();
+    return selections;
   });
 
-  ipcMain.handle("codepal:open-cursor-quota-login", async () => {
-    if (cursorWindow && !cursorWindow.isDestroyed()) {
-      cursorWindow.focus();
-      return;
-    }
-    const window = new BrowserWindow({
-      width: 960, height: 740, title: "Cursor Usage", autoHideMenuBar: true,
-      webPreferences: { partition: cursorPartition, sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
-    cursorWindow = window;
-    window.on("closed", () => { cursorWindow = null; cached = undefined; });
-    try { await window.loadURL(cursorDashboard); } catch { /* window may have been closed while loading */ }
-  });
+  ipcMain.handle("codepal:open-cursor-usage-dashboard", () => shell.openExternal(cursorDashboard));
 
   ipcMain.handle("codepal:open-antigravity-cli-docs", () =>
     shell.openExternal("https://antigravity.google/docs/cli-getting-started"));
+
+  return {
+    startMenu() { menuStarted = true; scheduleMenu(); },
+    stopMenu() { menuStarted = false; scheduleMenu(); },
+  };
 }

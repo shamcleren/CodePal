@@ -78,43 +78,18 @@ describe("preload history bridge", () => {
     expect(typeof api.jumpToSessionTarget).toBe("function");
   });
 
-  it("exposes provider gateway IPC methods to the renderer bridge", async () => {
+  it("exposes read-only quota controls without exposing gateway IPC", async () => {
     await import("./index");
-
     const api = exposeInMainWorld.mock.calls[0]?.[1] as Record<string, unknown>;
-
-    expect(typeof api.getProviderGatewayStatus).toBe("function");
-    expect(typeof api.updateProviderGatewayToken).toBe("function");
-    expect(typeof api.selectProviderGatewayProvider).toBe("function");
-    expect(typeof api.runProviderGatewayHealthCheck).toBe("function");
-    expect(typeof api.startProviderGateway).toBe("function");
-    expect(typeof api.stopProviderGateway).toBe("function");
-    expect(typeof api.configureProviderGatewayClient).toBe("function");
-
-    (api.getProviderGatewayStatus as () => Promise<unknown>)();
-    (api.updateProviderGatewayToken as (providerId: string, token: string) => Promise<unknown>)(
-      "mimo",
-      "secret",
-    );
-    (api.selectProviderGatewayProvider as (providerId: string) => Promise<unknown>)("qwen");
-    (api.runProviderGatewayHealthCheck as () => Promise<unknown>)();
-    (api.startProviderGateway as () => Promise<unknown>)();
-    (api.stopProviderGateway as () => Promise<unknown>)();
-    (api.configureProviderGatewayClient as (target: string) => Promise<unknown>)("codex-desktop");
-
-    expect(invoke).toHaveBeenNthCalledWith(1, "codepal:get-provider-gateway-status");
-    expect(invoke).toHaveBeenNthCalledWith(2, "codepal:update-provider-gateway-token", {
-      providerId: "mimo",
-      token: "secret",
-    });
-    expect(invoke).toHaveBeenNthCalledWith(3, "codepal:select-provider-gateway-provider", {
-      providerId: "qwen",
-    });
-    expect(invoke).toHaveBeenNthCalledWith(4, "codepal:run-provider-gateway-health-check");
-    expect(invoke).toHaveBeenNthCalledWith(5, "codepal:start-provider-gateway");
-    expect(invoke).toHaveBeenNthCalledWith(6, "codepal:stop-provider-gateway");
-    expect(invoke).toHaveBeenNthCalledWith(7, "codepal:configure-provider-gateway-client", {
-      target: "codex-desktop",
-    });
+    expect(api.startProviderGateway).toBeUndefined();
+    expect(api.getProviderGatewayStatus).toBeUndefined();
+    expect(api.generateLlmReport).toBeUndefined();
+    (api.getQuotaMenuPins as () => Promise<unknown>)();
+    const pins = [{ provider: "codex", windowId: "codex:primary", label: "Codex 5h" }];
+    (api.setQuotaMenuPins as (value: unknown) => Promise<unknown>)(pins);
+    (api.openCursorUsageDashboard as () => Promise<unknown>)();
+    expect(invoke).toHaveBeenNthCalledWith(1, "codepal:get-quota-menu-pins");
+    expect(invoke).toHaveBeenNthCalledWith(2, "codepal:set-quota-menu-pins", pins);
+    expect(invoke).toHaveBeenNthCalledWith(3, "codepal:open-cursor-usage-dashboard");
   });
 });

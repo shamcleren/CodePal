@@ -4,7 +4,6 @@ import {
   mergeAppSettings,
   type AppSettings,
   type AppSettingsPatch,
-  type ProviderGatewayConfig,
 } from "../shared/appSettings";
 import type { TokenTrendPoint } from "../shared/analyticsTypes";
 import type { HistoryDiagnostics, SessionHistorySummary } from "../shared/historyTypes";
@@ -15,14 +14,6 @@ import type {
 } from "../shared/integrationTypes";
 import type { AppUpdateState } from "../shared/updateTypes";
 import type { ModelPricing, UsageOverview } from "../shared/usageTypes";
-import type {
-  CodeBuddyQuotaConnectResult,
-  CodeBuddyQuotaDiagnostics,
-  CodeBuddyQuotaStatus,
-} from "../shared/codebuddyQuotaTypes";
-import type { ProviderGatewayStatus } from "../shared/providerGatewayTypes";
-import type { ProviderGatewayClientSetupTarget } from "../shared/providerGatewayTypes";
-import { CodeBuddyQuotaPanel } from "./components/CodeBuddyQuotaPanel";
 import { DisplayPreferencesPanel } from "./components/DisplayPreferencesPanel";
 import { HistorySettingsPanel } from "./components/HistorySettingsPanel";
 import { IntegrationPanel } from "./components/IntegrationPanel";
@@ -32,7 +23,6 @@ import { SessionWorkspace } from "./components/SessionWorkspace";
 import { WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceNavigation";
 import { MainUpdateButton } from "./components/MainUpdateButton";
 import { NotificationPreferencesPanel } from "./components/NotificationPreferencesPanel";
-import { ProviderGatewayPanel } from "./components/ProviderGatewayPanel";
 import { UpdatePanel } from "./components/UpdatePanel";
 import { SupportPanel } from "./components/SupportPanel";
 import { WorkReviewPage } from "./components/WorkReviewPage";
@@ -49,7 +39,6 @@ import {
 
 type SettingsSectionId =
   | "overview"
-  | "providerGateway"
   | "integrations"
   | "preferences"
   | "advanced";
@@ -137,18 +126,6 @@ export function App() {
   const [activeSettingsSection, setActiveSettingsSection] =
     useState<SettingsSectionId>("overview");
   const [usageOverview, setUsageOverview] = useState<UsageOverview | null>(null);
-  const [providerGatewayStatus, setProviderGatewayStatus] =
-    useState<ProviderGatewayStatus | null>(null);
-  const [providerGatewayLoading, setProviderGatewayLoading] = useState(false);
-  const [providerGatewayTokenSaving, setProviderGatewayTokenSaving] = useState(false);
-  const [providerGatewayHealthChecking, setProviderGatewayHealthChecking] = useState(false);
-  const [providerGatewayClientSetupTarget, setProviderGatewayClientSetupTarget] =
-    useState<ProviderGatewayClientSetupTarget | null>(null);
-  const [providerGatewayFeedback, setProviderGatewayFeedback] = useState<string | null>(null);
-  const [providerGatewayError, setProviderGatewayError] = useState<string | null>(null);
-  const [codeBuddyQuotaStatus, setCodeBuddyQuotaStatus] = useState<CodeBuddyQuotaStatus | null>(null);
-  const [codeBuddyQuotaBusyEndpoint, setCodeBuddyQuotaBusyEndpoint] =
-    useState<"code" | "enterprise" | null>(null);
   const [historyDiagnostics, setHistoryDiagnostics] = useState<HistoryDiagnostics | null>(null);
   const [historyStoreClearing, setHistoryStoreClearing] = useState(false);
   const [historyStoreVersion, setHistoryStoreVersion] = useState(0);
@@ -207,12 +184,6 @@ export function App() {
       summary: i18n.t("settings.overview.summary"),
     },
     {
-      id: "providerGateway",
-      label: i18n.t("providerGateway.title"),
-      eyebrow: i18n.t("settings.providerGateway.eyebrow"),
-      summary: i18n.t("settings.providerGateway.summary"),
-    },
-    {
       id: "integrations",
       label: i18n.t("settings.integrations.title"),
       eyebrow: i18n.t("settings.integrations.eyebrow"),
@@ -247,24 +218,6 @@ export function App() {
       });
   }
 
-  function loadProviderGatewayStatus() {
-    setProviderGatewayLoading(true);
-    setProviderGatewayError(null);
-    return window.codepal
-      .getProviderGatewayStatus()
-      .then((status) => {
-        setProviderGatewayStatus(status);
-        return status;
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-        return null;
-      })
-      .finally(() => {
-        setProviderGatewayLoading(false);
-      });
-  }
-
   function loadHistoryDiagnostics(enabled: boolean) {
     return window.codepal
       .getHistoryDiagnostics()
@@ -276,151 +229,6 @@ export function App() {
         const diagnostics = buildFallbackHistoryDiagnostics(enabled);
         setHistoryDiagnostics(diagnostics);
         return diagnostics;
-      });
-  }
-
-  function saveProviderGatewayToken(providerId: string, token: string) {
-    setProviderGatewayTokenSaving(true);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
-    return window.codepal
-      .updateProviderGatewayToken(providerId, token)
-      .then((result) => {
-        setProviderGatewayStatus(result.status);
-        setProviderGatewayFeedback(i18n.t("providerGateway.token.saved"));
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-      })
-      .finally(() => {
-        setProviderGatewayTokenSaving(false);
-      });
-  }
-
-  function selectProviderGatewayProvider(providerId: string) {
-    setProviderGatewayLoading(true);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
-    return window.codepal
-      .selectProviderGatewayProvider(providerId)
-      .then((result) => {
-        setAppSettings(result.settings);
-        setProviderGatewayStatus(result.status);
-        setProviderGatewayFeedback(i18n.t("providerGateway.provider.switched"));
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-      })
-      .finally(() => {
-        setProviderGatewayLoading(false);
-      });
-  }
-
-  function saveProviderGatewayProvider(providerId: string, provider: ProviderGatewayConfig) {
-    setProviderGatewayLoading(true);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
-    return window.codepal
-      .updateProviderGatewayProvider(providerId, provider)
-      .then((result) => {
-        setProviderGatewayStatus(result.status);
-        setProviderGatewayFeedback(i18n.t("providerGateway.provider.saved"));
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-      })
-      .finally(() => {
-        setProviderGatewayLoading(false);
-      });
-  }
-
-  function deleteProviderGatewayProvider(providerId: string) {
-    setProviderGatewayLoading(true);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
-    return window.codepal
-      .deleteProviderGatewayProvider(providerId)
-      .then((result) => {
-        setProviderGatewayStatus(result.status);
-        setProviderGatewayFeedback(i18n.t("providerGateway.provider.deleted"));
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-      })
-      .finally(() => {
-        setProviderGatewayLoading(false);
-      });
-  }
-
-  function runProviderGatewayHealthCheck() {
-    setProviderGatewayHealthChecking(true);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
-    return window.codepal
-      .runProviderGatewayHealthCheck()
-      .then((status) => {
-        setProviderGatewayStatus(status);
-        setProviderGatewayFeedback(i18n.t("providerGateway.health.finished"));
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-      })
-      .finally(() => {
-        setProviderGatewayHealthChecking(false);
-      });
-  }
-
-  function startProviderGateway() {
-    setProviderGatewayLoading(true);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
-    return window.codepal
-      .startProviderGateway()
-      .then((status) => {
-        setProviderGatewayStatus(status);
-        setProviderGatewayFeedback(i18n.t("providerGateway.start.started"));
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-      })
-      .finally(() => {
-        setProviderGatewayLoading(false);
-      });
-  }
-
-  function stopProviderGateway() {
-    setProviderGatewayLoading(true);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
-    return window.codepal
-      .stopProviderGateway()
-      .then((status) => {
-        setProviderGatewayStatus(status);
-        setProviderGatewayFeedback(i18n.t("providerGateway.stop.stopped"));
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-      })
-      .finally(() => {
-        setProviderGatewayLoading(false);
-      });
-  }
-
-  function configureProviderGatewayClient(target: ProviderGatewayClientSetupTarget) {
-    setProviderGatewayClientSetupTarget(target);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
-    return window.codepal
-      .configureProviderGatewayClient(target)
-      .then((result) => {
-        setProviderGatewayFeedback(result.message);
-        setProviderGatewayStatus(result.status);
-      })
-      .catch((error: unknown) => {
-        setProviderGatewayError((error as Error).message);
-      })
-      .finally(() => {
-        setProviderGatewayClientSetupTarget(null);
       });
   }
 
@@ -441,64 +249,9 @@ export function App() {
       });
   }
 
-  function refreshCodeBuddyQuotaStatus() {
-    void window.codepal.getCodeBuddyQuotaStatus().then((status) => {
-      setCodeBuddyQuotaStatus(status);
-    });
-  }
-
-  function runCodeBuddyQuotaAction(
-    endpoint: "code" | "enterprise",
-    action: (
-      endpoint: "code" | "enterprise",
-    ) => Promise<CodeBuddyQuotaConnectResult | CodeBuddyQuotaDiagnostics | null>,
-  ) {
-    setCodeBuddyQuotaBusyEndpoint(endpoint);
-    void action(endpoint)
-      .then((result) => {
-        const diagnostics =
-          result && "diagnostics" in result ? result.diagnostics : result;
-        if (diagnostics) {
-          setCodeBuddyQuotaStatus((current) => {
-            const emptyDiagnostics: CodeBuddyQuotaDiagnostics = {
-              state: "not_connected",
-              message: "",
-              endpoint: "",
-            };
-            if (!current) {
-              return endpoint === "code"
-                ? { code: diagnostics, enterprise: emptyDiagnostics }
-                : { code: emptyDiagnostics, enterprise: diagnostics };
-            }
-            return {
-              ...current,
-              [endpoint]: diagnostics,
-            };
-          });
-        }
-        return window.codepal.getUsageOverview().catch((error: unknown) => {
-          console.error("[CodePal CodeBuddy Quota] failed to refresh usage overview:", error);
-          return null;
-        });
-      })
-      .then((overview) => {
-        if (overview) {
-          setUsageOverview(overview);
-        }
-      })
-      .catch((error: unknown) => {
-        console.error("[CodePal CodeBuddy Quota] action failed:", error);
-      })
-      .finally(() => {
-        setCodeBuddyQuotaBusyEndpoint(null);
-      });
-  }
-
   function refreshSettingsOverview() {
     refreshIntegrations();
-    void loadProviderGatewayStatus();
     void loadHistoryDiagnostics(appSettings.history.persistenceEnabled);
-    refreshCodeBuddyQuotaStatus();
   }
 
   function applyIntegrationMutation(
@@ -531,10 +284,6 @@ export function App() {
   }
 
   function refreshSettingsSection(section: SettingsSectionId) {
-    if (section === "providerGateway") {
-      void loadProviderGatewayStatus();
-      return;
-    }
     if (section === "advanced") {
       void loadHistoryDiagnostics(appSettings.history.persistenceEnabled);
       return;
@@ -565,8 +314,6 @@ export function App() {
     triggerRef.current?.focus();
     setIntegrationFeedback(null);
     setIntegrationError(null);
-    setProviderGatewayFeedback(null);
-    setProviderGatewayError(null);
   }
 
   useEffect(() => {
@@ -632,7 +379,6 @@ export function App() {
         setAppSettingsPath(settingsPath);
         setHomeDir(nextHomeDir);
         return Promise.all([
-          loadProviderGatewayStatus(),
           loadHistoryDiagnostics(settings.history.persistenceEnabled),
         ]).then(() => ({ settings, settingsPath }));
       },
@@ -723,18 +469,6 @@ export function App() {
     return () => {
       active = false;
       unsub();
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    void window.codepal.getCodeBuddyQuotaStatus().then((status) => {
-      if (active) {
-        setCodeBuddyQuotaStatus(status);
-      }
-    });
-    return () => {
-      active = false;
     };
   }, []);
 
@@ -849,13 +583,6 @@ export function App() {
     : integrationDiagnostics?.listener.mode === "socket"
       ? integrationDiagnostics.listener.socketPath
       : integrationDiagnostics?.listener.message ?? i18n.t("settings.overview.unknown");
-  const gatewaySummary =
-    providerGatewayStatus?.listener.state === "listening"
-      ? providerGatewayStatus.listener.localUrl
-      : providerGatewayStatus?.listener.state === "disabled"
-        ? i18n.t("settings.overview.disabled")
-        : providerGatewayStatus?.listener.message ?? i18n.t("settings.overview.unknown");
-
   return (
     <I18nProvider locale={resolvedLocale}>
     <div
@@ -992,26 +719,6 @@ export function App() {
                     <button
                       type="button"
                       className="display-panel__card display-panel__card--clickable"
-                      onClick={() => setActiveSettingsSection("providerGateway")}
-                    >
-                      <div className="display-panel__title">{i18n.t("providerGateway.title")}</div>
-                      <div className="integration-panel__summary">{gatewaySummary}</div>
-                    </button>
-                    <button
-                      type="button"
-                      className="display-panel__card display-panel__card--clickable"
-                      onClick={() => setActiveSettingsSection("providerGateway")}
-                    >
-                      <div className="display-panel__title">{i18n.t("settings.overview.providerToken")}</div>
-                      <div className="integration-panel__summary">
-                        {providerGatewayStatus?.provider?.tokenConfigured
-                          ? i18n.t("providerGateway.status.tokenConfigured")
-                          : i18n.t("providerGateway.status.tokenMissing")}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      className="display-panel__card display-panel__card--clickable"
                       onClick={() => setActiveSettingsSection("integrations")}
                     >
                       <div className="display-panel__title">{i18n.t("settings.overview.attention")}</div>
@@ -1019,31 +726,6 @@ export function App() {
                     </button>
                   </div>
                 </div>
-              ) : null}
-              {activeSettingsSection === "providerGateway" ? (
-                <ProviderGatewayPanel
-                  status={providerGatewayStatus}
-                  loading={providerGatewayLoading}
-                  tokenSaving={providerGatewayTokenSaving}
-                  healthChecking={providerGatewayHealthChecking}
-                  clientSetupTarget={providerGatewayClientSetupTarget}
-                  feedback={providerGatewayFeedback}
-                  error={providerGatewayError}
-                  onRefresh={() => {
-                    void loadProviderGatewayStatus();
-                  }}
-                  onSelectProvider={(providerId) => selectProviderGatewayProvider(providerId)}
-                  onSaveProvider={(providerId, provider) => saveProviderGatewayProvider(providerId, provider)}
-                  onDeleteProvider={(providerId) => deleteProviderGatewayProvider(providerId)}
-                  onSaveToken={(providerId, token) => saveProviderGatewayToken(providerId, token)}
-                  onRunHealthCheck={() => runProviderGatewayHealthCheck()}
-                  onStartGateway={() => startProviderGateway()}
-                  onStopGateway={() => stopProviderGateway()}
-                  onConfigureClient={(target) => configureProviderGatewayClient(target)}
-                  onCopy={(text) => {
-                    void window.codepal.writeClipboardText(text);
-                  }}
-                />
               ) : null}
               {activeSettingsSection === "integrations" ? (
                 <IntegrationPanel
@@ -1060,36 +742,6 @@ export function App() {
               ) : null}
               {activeSettingsSection === "preferences" ? (
                 <div className="settings-stack">
-                  <CodeBuddyQuotaPanel
-                    settings={appSettings.codebuddy}
-                    status={codeBuddyQuotaStatus}
-                    busyEndpoint={codeBuddyQuotaBusyEndpoint}
-                    onLogin={(endpoint) =>
-                      runCodeBuddyQuotaAction(endpoint, window.codepal.connectCodeBuddyQuota)
-                    }
-                    onRefresh={(endpoint) =>
-                      runCodeBuddyQuotaAction(endpoint, window.codepal.refreshCodeBuddyQuota)
-                    }
-                    onClear={(endpoint) =>
-                      runCodeBuddyQuotaAction(endpoint, window.codepal.clearCodeBuddyQuotaAuth)
-                    }
-                    onSaveConfig={(patch) => {
-                      const { refreshIntervalMinutes, ...codePatch } = patch;
-                      void updateAppSettings({
-                        codebuddy: {
-                          refreshIntervalMinutes,
-                          code: codePatch,
-                          enterprise: {
-                            enabled: false,
-                            loginUrl: "",
-                            quotaEndpoint: "",
-                          },
-                        },
-                      }).then(() => {
-                        refreshCodeBuddyQuotaStatus();
-                      });
-                    }}
-                  />
                   <DisplayPreferencesPanel
                     showHeader={false}
                     settings={appSettings.display}

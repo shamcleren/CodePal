@@ -9,6 +9,7 @@ import {
   configureProviderGatewayClient,
   inspectProviderGatewayClientSetup,
   isClaudeCliGatewayEnvCurrent,
+  restoreRetiredGatewayClients,
 } from "./providerGatewayClientSetup";
 
 const tempDirs: string[] = [];
@@ -608,5 +609,24 @@ describe("provider gateway client setup", () => {
       active: false,
       restartRequired: true,
     });
+  });
+});
+
+
+describe("retiring the gateway", () => {
+  it("restores an owned Codex route but never overwrites a manually changed provider", () => {
+    const homeDir = mkHome();
+    const config = path.join(homeDir, ".codex", "config.toml");
+    fs.mkdirSync(path.dirname(config), { recursive: true });
+    const original = 'model = "gpt"\nmodel_provider = "official"\n';
+    fs.writeFileSync(config, original);
+    configureProviderGatewayClient({ target: "codex-desktop", status: status(), homeDir });
+    expect(restoreRetiredGatewayClients(status(), homeDir)).toEqual([]);
+    expect(fs.readFileSync(config, "utf8").trim().split("\n").sort()).toEqual(original.trim().split("\n").sort());
+    configureProviderGatewayClient({ target: "codex-desktop", status: status(), homeDir });
+    const manual = fs.readFileSync(config, "utf8").replace(/^model_provider = "codepal"/m, 'model_provider = "other"');
+    fs.writeFileSync(config, manual);
+    expect(restoreRetiredGatewayClients(status(), homeDir)).toEqual([]);
+    expect(fs.readFileSync(config, "utf8")).toBe(manual);
   });
 });

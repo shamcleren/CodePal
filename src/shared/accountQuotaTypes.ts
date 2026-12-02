@@ -8,9 +8,36 @@ export interface AccountQuotaWindow {
 }
 
 export interface AccountQuotaReading {
-  status: "ready" | "install" | "upgrade" | "sign-in" | "unavailable";
+  status: "ready" | "install" | "upgrade" | "sign-in" | "unavailable" | "official-dashboard";
   windows: AccountQuotaWindow[];
   checkedAt?: number;
 }
 
 export type AccountQuotaOverview = Record<AccountQuotaProvider, AccountQuotaReading>;
+
+export const ACCOUNT_QUOTA_PROVIDERS = ["codex", "cursor", "antigravity"] as const;
+export const MAX_QUOTA_MENU_ITEMS = 4;
+
+export interface AccountQuotaMenuItem {
+  provider: AccountQuotaProvider;
+  windowId: string;
+  label: string;
+}
+
+export function normalizeQuotaMenuItems(value: unknown): AccountQuotaMenuItem[] {
+  if (!Array.isArray(value)) return [];
+  const output: AccountQuotaMenuItem[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const { provider, windowId, label } = item as Partial<AccountQuotaMenuItem>;
+    if (!provider || !ACCOUNT_QUOTA_PROVIDERS.includes(provider) || typeof windowId !== "string"
+        || !/^[\w.:-]{1,96}$/.test(windowId) || typeof label !== "string"
+        || output.some((row) => row.provider === provider && row.windowId === windowId)) continue;
+    const safeLabel = Array.from(label.slice(0, 280))
+      .filter((character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127)
+      .join("").slice(0, 140);
+    output.push({ provider, windowId, label: safeLabel });
+    if (output.length === MAX_QUOTA_MENU_ITEMS) break;
+  }
+  return output;
+}

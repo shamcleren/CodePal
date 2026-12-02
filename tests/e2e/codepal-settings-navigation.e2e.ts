@@ -10,7 +10,7 @@ test.beforeEach(async () => {
   if (!(await canListen())) test.skip();
 });
 
-test("renders the designed settings sections without requiring Provider Gateway state", async () => {
+test("renders the designed settings sections without exposing proxy controls", async () => {
   const collector = await startActionResponseCollector();
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "codepal-settings-nav-home-"));
   const codepal = await launchCodePal({
@@ -34,7 +34,7 @@ test("renders the designed settings sections without requiring Provider Gateway 
       timeout: 15_000,
     });
     await expect(page.getByText(/Session Listener|会话监听/)).toBeVisible();
-    await expect(page.getByText(/Provider token/)).toBeVisible();
+    await expect(page.locator(".settings-nav").getByRole("button", { name: /Provider Gateway|模型网关/ })).toHaveCount(0);
 
     await page.locator(".settings-nav").getByRole("button", { name: /Agent Integrations|Agent 接入/ }).click();
     await expect(page.locator(".integration-panel")).toBeVisible({ timeout: 15_000 });

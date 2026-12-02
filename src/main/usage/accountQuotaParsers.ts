@@ -63,30 +63,3 @@ export function parseCodexQuota(value: unknown): AccountQuotaWindow[] {
     });
   });
 }
-
-export function parseCursorQuota(value: unknown): AccountQuotaWindow[] {
-  const payload = record(value);
-  const usage = record(payload.individualUsage);
-  const plan = record(usage.plan);
-  const resetAt = dateMillis(payload.billingCycleEnd);
-  const rows: AccountQuotaWindow[] = [];
-  // Never count the on-demand spending cap as included subscription allowance.
-  const limit = plan.limit;
-  const remaining = plan.remaining;
-  if (plan.enabled !== false && typeof limit === "number" && Number.isFinite(limit) && limit > 0
-      && typeof remaining === "number" && Number.isFinite(remaining) && remaining >= 0 && remaining <= limit) {
-    rows.push({ id: "included", label: "Included plan", remainingPercent: remaining / limit * 100, resetAt });
-  } else if (plan.enabled !== false && percent(usage.totalPercentUsed)) {
-    rows.push({ id: "included", label: "Included plan", remainingPercent: 100 - usage.totalPercentUsed, resetAt });
-  }
-  for (const [id, key, label] of [
-    ["cursor-models", "autoPercentUsed", "Cursor models"],
-    ["third-party", "apiPercentUsed", "Other models"],
-  ] as const) {
-    const usedPercent = usage[key];
-    if (plan.enabled !== false && percent(usedPercent)) {
-      rows.push({ id, label, remainingPercent: 100 - usedPercent, resetAt });
-    }
-  }
-  return rows;
-}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agySupportsReadOnlyUsage } from "./accountQuotaCli";
-import { parseAntigravityQuota, parseCodexQuota, parseCursorQuota } from "./accountQuotaParsers";
+import { parseAntigravityQuota, parseCodexQuota } from "./accountQuotaParsers";
 
 describe("subscription quota readers", () => {
   const renewal = "2027-01-01T00:00:00Z";
@@ -42,15 +42,4 @@ describe("subscription quota readers", () => {
     ]);
   });
 
-  it("shows included Cursor allowance without turning on-demand spending into quota", () => {
-    const onDemand = { used: 10, limit: 100, remaining: 90 };
-    expect(parseCursorQuota({
-      billingCycleEnd: renewal,
-      individualUsage: { plan: { used: 25, limit: 100, remaining: 75 }, apiPercentUsed: 50, onDemand },
-    })).toEqual([
-      { id: "included", label: "Included plan", remainingPercent: 75, resetAt: Date.parse(renewal) },
-      { id: "third-party", label: "Other models", remainingPercent: 50, resetAt: Date.parse(renewal) },
-    ]);
-    expect(parseCursorQuota({ individualUsage: { onDemand } })).toEqual([]);
-  });
 });

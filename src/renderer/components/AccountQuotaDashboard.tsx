@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AccountQuotaOverview, AccountQuotaProvider } from "../../shared/accountQuotaTypes";
+import { MAX_QUOTA_MENU_ITEMS, type AccountQuotaMenuItem, type AccountQuotaOverview, type AccountQuotaProvider } from "../../shared/accountQuotaTypes";
 import { useI18n } from "../i18n";
 import "./AccountQuotaDashboard.css";
 
@@ -14,6 +14,10 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   const zh = locale.startsWith("zh");
   const api = typeof window !== "undefined" ? window.codepal : undefined;
   const [data, setData] = useState<AccountQuotaOverview | null>(null);
+  const [pins, setPins] = useState<AccountQuotaMenuItem[]>([]);
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinError, setPinError] = useState(false);
+  const canPin = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent) && Boolean(api?.setQuotaMenuPins);
   const [request, setRequest] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -41,6 +45,25 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
     return () => { active = false; };
   }, [api, request]);
 
+  useEffect(() => {
+    if (!canPin || !api?.getQuotaMenuPins) return;
+    let active = true;
+    void api.getQuotaMenuPins().then((items) => { if (active) setPins(items); })
+      .catch(() => { if (active) setPinError(true); });
+    return () => { active = false; };
+  }, [api, canPin]);
+
+  function setPin(item: AccountQuotaMenuItem) {
+    if (!api || pinBusy) return;
+    const same = (pin: AccountQuotaMenuItem) => pin.provider === item.provider && pin.windowId === item.windowId;
+    const exists = pins.some(same);
+    if (!exists && pins.length >= MAX_QUOTA_MENU_ITEMS) return;
+    setPinBusy(true);
+    setPinError(false);
+    void api.setQuotaMenuPins(exists ? pins.filter((pin) => !same(pin)) : [...pins, item])
+      .then(setPins).catch(() => setPinError(true)).finally(() => setPinBusy(false));
+  }
+
   // Existing renderer tests and browser-only previews may supply a reduced bridge.
   if (!api?.getAccountQuotas) return null;
 
@@ -58,6 +81,19 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
         </button>
       </div>
       {failed ? <p role="status">{zh ? "暂时无法读取额度。" : "Quota lookup is currently unavailable."}</p> : null}
+      {canPin ? (
+        <div className="account-quotas__pin-settings" aria-label={zh ? "菜单栏显示" : "Menu bar display"}>
+          <strong>{zh ? "菜单栏显示" : "Menu bar display"}</strong>
+          <small>{zh ? `在额度窗口旁点「固定」，最多 ${MAX_QUOTA_MENU_ITEMS} 项，约每 5 分钟刷新。` : `Pin up to ${MAX_QUOTA_MENU_ITEMS} windows below. Refreshes about every 5 minutes.`}</small>
+          {pins.length ? <div className="account-quotas__pins">
+            {pins.map((pin) => <button key={`${pin.provider}:${pin.windowId}`} type="button"
+              disabled={pinBusy} onClick={() => setPin(pin)} aria-label={`${zh ? "取消固定" : "Unpin"} ${pin.label}`}>
+              {pin.label} ×
+            </button>)}
+          </div> : null}
+          {pinError ? <small role="status">{zh ? "未能保存菜单栏显示配置。" : "Could not save menu bar preferences."}</small> : null}
+        </div>
+      ) : null}
       <div className="account-quotas__grid">
         {providers.map(([id, name, sourceZh, sourceEn]) => {
           const reading = data?.[id];
@@ -66,11 +102,20 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
               <h4>{name}</h4>
               <p>{zh ? sourceZh : sourceEn}</p>
               {reading?.windows.map((row) => {
+                const pinned = pins.some((pin) => pin.provider === id && pin.windowId === row.id);
                 const expired = row.resetAt !== undefined && row.resetAt <= Date.now();
                 const remaining = `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(row.remainingPercent)}%`;
                 return (
                   <div key={row.id} className="account-quotas__window">
-                    <span>{row.label}</span>
+                    <div className="account-quotas__window-label">
+                      <span>{row.label}</span>
+                      {canPin ? <button type="button" className="account-quotas__pin" aria-pressed={pinned}
+                        aria-label={`${zh ? "固定到菜单栏" : "Pin to menu bar"}: ${row.label}`}
+                        disabled={pinBusy || (!pinned && pins.length >= MAX_QUOTA_MENU_ITEMS)}
+                        onClick={() => setPin({ provider: id, windowId: row.id, label: row.label })}>
+                        {pinned ? (zh ? "已固定" : "Pinned") : (zh ? "固定" : "Pin")}
+                      </button> : null}
+                    </div>
                     {expired ? <strong>{zh ? "已到重置时间，请刷新" : "Reset time passed; refresh"}</strong> : (
                       <>
                         <strong>{zh ? `剩余 ${remaining}` : `${remaining} left`}</strong>
@@ -86,10 +131,14 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                 );
               })}
               {reading?.checkedAt ? <small>{zh ? "查询于 " : "Checked "}{formatDateTime(reading.checkedAt, { hour: "2-digit", minute: "2-digit" })}</small> : null}
-              {reading?.status === "sign-in" && id === "cursor" ? (
-                <button type="button" className="analytics-page__range-btn" onClick={() => {
-                  void api.openCursorQuotaLogin().catch(() => setFailed(true));
-                }}>{zh ? "登录 Cursor，关闭窗口后刷新" : "Sign in to Cursor, then close and refresh"}</button>
+              {reading?.status === "official-dashboard" && id === "cursor" ? (
+                <>
+                  <p>{zh ? "个人订阅额度目前仅通过 Cursor 官网查看。CodePal 不读取网页登录凭据，也不从用量反推余额。"
+                    : "Personal subscription quota is available on Cursor's site; CodePal does not read browser credentials or estimate the balance."}</p>
+                  <button type="button" className="analytics-page__range-btn" onClick={() => {
+                    void api.openCursorUsageDashboard().catch(() => setFailed(true));
+                  }}>{zh ? "打开 Cursor 官方用量" : "Open official Cursor Usage"}</button>
+                </>
               ) : null}
               {id === "antigravity" && (reading?.status === "install" || reading?.status === "upgrade" || reading?.status === "sign-in") ? (
                 <>

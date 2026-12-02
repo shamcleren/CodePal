@@ -51,9 +51,17 @@ done
     const cursor = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Cursor", exact: true }) });
     const antigravity = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Antigravity", exact: true }) });
     await expect(codex).toContainText(/80% left|剩余 80%/);
-    await expect(cursor.getByRole("button", { name: /Sign in to Cursor|登录 Cursor/ })).toBeVisible();
+    await expect(cursor.getByRole("button", { name: /Open official Cursor Usage|打开 Cursor 官方用量/ })).toBeVisible();
     await expect(antigravity).toContainText(/75% left|剩余 75%/);
     await expect(antigravity).toContainText(/(?:^|\D)0% left|剩余 0%/);
+    if (process.platform === "darwin") {
+      const pin = codex.getByRole("button", { name: /Pin to menu bar|固定到菜单栏/ });
+      await pin.click();
+      await expect(pin).toHaveAttribute("aria-pressed", "true");
+      const pins = JSON.parse(await fs.readFile(path.join(homeDir, "Library/Application Support/CodePal/quota-menu-pins.json"), "utf8"));
+      expect(pins).toEqual([{ provider: "codex", windowId: "codex:primary", label: "Codex · 5h" }]);
+    }
+
     await expect(page.locator(".analytics-page__toolbar")).toHaveCount(0);
     if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {
       await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, "CodePal-quotas.png") });

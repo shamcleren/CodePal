@@ -3,32 +3,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  defaultProviderGatewaySettings,
   type AppSettings,
   type AppSettingsPatch,
-  type ProviderGatewayConfig,
 } from "../shared/appSettings";
 import { createActionResponseTransport } from "./actionResponse/createActionResponseTransport";
 import { generateHtmlReport } from "./report/generateHtmlReport";
-import { buildReportFacts } from "../shared/reportFacts";
 import { deriveAnalyticsWorkHealth } from "../shared/analyticsWorkHealth";
 import { deriveWorkItems } from "../shared/workItems";
-import { resolveLlmReportGatewayForReport } from "./report/llmReportGateway";
-import { generateLlmReport } from "./report/llmReportGenerator";
 import { dispatchActionResponse } from "./actionResponse/dispatchActionResponse";
 import type { ActionResponseResult } from "./actionResponse/dispatchActionResponse";
-import {
-  createClaudeDesktopGatewayServer,
-  runProviderHealthCheck,
-} from "./gateway/claudeDesktopGateway";
-import { createGatewaySecretStore } from "./gateway/gatewaySecrets";
-import type { GatewaySecretStore } from "./gateway/gatewaySecrets";
-import {
-  configureProviderGatewayClient,
-  inspectProviderGatewayClientSetup,
-} from "./gateway/providerGatewayClientSetup";
 import { buildProviderGatewayStatus } from "./gateway/providerGatewayStatus";
-import type { ProviderGatewayListenerInput } from "./gateway/providerGatewayStatus";
+import { restoreRetiredGatewayClients } from "./gateway/providerGatewayClientSetup";
 import { normalizeAppPath } from "./hook/commandBuilder";
 import { HOOK_CLI_NOT_HOOK_MODE, runHookCli } from "./hook/runHookCli";
 import { lineToSessionEvent, lineToUsageSnapshot } from "./ingress/hookIngress";
@@ -53,14 +38,8 @@ import type { AppUpdateState } from "../shared/updateTypes";
 import type { UsageOverview } from "../shared/usageTypes";
 import type { TokenTrendGranularity } from "../shared/analyticsTypes";
 import type { AppLocale, ResolvedLocale } from "../shared/i18nTypes";
-import {
-  PROVIDER_GATEWAY_CLIENT_SETUP_TARGETS,
-  type ProviderGatewayClientSetupTarget,
-  type ProviderGatewayHealthCheckSummary,
-} from "../shared/providerGatewayTypes";
 import { createUsageSnapshotCache, hydrateUsageStoreFromCache } from "./usage/usageSnapshotCache";
 import { tokenUsageWriteFromUsageSnapshot } from "./usage/usageSnapshotTokenUsage";
-import { createCodeBuddyQuotaRuntime } from "./usage/codebuddyQuotaRuntime";
 import { createUsageStore } from "./usage/usageStore";
 import { registerAccountQuotaIpc } from "./usage/accountQuotaRuntime";
 import {
@@ -117,39 +96,16 @@ if (requestedHomeDir) {
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let accountQuotaRuntime: ReturnType<typeof registerAccountQuotaIpc> | undefined;
 let pendingExpirySweepTimer: ReturnType<typeof setInterval> | null = null;
 let sessionWatchers: ReturnType<typeof startSessionWatchers> | null = null;
-let codeBuddyQuotaRuntime: ReturnType<typeof createCodeBuddyQuotaRuntime> | null = null;
 let historyStore: ReturnType<typeof createAppHistoryStore> | null = null;
 let historyWriter: ReturnType<typeof createDeferredHistoryWriter> | null = null;
 let usageBackfillAbortController: AbortController | null = null;
 let usageBackfillTimer: ReturnType<typeof setTimeout> | null = null;
 let modelPricingSyncTimer: ReturnType<typeof setInterval> | null = null;
 const MODEL_PRICING_SYNC_INTERVAL_MS = 8 * 60 * 60 * 1000;
-let providerGatewayServer: ReturnType<typeof createClaudeDesktopGatewayServer> | null = null;
-let providerGatewayListener: ProviderGatewayListenerInput = {
-  state: "unavailable",
-  host: "127.0.0.1",
-  port: 15721,
-  message: "Provider gateway not started",
-};
-let providerGatewayHealthCheck: ProviderGatewayHealthCheckSummary | null = null;
-let providerGatewayRuntime: {
-  settingsService: ReturnType<typeof createSettingsService>;
-  gatewaySecretStore: GatewaySecretStore;
-  homeDir: string;
-} | null = null;
-let quittingAfterProviderGatewayClose = false;
-let installingUpdate = false;
-const PROVIDER_GATEWAY_DISABLED_MESSAGE =
-  "Provider Gateway is disabled in settings.";
-const PROVIDER_GATEWAY_FEATURE_ENABLED = true;
 const CODEPAL_BUNDLE_IDENTIFIER = "ai.shamcleren.codepal";
-const PROVIDER_GATEWAY_RESUME_STATE_FILE = "provider-gateway-runtime-state.json";
-const PROVIDER_GATEWAY_RESUME_TARGETS = ["claude-desktop", "codex-desktop", "claude-cli"] as const;
-type ProviderGatewayResumeTarget =
-  | Extract<ProviderGatewayClientSetupTarget, "claude-desktop" | "codex-desktop">
-  | "claude-cli";
 const debugCodex = process.env.CODEPAL_DEBUG_CODEX === "1";
 const silentE2E = process.env.CODEPAL_E2E_SILENT === "1";
 const useAccessoryActivationPolicy = shouldUseAccessoryActivationPolicy({
@@ -217,74 +173,6 @@ function sweepExpiredPendingActions() {
   }
 }
 
-function providerGatewayStatusForRenderer(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-  homeDir: string,
-) {
-  const statusInput = providerGatewayStatusInput(settingsService, gatewaySecretStore);
-  const baseStatus = buildProviderGatewayStatus(statusInput);
-  const claudeDesktopSetup = inspectProviderGatewayClientSetup({
-    target: "claude-desktop",
-    status: baseStatus,
-    homeDir,
-  });
-  const claudeCliSetup = inspectProviderGatewayClientSetup({
-    target: "claude-cli",
-    status: baseStatus,
-    homeDir,
-  });
-  const codexDesktopSetup = inspectProviderGatewayClientSetup({
-    target: "codex-desktop",
-    status: baseStatus,
-    homeDir,
-  });
-  return buildProviderGatewayStatus({
-    ...statusInput,
-    claudeDesktopSetup,
-    claudeCliSetup,
-    claudeCliSettingsPath: path.join(homeDir, ".claude", "settings.json"),
-    codexDesktopSetup,
-  });
-}
-
-function providerGatewayBaseStatus(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-) {
-  return buildProviderGatewayStatus(providerGatewayStatusInput(settingsService, gatewaySecretStore));
-}
-
-function providerGatewayStatusInput(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-) {
-  const rawSettings = settingsService.getSettings();
-  const settings = PROVIDER_GATEWAY_FEATURE_ENABLED
-    ? rawSettings
-    : {
-        ...rawSettings,
-        providerGateway: {
-          ...rawSettings.providerGateway,
-          enabled: false,
-        },
-      };
-  const provider = settings.providerGateway.providers[settings.providerGateway.activeProvider];
-  const tokenStatusByProvider = Object.fromEntries(
-    Object.entries(settings.providerGateway.providers).map(([id, item]) => [
-      id,
-      gatewaySecretStore.tokenStatus(item),
-    ]),
-  );
-  return {
-    settings,
-    tokenConfigured: provider ? gatewaySecretStore.hasToken(provider) : false,
-    tokenStatusByProvider,
-    listener: providerGatewayListener,
-    lastHealthCheck: providerGatewayHealthCheck,
-  };
-}
-
 function defaultReportTrendGranularity(startMs: number, endMs: number): TokenTrendGranularity {
   const durationMs = Math.max(1, endMs - startMs);
   if (durationMs <= 24 * 60 * 60 * 1000) return "minute";
@@ -326,8 +214,6 @@ function applyHistorySettingsAtRuntimeSafely(
 
 function wireActionResponseIpc(
   settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-  homeDir: string,
   integrationService: ReturnType<typeof createIntegrationService>,
   updateService: ReturnType<typeof createUpdateService>,
   currentHistoryStore: ReturnType<typeof createAppHistoryStore> | null,
@@ -349,7 +235,13 @@ function wireActionResponseIpc(
     sessionBroadcastScheduler.request();
     return sessions;
   });
-  registerAccountQuotaIpc();
+  accountQuotaRuntime = registerAccountQuotaIpc({
+    preferencesPath: path.join(app.getPath("userData"), "quota-menu-pins.json"),
+    onMenuQuotaChange: (title, tooltip) => {
+      if (process.platform === "darwin") tray?.setTitle(title);
+      tray?.setToolTip(tooltip);
+    },
+  });
   ipcMain.handle("codepal:get-usage-overview", () => {
     return usageOverviewForRenderer(currentHistoryStore);
   });
@@ -514,51 +406,6 @@ function wireActionResponseIpc(
     fs.writeFileSync(filePath, html, "utf8");
     return filePath;
   });
-  ipcMain.handle("codepal:generate-llm-report", async (_event, startMs: number, endMs: number, options?: { model?: string; redaction?: { redactSessionTitles?: boolean; redactModelNames?: boolean } }) => {
-    if (!currentHistoryStore) {
-      return { ok: false, error: "History store not available", model: "", estimatedInputTokens: 0 };
-    }
-    const settings = settingsService.getSettings();
-    if (!settings.reports.llmEnabled) {
-      return { ok: false, error: "LLM report generation is not enabled in settings", model: "", estimatedInputTokens: 0 };
-    }
-    const startDate = new Date(startMs).toISOString().slice(0, 10);
-    const endDate = new Date(endMs).toISOString().slice(0, 10);
-    const facts = buildReportFacts({
-      granularity: "daily",
-      startDate,
-      endDate,
-      sessionStats: currentHistoryStore.getSessionStats(startMs, endMs),
-      daily: currentHistoryStore.getTokenUsageDailyStats(startMs, endMs),
-      byModel: currentHistoryStore.getTokenUsageByModel(startMs, endMs),
-      byAgent: currentHistoryStore.getTokenUsageByAgent(startMs, endMs),
-      topSessions: currentHistoryStore.getTopTokenUsageSessions(startMs, endMs, undefined, 25),
-      importStatus: currentHistoryStore.getUsageImportStatus(),
-      pricing: currentHistoryStore.getModelPricing(),
-    });
-    const gatewaySettings = settings.providerGateway;
-    const activeProvider = gatewaySettings.providers[gatewaySettings.activeProvider];
-    const model = options?.model || settings.reports.llmDefaultModel || "claude-haiku-4-5";
-    const gatewayResolution = resolveLlmReportGatewayForReport({
-      gateway: gatewaySettings,
-      listener: providerGatewayListener,
-      tokenConfigured: activeProvider ? gatewaySecretStore.hasToken(activeProvider) : false,
-    });
-    if (!gatewayResolution.ok) {
-      return {
-        ok: false,
-        error: gatewayResolution.error,
-        model,
-        estimatedInputTokens: 0,
-      };
-    }
-    return generateLlmReport({
-      facts,
-      model,
-      redaction: options?.redaction,
-      gatewayBaseUrl: gatewayResolution.gatewayBaseUrl,
-    });
-  });
   ipcMain.handle("codepal:get-app-settings", () => settingsService.getSettings());
   ipcMain.handle("codepal:get-home-dir", () => app.getPath("home"));
   ipcMain.handle("codepal:reload-app-settings", () => {
@@ -566,7 +413,6 @@ function wireActionResponseIpc(
     if (currentHistoryStore) {
       applyHistorySettingsAtRuntimeSafely(currentHistoryStore, settings);
     }
-    codeBuddyQuotaRuntime?.updateSettings(settings.codebuddy);
     return settings;
   });
   ipcMain.handle("codepal:get-app-settings-path", () => settingsService.filePath);
@@ -579,201 +425,7 @@ function wireActionResponseIpc(
     ) {
       applyHistorySettingsAtRuntimeSafely(currentHistoryStore, settings);
     }
-    codeBuddyQuotaRuntime?.updateSettings(settings.codebuddy);
     return settings;
-  });
-  ipcMain.handle("codepal:get-codebuddy-quota-status", async () => {
-    return codeBuddyQuotaRuntime?.getStatus() ?? null;
-  });
-  ipcMain.handle("codepal:refresh-codebuddy-quota", async (_event, endpoint: unknown) => {
-    if (endpoint !== "code" && endpoint !== "enterprise") {
-      throw new Error("invalid CodeBuddy quota endpoint");
-    }
-    return codeBuddyQuotaRuntime?.refreshUsage(endpoint) ?? null;
-  });
-  ipcMain.handle("codepal:connect-codebuddy-quota", async (_event, endpoint: unknown) => {
-    if (endpoint !== "code" && endpoint !== "enterprise") {
-      throw new Error("invalid CodeBuddy quota endpoint");
-    }
-    return codeBuddyQuotaRuntime?.connectAndSync(endpoint) ?? null;
-  });
-  ipcMain.handle("codepal:clear-codebuddy-quota-auth", async (_event, endpoint: unknown) => {
-    if (endpoint !== "code" && endpoint !== "enterprise") {
-      throw new Error("invalid CodeBuddy quota endpoint");
-    }
-    return codeBuddyQuotaRuntime?.clearAuth(endpoint) ?? null;
-  });
-  ipcMain.handle("codepal:get-provider-gateway-status", () => {
-    return providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-  });
-  ipcMain.handle("codepal:update-provider-gateway-token", (_event, payload: unknown) => {
-    const providerId =
-      payload &&
-      typeof payload === "object" &&
-      typeof (payload as Record<string, unknown>).providerId === "string"
-        ? (payload as Record<string, unknown>).providerId
-        : "";
-    const token =
-      payload &&
-      typeof payload === "object" &&
-      typeof (payload as Record<string, unknown>).token === "string"
-        ? (payload as Record<string, unknown>).token
-        : "";
-    const settings = settingsService.getSettings();
-    const provider = settings.providerGateway.providers[providerId];
-    if (!provider) {
-      throw new Error("provider not configured");
-    }
-    gatewaySecretStore.updateToken(provider, token);
-    return {
-      ok: true,
-      status: providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir),
-    };
-  });
-  ipcMain.handle("codepal:update-provider-gateway-provider", (_event, payload: unknown) => {
-    const record = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
-    const providerId = typeof record.providerId === "string" ? record.providerId.trim() : "";
-    const provider = record.provider && typeof record.provider === "object"
-      ? record.provider as ProviderGatewayConfig
-      : null;
-    if (!providerId || !provider) {
-      throw new Error("provider payload is required");
-    }
-    const settings = settingsService.getSettings();
-    const existingProvider = settings.providerGateway.providers[providerId];
-    settings.providerGateway.providers[providerId] = {
-      ...provider,
-      tokenRef: existingProvider?.tokenRef ?? provider.tokenRef,
-    };
-    settingsService.replaceSettings(settings);
-    return {
-      ok: true,
-      status: providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir),
-    };
-  });
-  ipcMain.handle("codepal:select-provider-gateway-provider", (_event, payload: unknown) => {
-    const providerId =
-      payload &&
-      typeof payload === "object" &&
-      typeof (payload as Record<string, unknown>).providerId === "string"
-        ? (payload as Record<string, unknown>).providerId.trim()
-        : "";
-    if (!providerId) {
-      throw new Error("provider id is required");
-    }
-    const settings = settingsService.getSettings();
-    if (!(providerId in settings.providerGateway.providers)) {
-      throw new Error("provider not configured");
-    }
-    const nextSettings = settingsService.replaceSettings({
-      ...settings,
-      providerGateway: {
-        ...settings.providerGateway,
-        activeProvider: providerId,
-      },
-    });
-    return {
-      ok: true,
-      settings: nextSettings,
-      status: providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir),
-    };
-  });
-  ipcMain.handle("codepal:delete-provider-gateway-provider", (_event, payload: unknown) => {
-    const providerId =
-      payload &&
-      typeof payload === "object" &&
-      typeof (payload as Record<string, unknown>).providerId === "string"
-        ? (payload as Record<string, unknown>).providerId.trim()
-        : "";
-    if (!providerId) {
-      throw new Error("provider id is required");
-    }
-    if (providerId in defaultProviderGatewaySettings.providers) {
-      throw new Error("built-in providers cannot be deleted");
-    }
-    const settings = settingsService.getSettings();
-    if (!(providerId in settings.providerGateway.providers)) {
-      throw new Error("provider not configured");
-    }
-    delete settings.providerGateway.providers[providerId];
-    if (settings.providerGateway.activeProvider === providerId) {
-      settings.providerGateway.activeProvider = Object.keys(settings.providerGateway.providers)[0] ?? "mimo";
-    }
-    settingsService.replaceSettings(settings);
-    return {
-      ok: true,
-      status: providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir),
-    };
-  });
-  ipcMain.handle("codepal:run-provider-gateway-health-check", async () => {
-    if (!PROVIDER_GATEWAY_FEATURE_ENABLED) {
-      providerGatewayHealthCheck = null;
-      return providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-    }
-    const settings = settingsService.getSettings();
-    const result = await runProviderHealthCheck({
-      settings,
-      secrets: gatewaySecretStore,
-    });
-    providerGatewayHealthCheck = {
-      checkedAt: Date.now(),
-      ok: result.ok,
-      models: result.models.map((model) => ({
-        claudeModel: model.claudeModel,
-        upstreamModel: model.upstreamModel,
-        health: model.ok ? "ok" : "error",
-        status: model.status,
-        error: model.error,
-      })),
-    };
-    return providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-  });
-  ipcMain.handle("codepal:start-provider-gateway", async () => {
-    if (!PROVIDER_GATEWAY_FEATURE_ENABLED) {
-      throw new Error(PROVIDER_GATEWAY_DISABLED_MESSAGE);
-    }
-    if (providerGatewayServer && providerGatewayListener.state === "listening") {
-      return providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-    }
-    setProviderGatewayEnabled(settingsService, true);
-    await startClaudeDesktopProviderGateway(settingsService, gatewaySecretStore);
-    return providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-  });
-  ipcMain.handle("codepal:stop-provider-gateway", async () => {
-    if (!PROVIDER_GATEWAY_FEATURE_ENABLED) {
-      throw new Error(PROVIDER_GATEWAY_DISABLED_MESSAGE);
-    }
-    return stopProviderGateway(settingsService, gatewaySecretStore, homeDir, app.getPath("userData"));
-  });
-  ipcMain.handle("codepal:configure-provider-gateway-client", (_event, payload: unknown) => {
-    if (!PROVIDER_GATEWAY_FEATURE_ENABLED) {
-      throw new Error(PROVIDER_GATEWAY_DISABLED_MESSAGE);
-    }
-    const target =
-      payload &&
-      typeof payload === "object" &&
-      typeof (payload as Record<string, unknown>).target === "string"
-        ? (payload as Record<string, unknown>).target
-        : "";
-    if (!PROVIDER_GATEWAY_CLIENT_SETUP_TARGETS.includes(
-      target as (typeof PROVIDER_GATEWAY_CLIENT_SETUP_TARGETS)[number],
-    )) {
-      throw new Error("unsupported provider gateway client target");
-    }
-    const setupTarget = target as ProviderGatewayClientSetupTarget;
-    const status = providerGatewayBaseStatus(settingsService, gatewaySecretStore);
-    if (!setupTarget.endsWith("-restore") && status.listener.state !== "listening") {
-      throw new Error("Start Provider Gateway before configuring Claude or Codex.");
-    }
-    const result = configureProviderGatewayClient({
-      target: setupTarget,
-      status,
-      homeDir,
-    });
-    return {
-      ...result,
-      status: providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir),
-    };
   });
   ipcMain.handle("codepal:get-update-state", () => updateService.getState());
   ipcMain.handle("codepal:check-for-updates", () => updateService.checkForUpdates());
@@ -1072,6 +724,7 @@ function runModelPricingSync(options: {
   const settings = options.settingsService.getSettings();
   const remoteUrl = settings.pricing.remoteUrl;
   void syncModelPricingFromRemote({
+    bundledDefault: true,
     remoteUrl,
     historyStore: options.currentHistoryStore,
   }).then((result) => {
@@ -1228,293 +881,6 @@ async function wireIpcHub(
   return "error";
 }
 
-function resolveProviderGatewayPort(
-  settingsService: ReturnType<typeof createSettingsService>,
-): number {
-  const raw =
-    process.env.CODEPAL_GATEWAY_PORT?.trim() ||
-    process.env.PORT?.trim() ||
-    String(settingsService.getSettings().providerGateway.port);
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-    console.warn("[CodePal Gateway] invalid port; falling back to settings port:", raw);
-    return settingsService.getSettings().providerGateway.port;
-  }
-  return port;
-}
-
-async function startClaudeDesktopProviderGateway(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-): Promise<void> {
-  const settings = settingsService.getSettings().providerGateway;
-  if (!PROVIDER_GATEWAY_FEATURE_ENABLED || !settings.enabled) {
-    providerGatewayListener = {
-      state: "disabled",
-      host: settings.host,
-      port: settings.port,
-    };
-    console.log(
-      PROVIDER_GATEWAY_FEATURE_ENABLED
-        ? "[CodePal Gateway] disabled"
-        : `[CodePal Gateway] disabled: ${PROVIDER_GATEWAY_DISABLED_MESSAGE}`,
-    );
-    return;
-  }
-  const host = settings.host;
-  const port = resolveProviderGatewayPort(settingsService);
-  const server = createClaudeDesktopGatewayServer({
-    getSettings: () => settingsService.getSettings(),
-    secrets: gatewaySecretStore,
-  });
-  const result = await startTcpListener(server, host, port);
-  if (result.status === "listening") {
-    providerGatewayListener = {
-      state: "listening",
-      host,
-      port,
-    };
-    providerGatewayServer = server;
-    console.log(`[CodePal Gateway] listening on http://${host}:${port}`);
-    return;
-  }
-  if (result.status === "already_running") {
-    providerGatewayListener = {
-      state: "unavailable",
-      host,
-      port,
-      message: result.diagnostics.message ?? "Provider gateway port is already in use",
-    };
-    console.warn("[CodePal Gateway]", result.diagnostics.message);
-    return;
-  }
-  providerGatewayListener = {
-    state: "unavailable",
-    host,
-    port,
-    message: result.diagnostics.message ?? result.error.message,
-  };
-  console.error("[CodePal Gateway] server error:", result.error.message);
-}
-
-function restoreProviderGatewayClients(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-  homeDir: string,
-) {
-  const status = providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-  return [
-    configureProviderGatewayClient({
-      target: "claude-desktop-restore",
-      status,
-      homeDir,
-    }),
-    configureProviderGatewayClient({
-      target: "claude-cli-restore",
-      status,
-      homeDir,
-    }),
-    configureProviderGatewayClient({
-      target: "codex-desktop-restore",
-      status,
-      homeDir,
-    }),
-  ];
-}
-
-function providerGatewayResumeStatePath(userDataPath: string) {
-  return path.join(userDataPath, PROVIDER_GATEWAY_RESUME_STATE_FILE);
-}
-
-function isProviderGatewayResumeTarget(value: unknown): value is ProviderGatewayResumeTarget {
-  return (
-    typeof value === "string" &&
-    (PROVIDER_GATEWAY_RESUME_TARGETS as readonly string[]).includes(value)
-  );
-}
-
-function writeProviderGatewayResumeState(
-  userDataPath: string,
-  targets: readonly ProviderGatewayResumeTarget[],
-) {
-  const statePath = providerGatewayResumeStatePath(userDataPath);
-  if (targets.length === 0) {
-    if (fs.existsSync(statePath)) {
-      fs.rmSync(statePath);
-    }
-    return;
-  }
-  fs.mkdirSync(path.dirname(statePath), { recursive: true });
-  fs.writeFileSync(
-    statePath,
-    `${JSON.stringify({ targets: [...new Set(targets)], savedAt: Date.now() }, null, 2)}\n`,
-    "utf8",
-  );
-}
-
-function readProviderGatewayResumeState(userDataPath: string): ProviderGatewayResumeTarget[] {
-  const statePath = providerGatewayResumeStatePath(userDataPath);
-  if (!fs.existsSync(statePath)) {
-    return [];
-  }
-  try {
-    const parsed = JSON.parse(fs.readFileSync(statePath, "utf8")) as unknown;
-    if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { targets?: unknown }).targets)) {
-      return [];
-    }
-    return [...new Set((parsed as { targets: unknown[] }).targets.filter(isProviderGatewayResumeTarget))];
-  } catch {
-    return [];
-  }
-}
-
-function deleteProviderGatewayResumeState(userDataPath: string) {
-  writeProviderGatewayResumeState(userDataPath, []);
-}
-
-function activeProviderGatewayClientTargets(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-  homeDir: string,
-): ProviderGatewayResumeTarget[] {
-  const status = providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-  const targets: ProviderGatewayResumeTarget[] = [];
-  if (status.claudeDesktop.setup.active) {
-    targets.push("claude-desktop");
-  }
-  if (status.codexDesktop.setup.active) {
-    targets.push("codex-desktop");
-  }
-  if (status.claudeCli.setup.active) {
-    targets.push("claude-cli");
-  }
-  return targets;
-}
-
-function configureProviderGatewayClients(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-  homeDir: string,
-  targets: readonly ProviderGatewayResumeTarget[],
-) {
-  if (targets.length === 0) {
-    return [];
-  }
-  const status = providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-  if (status.listener.state !== "listening") {
-    return [];
-  }
-  return targets.map((target) =>
-    configureProviderGatewayClient({
-      target,
-      status,
-      homeDir,
-    }),
-  );
-}
-
-function resumeProviderGatewayClients(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-  homeDir: string,
-  userDataPath: string,
-) {
-  const targets = readProviderGatewayResumeState(userDataPath);
-  try {
-    return configureProviderGatewayClients(settingsService, gatewaySecretStore, homeDir, targets);
-  } catch (error) {
-    console.error("[CodePal Gateway] failed to resume client configs after startup:", error);
-    return [];
-  }
-}
-
-function setProviderGatewayEnabled(
-  settingsService: ReturnType<typeof createSettingsService>,
-  enabled: boolean,
-) {
-  const settings = settingsService.getSettings();
-  if (settings.providerGateway.enabled === enabled) {
-    return;
-  }
-  settingsService.replaceSettings({
-    ...settings,
-    providerGateway: {
-      ...settings.providerGateway,
-      enabled,
-    },
-  });
-}
-
-function closeProviderGatewayServer(): Promise<void> {
-  const server = providerGatewayServer;
-  providerGatewayServer = null;
-  if (!server) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve, reject) => {
-    server.close((error) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      resolve();
-    });
-  });
-}
-
-async function stopProviderGateway(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-  homeDir: string,
-  userDataPath: string,
-  options: { throwOnRestoreError?: boolean } = {},
-) {
-  try {
-    restoreProviderGatewayClients(settingsService, gatewaySecretStore, homeDir);
-  } catch (error) {
-    if (options.throwOnRestoreError ?? true) {
-      throw error;
-    }
-    console.error("[CodePal Gateway] failed to restore client configs before stop:", error);
-  }
-  await closeProviderGatewayServer();
-  providerGatewayHealthCheck = null;
-  deleteProviderGatewayResumeState(userDataPath);
-  setProviderGatewayEnabled(settingsService, false);
-  markProviderGatewayNotStarted(settingsService);
-  return providerGatewayStatusForRenderer(settingsService, gatewaySecretStore, homeDir);
-}
-
-async function suspendProviderGatewayForAppQuit(
-  settingsService: ReturnType<typeof createSettingsService>,
-  gatewaySecretStore: GatewaySecretStore,
-  homeDir: string,
-  userDataPath: string,
-) {
-  try {
-    const targets = settingsService.getSettings().providerGateway.enabled
-      ? activeProviderGatewayClientTargets(settingsService, gatewaySecretStore, homeDir)
-      : [];
-    writeProviderGatewayResumeState(userDataPath, targets);
-    restoreProviderGatewayClients(settingsService, gatewaySecretStore, homeDir);
-  } catch (error) {
-    console.error("[CodePal Gateway] failed to restore client configs during app quit:", error);
-  }
-  await closeProviderGatewayServer();
-  providerGatewayHealthCheck = null;
-  markProviderGatewayNotStarted(settingsService);
-}
-
-function markProviderGatewayNotStarted(settingsService: ReturnType<typeof createSettingsService>) {
-  const settings = settingsService.getSettings().providerGateway;
-  providerGatewayListener = {
-    state: "unavailable",
-    host: settings.host,
-    port: settings.port,
-    message: "Provider gateway not started",
-  };
-}
-
 applyAccessoryActivationPolicy(app, useAccessoryActivationPolicy);
 
 void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, process.env)
@@ -1547,29 +913,8 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
       mainWindow.focus();
     });
 
-    app.on("before-quit", (event) => {
-      if (
-        !installingUpdate &&
-        !quittingAfterProviderGatewayClose &&
-        providerGatewayRuntime &&
-        providerGatewayServer
-      ) {
-        event.preventDefault();
-        quittingAfterProviderGatewayClose = true;
-        void suspendProviderGatewayForAppQuit(
-          providerGatewayRuntime.settingsService,
-          providerGatewayRuntime.gatewaySecretStore,
-          providerGatewayRuntime.homeDir,
-          app.getPath("userData"),
-        )
-          .catch((error) => {
-            console.error("[CodePal Gateway] failed to suspend server during app quit:", error);
-          })
-          .finally(() => {
-            app.quit();
-          });
-        return;
-      }
+    app.on("before-quit", () => {
+      accountQuotaRuntime?.stopMenu();
       usageBackfillAbortController?.abort();
       usageBackfillAbortController = null;
       if (usageBackfillTimer !== null) {
@@ -1581,15 +926,15 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         pendingExpirySweepTimer = null;
       }
       sessionBroadcastScheduler.cancel();
-      codeBuddyQuotaRuntime?.stop();
-      codeBuddyQuotaRuntime = null;
+
+
       sessionWatchers?.stop();
       sessionWatchers = null;
       historyWriter?.close();
       historyWriter = null;
       historyStore?.close();
       historyStore = null;
-      void closeProviderGatewayServer();
+
       if (tray && !tray.isDestroyed()) {
         tray.destroy();
       }
@@ -1617,11 +962,6 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         templatePath: templateSettingsPath,
       });
       const appSettings = settingsService.getSettings();
-      const gatewaySecretStore = createGatewaySecretStore({
-        filePath: path.join(app.getPath("userData"), "provider-gateway-secrets.json"),
-        env: process.env,
-      });
-      providerGatewayRuntime = { settingsService, gatewaySecretStore, homeDir };
       installMainProcessFileLogger(path.join(app.getPath("userData"), "logs"));
       if (
         schedulePendingMacShipItKickstart({
@@ -1634,16 +974,17 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         app.quit();
         return;
       }
-      if (appSettings.providerGateway.enabled) {
-        await startClaudeDesktopProviderGateway(settingsService, gatewaySecretStore);
-        resumeProviderGatewayClients(
-          settingsService,
-          gatewaySecretStore,
-          homeDir,
-          app.getPath("userData"),
-        );
-      } else {
-        markProviderGatewayNotStarted(settingsService);
+      // Retire old client routing without starting any proxy or reading gateway credentials.
+      const oldGateway = appSettings.providerGateway;
+      const environmentPort = Number(process.env.CODEPAL_GATEWAY_PORT);
+      const port = Number.isInteger(environmentPort) && environmentPort > 0 && environmentPort <= 65535
+        ? environmentPort : oldGateway.port;
+      const restoreFailures = restoreRetiredGatewayClients(buildProviderGatewayStatus({
+        settings: appSettings, tokenConfigured: false, lastHealthCheck: null,
+        listener: { state: "disabled", host: oldGateway.host, port },
+      }), homeDir);
+      if (restoreFailures.length > 0) {
+        console.warn("[CodePal] Could not restore retired gateway routing:", restoreFailures.join(", "));
       }
       try {
         historyStore = createAppHistoryStore({
@@ -1702,12 +1043,6 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         filePath: path.join(app.getPath("userData"), "usage-snapshot-cache.json"),
       });
       hydrateUsageStoreFromCache(usageSnapshotCache, usageStore);
-      codeBuddyQuotaRuntime = createCodeBuddyQuotaRuntime({
-        settings: appSettings.codebuddy,
-        onUsageSnapshot: (snapshot) => usageStore.applySnapshot(snapshot),
-        broadcastUsageOverview,
-      });
-      codeBuddyQuotaRuntime.start();
       const resolvedAppPath = normalizeAppPath(app.getAppPath()) ?? app.getAppPath();
       const integrationService = createIntegrationService({
         homeDir,
@@ -1730,12 +1065,12 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         updateCacheDir: path.join(app.getPath("cache"), "codepal-updater"),
         onStateChange: broadcastUpdateState,
         onBeforeInstall: () => {
-          installingUpdate = true;
+
           scheduleMacShipItKickstart({
             bundleIdentifier: CODEPAL_BUNDLE_IDENTIFIER,
           });
           historyWriter?.close();
-          void closeProviderGatewayServer();
+
         },
       });
       const notificationService = createNotificationService({
@@ -1746,8 +1081,6 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
 
       wireActionResponseIpc(
         settingsService,
-        gatewaySecretStore,
-        homeDir,
         integrationService,
         updateService,
         historyStore,
@@ -1836,6 +1169,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
           next.webContents.send("codepal:open-settings");
         },
       });
+      if (process.platform === "darwin") accountQuotaRuntime?.startMenu();
 
       pendingExpirySweepTimer = setInterval(sweepExpiredPendingActions, 1_000);
 

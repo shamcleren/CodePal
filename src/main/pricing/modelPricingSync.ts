@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import bundledManifest from "../../../docs/model-pricing.json" with { type: "json" };
 import {
   DEFAULT_MODEL_PRICING_REMOTE_URL,
   type PricingSettings,
@@ -18,6 +19,7 @@ const PRICING_MANIFEST_UPDATED_AT_KEY = "pricing.manifestUpdatedAt";
 
 type PricingStore = {
   getPricingManifestHash?: () => string | null;
+  getPricingManifestUpdatedAt?: () => string | null;
   getModelPricing?: () => ModelPricing[];
   setPricingManifestHash?: (hash: string) => void;
   setPricingManifestUpdatedAt?: (updatedAt: string) => void;
@@ -29,6 +31,7 @@ type SyncModelPricingOptions = {
   remoteUrl: PricingSettings["remoteUrl"];
   historyStore: PricingStore;
   fetchImpl?: typeof fetch;
+  bundledDefault?: boolean;
   now?: () => number;
 };
 
@@ -91,6 +94,19 @@ function localCurrentPricingMatchesRemote(
   });
 }
 
+async function fetchPricingManifest(remoteUrl: string, fetchImpl: typeof fetch): Promise<unknown> {
+  const response = await fetchImpl(remoteUrl);
+  if (!response.ok) {
+    throw new Error(`Remote model pricing returned HTTP ${response.status}`);
+  }
+  const payload: unknown = await response.json();
+  const pricing = rowsFromManifestPayload(payload);
+  if (pricing.length === 0 || pricing.some((row) => row === null)) {
+    throw new Error("Remote model pricing payload is invalid");
+  }
+  return payload;
+}
+
 export async function syncModelPricingFromRemote(
   options: SyncModelPricingOptions,
 ): Promise<SyncModelPricingResult> {
@@ -105,29 +121,28 @@ export async function syncModelPricingFromRemote(
   }
 
   try {
-    const fetchImpl = options.fetchImpl ?? fetch;
-    const response = await fetchImpl(remoteUrl);
-    if (!response.ok) {
-      return {
-        ok: false,
-        imported: 0,
-        historyImported: 0,
-        url: remoteUrl,
-        error: `Remote model pricing returned HTTP ${response.status}`,
-      };
-    }
-    const payload = await response.json();
-    const pricing = rowsFromManifestPayload(payload);
-    if (pricing.length === 0 || pricing.some((row) => row === null)) {
-      return {
-        ok: false,
-        imported: 0,
-        historyImported: 0,
-        url: remoteUrl,
-        error: "Remote model pricing payload is invalid",
-      };
+    const useBundled = options.bundledDefault && remoteUrl === DEFAULT_MODEL_PRICING_REMOTE_URL;
+    let payload: unknown;
+    try {
+      payload = await fetchPricingManifest(remoteUrl, options.fetchImpl ?? fetch);
+    } catch (error) {
+      if (!useBundled) throw error;
+      payload = bundledManifest;
     }
 
+    if (useBundled) {
+      const bundledDate = parseEffectiveFrom(bundledManifest.updatedAt) ?? 0;
+      const remoteDate = parseEffectiveFrom(manifestUpdatedAtFromPayload(payload)) ?? 0;
+      if (remoteDate < bundledDate) payload = bundledManifest;
+
+      const candidateDate = parseEffectiveFrom(manifestUpdatedAtFromPayload(payload)) ?? 0;
+      const installedDate = parseEffectiveFrom(options.historyStore.getPricingManifestUpdatedAt?.()) ?? 0;
+      if (installedDate > candidateDate) {
+        return { ok: true, imported: 0, historyImported: 0, url: remoteUrl, unchanged: true };
+      }
+    }
+
+    const pricing = rowsFromManifestPayload(payload);
     const remotePricing = currentRemotePricing(pricing);
     const localPricing = options.historyStore.getModelPricing?.() ?? [];
     const nextHash = manifestHash(payload);

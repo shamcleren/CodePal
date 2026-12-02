@@ -22,10 +22,10 @@
 
 ## 查看订阅额度
 
-在 CodePal 工作台的「订阅额度」页查看 Codex、Cursor、Antigravity 的剩余额度和重置时间。「分析」单独展示基于本地记录的 Token 和估算成本。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
+在 CodePal 工作台的「订阅额度」查看 Codex、Antigravity 的剩余额度和重置时间。点击「固定」可把额度窗口放到 macOS 菜单栏。「分析」单独展示基于本地记录的 Token 和估算成本。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
 
 - Codex：使用已登录的官方 Codex CLI 的本地 App Server。
-- Cursor：点击「登录 Cursor」进入官网，在 CodePal 的独立浏览窗口里登录；关闭窗口后刷新。不导入其他浏览器或 Cursor 客户端的凭据。当前用量来源是官网接口，不是 Cursor 的公开 API；接口不返回额度时，面板不会估算。
+- Cursor：点击「打开 Cursor 官方用量」前往官网；CodePal 不自动抓取个人订阅额度，也不读取登录令牌。
 - Antigravity：安装新版[官方 CLI](https://antigravity.google/docs/cli-getting-started)，运行 `agy` 登录与桌面应用相同的 Google 账号，再刷新。CodePal 调用官方只读 `/usage`，不发模型请求，不读取或转交 Google 凭据。
 
 ## 为什么是 CodePal
@@ -61,9 +61,7 @@ CodePal 是一个 dashboard，不是"中间层"。你原本用的 agent 仍然�
 |:---:|:---:|
 | ![CodePal Analytics](docs/assets/analytics-overview.png) | ![CodePal Work Review](docs/assets/work-review.png) |
 
-| 本地 Provider Gateway |
 |:---:|
-| ![CodePal Provider Gateway](docs/assets/settings-focus.png) |
 
 ## 你能得到什么
 
@@ -74,7 +72,6 @@ CodePal 是一个 dashboard，不是"中间层"。你原本用的 agent 仍然�
 - **每日工作回顾**：按天和项目整理最近 session，不必逐条翻时间线也能复盘完成、进行中和等待处理的工作。
 - **Work Health 与 Attention 信号**：等待会话、上下文压力、未恢复失败和后续处理项会浮到前面。
 - **历史持久化**：规范化后的活动历史本地存储，重启后也能随时回溯。
-- **本地 Provider Gateway**：让支持的桌面客户端通过 CodePal 接入第三方模型，真实 provider token 留在 CodePal 本地。
 - **能力门控的本地操作**：通知、点击跳转、终端消息发送、接入修复和本地 action surface 都保持用户触发。
 - **双语界面**：支持英文和简体中文，默认跟随系统语言。
 
