@@ -10,7 +10,6 @@ import { AnalyticsLineChart } from "./AnalyticsLineChart";
 import type { TrendGroupMode } from "./AnalyticsLineChart";
 import { ModelPricingTrendChart } from "./ModelPricingTrendChart";
 import { UsageStatusStrip } from "./UsageStatusStrip";
-import { AccountQuotaDashboard } from "./AccountQuotaDashboard";
 import { formatPricingChangeNotice } from "../pricingNotice";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 
@@ -358,11 +357,13 @@ function weekAgoStr(): string {
 type AnalyticsPageProps = {
   usageOverview?: UsageOverview | null;
   usageDisplaySettings?: UsageDisplaySettings;
+  onOpenQuotas?: () => void;
 };
 
 export function AnalyticsPage({
   usageOverview,
   usageDisplaySettings,
+  onOpenQuotas,
 }: AnalyticsPageProps = {}) {
   const i18n = useI18n();
   const initialPreferencesRef = useRef<ReturnType<typeof readAnalyticsPagePreferences> | null>(null);
@@ -575,8 +576,14 @@ export function AnalyticsPage({
   return (
     <div className="analytics-page">
       <div className="analytics-page__header">
-        <h2 className="analytics-page__title">{i18n.t("nav.analytics")}</h2>
-        <p className="analytics-page__subtitle">{i18n.t("tokenStats.subtitle")}</p>
+        <div>
+          <p className="workspace-kicker">{i18n.locale.startsWith("zh") ? "本机统计" : "Local telemetry"}</p>
+          <h2 className="analytics-page__title">{i18n.t("nav.analytics")}</h2>
+          <p className="analytics-page__subtitle">{i18n.t("tokenStats.subtitle")}</p>
+        </div>
+        {onOpenQuotas ? <button type="button" className="analytics-page__range-btn" onClick={onOpenQuotas}>
+          {i18n.locale.startsWith("zh") ? "查看订阅额度" : "View quotas"}
+        </button> : null}
       </div>
 
       {usageDisplaySettings ? (
@@ -584,8 +591,6 @@ export function AnalyticsPage({
           <UsageStatusStrip overview={usageOverview ?? null} settings={usageDisplaySettings} />
         </div>
       ) : null}
-
-      <AccountQuotaDashboard />
 
       <div className="analytics-page__toolbar">
         <div className="analytics-page__range-group">

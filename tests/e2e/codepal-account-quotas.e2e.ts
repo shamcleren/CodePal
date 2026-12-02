@@ -45,7 +45,7 @@ done
       extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` },
     });
     const page = await codepal.app.firstWindow();
-    await page.getByRole("button", { name: /Analytics|分析/ }).click();
+    await page.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
     const section = page.getByRole("region", { name: /Subscription quotas|订阅额度/ });
     const codex = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Codex", exact: true }) });
     const cursor = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Cursor", exact: true }) });
@@ -54,7 +54,15 @@ done
     await expect(cursor.getByRole("button", { name: /Sign in to Cursor|登录 Cursor/ })).toBeVisible();
     await expect(antigravity).toContainText(/75% left|剩余 75%/);
     await expect(antigravity).toContainText(/(?:^|\D)0% left|剩余 0%/);
+    await expect(page.locator(".analytics-page__toolbar")).toHaveCount(0);
+    if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {
+      await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, "CodePal-quotas.png") });
+    }
+    await page.getByRole("button", { name: /Analytics|分析/ }).click();
     await expect(page.locator(".analytics-page__toolbar")).toBeVisible();
+    await expect(section).toHaveCount(0);
+    await page.getByRole("button", { name: /View quotas|查看订阅额度/ }).click();
+    await expect(section).toBeVisible();
   } finally {
     await codepal?.close();
     await collector.close();

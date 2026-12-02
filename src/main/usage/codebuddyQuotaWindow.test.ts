@@ -52,15 +52,16 @@ describe("codebuddyQuotaService window creation", () => {
 
     electronMocks.getAllWindows.mockReturnValue([mainWindow]);
     electronMocks.BrowserWindow.mockImplementation(
-      () =>
-        ({
+      function () {
+        return ({
           loadURL: vi.fn(async () => undefined),
           isDestroyed: vi.fn(() => false),
           close,
           webContents: {
             executeJavaScript,
           },
-        }) as never,
+        }) as never;
+      },
     );
 
     const { createCodeBuddyQuotaService } = await import("./codebuddyQuotaService");
@@ -100,8 +101,8 @@ describe("codebuddyQuotaService window creation", () => {
 
     electronMocks.getAllWindows.mockReturnValue([mainWindow]);
     electronMocks.BrowserWindow.mockImplementation(
-      () =>
-        ({
+      function () {
+        return ({
           loadURL: vi.fn(async () => undefined),
           show: vi.fn(),
           isDestroyed: vi.fn(() => false),
@@ -113,7 +114,8 @@ describe("codebuddyQuotaService window creation", () => {
             removeListener: vi.fn(),
             executeJavaScript: vi.fn(async () => "page-token"),
           },
-        }) as never,
+        }) as never;
+      },
     );
 
     const { createCodeBuddyQuotaService } = await import("./codebuddyQuotaService");

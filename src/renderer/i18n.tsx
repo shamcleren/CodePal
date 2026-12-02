@@ -392,7 +392,7 @@ const ZH_CN_MESSAGES: MessageDictionary = {
   "session.history.moreAvailable": "还有更早历史，继续上滑即可加载…",
   "session.history.error": "本地历史暂时不可用，已回退显示当前会话内容",
   "session.history.retry": "本地历史暂时不可用，点此重试",
-  "sessionList.title": "Sessions",
+  "sessionList.title": "项目会话",
   "sessionList.scope.label": "当前视图",
   "sessionList.scope.allProjects": "全部项目",
   "sessionList.scope.sessions": "{count} 个会话",

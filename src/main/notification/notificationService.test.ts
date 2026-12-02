@@ -7,10 +7,10 @@ import { defaultNotificationSettings } from "../../shared/appSettings";
 const { mockShow, mockOn, MockNotification, mockExecFile } = vi.hoisted(() => {
   const mockShow = vi.fn();
   const mockOn = vi.fn();
-  const MockNotification = vi.fn().mockImplementation(() => ({
+  const MockNotification = vi.fn().mockImplementation(function () { return {
     show: mockShow,
     on: mockOn,
-  }));
+  }; });
   const mockExecFile = vi.fn();
   return { mockShow, mockOn, MockNotification, mockExecFile };
 });

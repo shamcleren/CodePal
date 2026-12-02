@@ -10,8 +10,8 @@ function preloadPath(): string {
 
 export function createFloatingWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 620,
-    height: 760,
+    width: 960,
+    height: 790,
     minWidth: 520,
     minHeight: 640,
     show: false,

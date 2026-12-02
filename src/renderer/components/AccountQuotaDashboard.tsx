@@ -9,7 +9,7 @@ const providers: Array<[AccountQuotaProvider, string, string, string]> = [
   ["antigravity", "Antigravity", "Google 官方 CLI", "Official Google CLI"],
 ];
 
-export function AccountQuotaDashboard() {
+export function AccountQuotaDashboard({ standalone = false }: { standalone?: boolean }) {
   const { locale, formatDateTime } = useI18n();
   const zh = locale.startsWith("zh");
   const api = typeof window !== "undefined" ? window.codepal : undefined;
@@ -44,12 +44,14 @@ export function AccountQuotaDashboard() {
   // Existing renderer tests and browser-only previews may supply a reduced bridge.
   if (!api?.getAccountQuotas) return null;
 
+  const Heading = standalone ? "h2" : "h3";
   return (
     <section className="account-quotas" aria-labelledby="account-quotas-title" aria-busy={loading}>
       <div className="account-quotas__header">
         <div>
-          <h3 id="account-quotas-title">{zh ? "订阅额度" : "Subscription quotas"}</h3>
-          <p>{zh ? "账号剩余量，与下方本地 Token 统计分开。" : "Account allowances, separate from local token statistics below."}</p>
+          {standalone ? <p className="workspace-kicker">{zh ? "账号用量" : "Account allowances"}</p> : null}
+          <Heading id="account-quotas-title">{zh ? "订阅额度" : "Subscription quotas"}</Heading>
+          <p>{zh ? "比较各账号剩余额度和重置时间；不会发起模型请求。" : "Compare remaining allowances and reset times without sending model requests."}</p>
         </div>
         <button type="button" className="analytics-page__range-btn" disabled={loading} onClick={() => setRequest((value) => value + 1)}>
           {loading ? (zh ? "查询中…" : "Checking…") : (zh ? "刷新额度" : "Refresh quotas")}
@@ -72,7 +74,9 @@ export function AccountQuotaDashboard() {
                     {expired ? <strong>{zh ? "已到重置时间，请刷新" : "Reset time passed; refresh"}</strong> : (
                       <>
                         <strong>{zh ? `剩余 ${remaining}` : `${remaining} left`}</strong>
-                        <meter min={0} max={100} value={row.remainingPercent} aria-label={row.label} />
+                        <div className="quota-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.remainingPercent} aria-label={row.label} data-low={row.remainingPercent < 20}>
+                          <span style={{ width: `${row.remainingPercent}%` }} />
+                        </div>
                       </>
                     )}
                     {row.resetAt && !expired ? (

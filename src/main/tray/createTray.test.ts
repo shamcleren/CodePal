@@ -10,10 +10,10 @@ const mocks = vi.hoisted(() => {
   }));
   const setContextMenu = vi.fn();
   const setToolTip = vi.fn();
-  const trayConstructor = vi.fn(() => ({
+  const trayConstructor = vi.fn(function () { return {
     setToolTip,
     setContextMenu,
-  }));
+  }; });
 
   return {
     buildFromTemplate,

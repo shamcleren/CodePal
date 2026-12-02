@@ -409,6 +409,7 @@ export function WorkReviewPage({
               className={`work-review__range-btn ${
                 rangeDays === daysOption ? "work-review__range-btn--active" : ""
               }`}
+              aria-pressed={rangeDays === daysOption}
               onClick={() => setRangeDays(daysOption)}
             >
               {t("workReview.range.days", { days: daysOption })}

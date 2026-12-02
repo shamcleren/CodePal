@@ -27,18 +27,16 @@ import { DisplayPreferencesPanel } from "./components/DisplayPreferencesPanel";
 import { HistorySettingsPanel } from "./components/HistorySettingsPanel";
 import { IntegrationPanel } from "./components/IntegrationPanel";
 import { AnalyticsPage } from "./components/AnalyticsPage";
-import { AttentionBanner } from "./components/AttentionBanner";
+import { AccountQuotaDashboard } from "./components/AccountQuotaDashboard";
+import { SessionWorkspace } from "./components/SessionWorkspace";
+import { WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceNavigation";
 import { MainUpdateButton } from "./components/MainUpdateButton";
 import { NotificationPreferencesPanel } from "./components/NotificationPreferencesPanel";
 import { ProviderGatewayPanel } from "./components/ProviderGatewayPanel";
-import { StatusBar } from "./components/StatusBar";
-import { SessionList } from "./components/SessionList";
 import { UpdatePanel } from "./components/UpdatePanel";
-import { UsageStatusStrip } from "./components/UsageStatusStrip";
 import { SupportPanel } from "./components/SupportPanel";
 import { WorkReviewPage } from "./components/WorkReviewPage";
 import type { MonitorSessionRow } from "./monitorSession";
-import { deriveWorkItems, attentionCount } from "../shared/workItems";
 import { createI18nValue, I18nProvider, resolveLocale } from "./i18n";
 import { formatSettingsPathForDisplay } from "./settingsPath";
 import { SUPPORT_LINKS } from "./supportLinks";
@@ -134,7 +132,7 @@ export function App() {
   const [integrationFeedback, setIntegrationFeedback] = useState<string | null>(null);
   const [integrationError, setIntegrationError] = useState<string | null>(null);
   const [activeView, setActiveView] =
-    useState<"sessions" | "analytics" | "review">("sessions");
+    useState<WorkspaceView>("sessions");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeSettingsSection, setActiveSettingsSection] =
     useState<SettingsSectionId>("overview");
@@ -169,7 +167,6 @@ export function App() {
   const [updateState, setUpdateState] = useState<AppUpdateState | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [jumpToSessionId, setJumpToSessionId] = useState<string | undefined>(undefined);
-  const workItemList = useMemo(() => deriveWorkItems(rows), [rows]);
   const workReviewTokenRefreshKey = workReviewUsageRefreshKey(usageOverview);
   const appSettingsSaveSequence = useRef(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -862,12 +859,17 @@ export function App() {
   return (
     <I18nProvider locale={resolvedLocale}>
     <div
-      className="app app-shell"
+      className="app app-shell workspace-shell"
       data-theme={resolvedTheme}
       data-theme-setting={appSettings.display.theme}
     >
       <div className="app-header">
         <div className="app-header__meta">
+          <span className="workspace-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M8 7L3 12l5 5m8-10l5 5-5 5m-3-12l-2 14" />
+            </svg>
+          </span>
           <h1 className="app-title">CodePal</h1>
         </div>
         <div className="app-header__actions">
@@ -890,73 +892,34 @@ export function App() {
           </button>
         </div>
       </div>
-      <div className="app-view-tabs">
-        <button
-          type="button"
-          className={`app-view-tab ${activeView === "sessions" ? "app-view-tab--active" : ""}`}
-          onClick={() => setActiveView("sessions")}
-        >
-          {i18n.t("nav.sessions")}
-        </button>
-        <button
-          type="button"
-          className={`app-view-tab ${activeView === "analytics" ? "app-view-tab--active" : ""}`}
-          onClick={() => setActiveView("analytics")}
-        >
-          {i18n.t("nav.analytics")}
-        </button>
-        <button
-          type="button"
-          className={`app-view-tab ${activeView === "review" ? "app-view-tab--active" : ""}`}
-          onClick={() => setActiveView("review")}
-        >
-          {i18n.t("nav.workReview")}
-        </button>
-      </div>
-      {activeView === "sessions" ? (
-        <StatusBar
-          usage={<UsageStatusStrip overview={usageOverview} settings={appSettings.display} />}
-        />
-      ) : null}
-      {activeView === "sessions" ? (
-        <>
-          {attentionCount(workItemList) > 0 ? (
-            <AttentionBanner
-              workItemList={workItemList}
-              onJumpToSession={setJumpToSessionId}
-            />
-          ) : null}
-          {rows.length === 0 ? (
-            <p className="app-hint" style={{ padding: "0 12px", opacity: 0.75 }}>
-              {i18n.t("app.waitingForSessions")}
-            </p>
-          ) : null}
-          <SessionList
-            sessions={rows}
-            historyVersion={historyStoreVersion}
+      <WorkspaceNavigation view={activeView} onNavigate={setActiveView} />
+      <main className={`workspace-main workspace-main--${activeView}`}>
+        {activeView === "sessions" ? (
+          <SessionWorkspace rows={rows} historyVersion={historyStoreVersion} usageOverview={usageOverview}
+            settings={appSettings.display} onRespond={handleRespond} jumpToSessionId={jumpToSessionId}
+            onJump={setJumpToSessionId} />
+        ) : activeView === "quotas" ? (
+          <div className="workspace-quota-page"><AccountQuotaDashboard standalone /></div>
+        ) : activeView === "analytics" ? (
+          <AnalyticsPage
             usageOverview={usageOverview}
-            onRespond={handleRespond}
-            initiallyExpandedSessionId={jumpToSessionId}
+            usageDisplaySettings={appSettings.display}
+            onOpenQuotas={() => setActiveView("quotas")}
           />
-        </>
-      ) : activeView === "analytics" ? (
-        <AnalyticsPage
-          usageOverview={usageOverview}
-          usageDisplaySettings={appSettings.display}
-        />
-      ) : (
-        <WorkReviewPage
-          sessions={rows}
-          historySessions={workReviewHistorySessions}
-          usageOverview={usageOverview}
-          tokenTrendPoints={workReviewTokenTrendPoints}
-          pricing={workReviewPricing}
-          onFocusSession={(sessionId) => {
-            setActiveView("sessions");
-            setJumpToSessionId(sessionId);
-          }}
-        />
-      )}
+        ) : (
+          <WorkReviewPage
+            sessions={rows}
+            historySessions={workReviewHistorySessions}
+            usageOverview={usageOverview}
+            tokenTrendPoints={workReviewTokenTrendPoints}
+            pricing={workReviewPricing}
+            onFocusSession={(sessionId) => {
+              setActiveView("sessions");
+              setJumpToSessionId(sessionId);
+            }}
+          />
+        )}
+      </main>
       {settingsOpen ? (
         <button
           type="button"
@@ -996,6 +959,7 @@ export function App() {
                 className={`settings-nav__item ${
                   activeSettingsSection === section.id ? "settings-nav__item--active" : ""
                 }`}
+                aria-current={activeSettingsSection === section.id ? "page" : undefined}
                 onClick={() => setActiveSettingsSection(section.id)}
               >
                 <span className="settings-nav__eyebrow">{section.eyebrow}</span>

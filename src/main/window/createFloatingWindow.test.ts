@@ -9,10 +9,10 @@ vi.mock("electron", () => ({
 describe("createFloatingWindow", () => {
   beforeEach(() => {
     browserWindowMock.mockReset();
-    browserWindowMock.mockImplementation(() => ({
+    browserWindowMock.mockImplementation(function () { return {
       loadURL: vi.fn(),
       loadFile: vi.fn(),
-    }));
+    }; });
     vi.unstubAllEnvs();
   });
 
@@ -23,8 +23,8 @@ describe("createFloatingWindow", () => {
 
     expect(browserWindowMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        width: 620,
-        height: 760,
+        width: 960,
+        height: 790,
         minWidth: 520,
         minHeight: 640,
         show: false,

@@ -22,7 +22,7 @@
 
 ## 查看订阅额度
 
-在 CodePal 的「分析」页查看 Codex、Cursor、Antigravity 的订阅额度。额度与下方基于本地记录的 Token／估算成本统计分开。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
+在 CodePal 工作台的「订阅额度」页查看 Codex、Cursor、Antigravity 的剩余额度和重置时间。「分析」单独展示基于本地记录的 Token 和估算成本。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
 
 - Codex：使用已登录的官方 Codex CLI 的本地 App Server。
 - Cursor：点击「登录 Cursor」进入官网，在 CodePal 的独立浏览窗口里登录；关闭窗口后刷新。不导入其他浏览器或 Cursor 客户端的凭据。当前用量来源是官网接口，不是 Cursor 的公开 API；接口不返回额度时，面板不会估算。
