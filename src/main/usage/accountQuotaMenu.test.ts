@@ -18,7 +18,33 @@ describe("quota menu pins", () => {
       cursor: { status: "official-dashboard", windows: [] },
       antigravity: { status: "ready", windows: [{ id: "gemini-weekly", label: "Gemini weekly", remainingPercent: 90, resetAt: 99 }] },
     }, 100);
-    expect(display.title).toBe("CX5h 0%  AGG7d —");
-    expect(display.cursorValues).toEqual(["—"]);
+    expect(display.title).toBe("—   CX5h 0%   AGG7d —");
+    expect(display.hasCursorPins).toBe(true);
   });
+
+  it("puts Cursor percentages inline before the other windows, with their full labels in the tooltip", () => {
+    const pins = normalizeQuotaMenuItems([
+      { provider: "codex", windowId: "weekly", label: "Weekly" },
+      { provider: "cursor", windowId: "included", label: "Cursor Models" },
+      { provider: "cursor", windowId: "other", label: "Other Models" },
+    ]);
+    const display = formatQuotaMenu(pins, {
+      cursor: { status: "ready", windows: [
+        { id: "included", label: "Cursor Models", remainingPercent: 100 },
+        { id: "other", label: "Other Models", remainingPercent: 61 },
+      ] },
+      codex: { status: "ready", windows: [{ id: "weekly", label: "Weekly", remainingPercent: 15 }] },
+    }, 100);
+    expect(display.title).toBe("100% / 61%   CX7d 15%");
+    expect(display.tooltip.split("\n").slice(1)).toEqual([
+      "cursor · Cursor Models: 100%",
+      "cursor · Other Models: 61%",
+      "codex · Weekly: 15%",
+    ]);
+  });
+
+  it("falls back to the app icon alone when nothing is pinned", () => {
+    expect(formatQuotaMenu([], {}, 100)).toEqual({ title: "", tooltip: "CodePal", hasCursorPins: false });
+  });
+
 });

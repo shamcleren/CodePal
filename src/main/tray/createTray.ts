@@ -18,10 +18,10 @@ function createTrayIcon() {
   return icon;
 }
 
-export function createQuotaTrayIcon(cursorValues: string[]) {
+export function createQuotaTrayIcon(hasCursorPins: boolean) {
   const base = createTrayIcon();
-  if (cursorValues.length === 0) return base;
-  const result = cursorQuotaTrayBitmap(base.toBitmap({ scaleFactor: 2 }), cursorValues);
+  if (!hasCursorPins) return base;
+  const result = cursorQuotaTrayBitmap(base.toBitmap({ scaleFactor: 2 }));
   if (!result) return base;
   const icon = nativeImage.createFromBitmap(result.pixels, {
     width: result.width, height: result.height, scaleFactor: 2,

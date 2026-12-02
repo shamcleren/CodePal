@@ -2,24 +2,18 @@ import { describe, expect, it } from "vitest";
 import { cursorQuotaTrayBitmap } from "./quotaTrayImage";
 
 describe("Cursor menu status image", () => {
-  const base = Buffer.alloc(38 * 38 * 4);
-  it("renders two stacked aligned percentages in a compact monotone image", () => {
-    const image = cursorQuotaTrayBitmap(base, ["100%", "64%"])!;
-    const hasInk = (y0: number, y1: number) => {
-      for (let y = y0; y < y1; y++) {
-        for (let x = 80; x < image.width; x++) {
-          if (image.pixels[(y * image.width + x) * 4 + 3]) return true;
-        }
-      }
-      return false;
-    };
+  it("appends a compact provider mark without changing the original icon", () => {
+    const base = Buffer.alloc(38 * 38 * 4, 255);
+    const image = cursorQuotaTrayBitmap(base)!;
     expect(image.height).toBe(38);
-    expect(image.width).toBeLessThan(140);
-    expect(hasInk(1, 18)).toBe(true);
-    expect(hasInk(19, 36)).toBe(true);
-  });
-
-  it("retains the original icon when no Cursor windows are pinned", () => {
-    expect(cursorQuotaTrayBitmap(base, [])).toBeNull();
+    expect(image.width - 38).toBeLessThanOrEqual(38);
+    for (let row = 0; row < image.height; row++) {
+      const baseStart = row * 38 * 4;
+      const imageStart = row * image.width * 4;
+      expect(image.pixels.subarray(imageStart, imageStart + 38 * 4))
+        .toEqual(base.subarray(baseStart, baseStart + 38 * 4));
+    }
+    const centerAlpha = image.pixels[(18 * image.width + 59) * 4 + 3];
+    expect(centerAlpha).toBeGreaterThan(0);
   });
 });

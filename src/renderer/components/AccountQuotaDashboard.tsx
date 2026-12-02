@@ -102,7 +102,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
       {canPin ? (
         <div className="account-quotas__pin-settings" aria-label={zh ? "菜单栏显示" : "Menu bar display"}>
           <strong>{zh ? "菜单栏显示" : "Menu bar display"}</strong>
-          <small>{zh ? `在额度窗口旁点「固定」，最多 ${MAX_QUOTA_MENU_ITEMS} 项，约每 5 分钟刷新。` : `Pin up to ${MAX_QUOTA_MENU_ITEMS} windows below. Refreshes about every 5 minutes.`}</small>
+          <small>{zh ? `固定最多 ${MAX_QUOTA_MENU_ITEMS} 项，在菜单栏单行显示。悬停看完整名称，约每 5 分钟刷新。` : `Pin up to ${MAX_QUOTA_MENU_ITEMS} windows in one line. Hover for full names. Refreshes about every 5 minutes.`}</small>
           {pins.length ? <div className="account-quotas__pins">
             {pins.map((pin) => <button key={`${pin.provider}:${pin.windowId}`} type="button"
               disabled={pinBusy} onClick={() => setPin(pin)} aria-label={`${zh ? "取消固定" : "Unpin"} ${pin.label}`}>
