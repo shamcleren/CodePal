@@ -88,6 +88,17 @@ done
       await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
       await expect(strip.locator(".pinned-quota-strip__group").first()).toHaveAttribute("title", /^Antigravity\n.*75%.*(?:Resets|重置)/);
       await expect(strip.locator(".pinned-quota-strip__group").last()).toHaveAttribute("title", /^Codex\n/);
+      await page.evaluate(async () => {
+        const pins = await window.codepal.getQuotaMenuPins();
+        await window.codepal.setQuotaMenuPins([...pins, { provider: "cursor", windowId: "other-models", label: "Other Models" }]);
+      });
+      const icons = strip.locator("img");
+      await expect(icons).toHaveCount(3);
+      await expect.poll(() => icons.evaluateAll((images) =>
+        images.every((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0),
+      )).toBe(true);
+      await expect(strip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "80%", "40%", "—"]);
+      await expect(strip.locator(".pinned-quota-strip__window > span")).toHaveText(["Gemini 7d", "5h", "7d", "Other"]);
       await strip.click();
       await expect(section).toBeVisible();
     }

@@ -79,7 +79,7 @@
   flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px 14px;
+  gap: 7px 10px;
   padding: 8px 11px;
   border: 1px solid var(--line-subtle);
   border-radius: 8px;
@@ -96,16 +96,16 @@
   align-items: center;
   min-width: 0;
   gap: 5px 7px;
+  padding-inline-end: 10px;
 }
+.pinned-quota-strip__group:not(:last-child) { border-inline-end: 1px solid var(--line-subtle); }
 .pinned-quota-strip__icon { width: 19px; height: 19px; flex: 0 0 auto; object-fit: contain; }
 .pinned-quota-strip__window {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 3px 6px;
-  padding-inline: 6px;
-  border-inline-start: 1px solid var(--line-subtle);
+  gap: 3px 4px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.pinned-quota-strip__reset { color: var(--text-muted); }
+.pinned-quota-strip__window > span { color: var(--text-muted); }
