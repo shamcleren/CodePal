@@ -1,5 +1,5 @@
 import type {
-  AccountQuotaMenuItem, AccountQuotaProvider, AccountQuotaReading, QuotaMenuColumn, QuotaMenuDisplay,
+  AccountQuotaMenuItem, AccountQuotaProvider, AccountQuotaReading, QuotaDisplayWindow, QuotaMenuColumn, QuotaMenuDisplay,
 } from "../../shared/accountQuotaTypes";
 import { QUOTA_PROVIDER_NAMES } from "../../shared/accountQuotaTypes";
 
@@ -34,7 +34,7 @@ function placement({ provider, windowId, label }: AccountQuotaMenuItem) {
   return { pool: windowId, slot: "center" } as const;
 }
 
-type PinDisplay = { value: string; detail: string };
+type PinDisplay = QuotaDisplayWindow & { detail: string };
 type PinColumn = Partial<Record<keyof QuotaMenuColumn, PinDisplay>>;
 
 export function formatQuotaMenu(
@@ -71,9 +71,10 @@ export function formatQuotaMenu(
       ? expired ? (zh ? "已到重置时间，等待刷新" : "Reset passed; waiting for a fresh reading") : unavailableReason(reading?.status, zh)
       : zh ? `剩余 ${value}` : `${value} remaining`;
     const detail = `${windowName}: ${remaining}${reset ? (zh ? ` · 重置 ${reset}` : ` · Resets ${reset}`) : ""}`;
-    column[slot] = { value, detail };
+    column[slot] = { id: windowId, label: windowName, value, resetAt: row?.resetAt, detail };
   }
 
+  const providerWindows: QuotaMenuDisplay["providerWindows"] = {};
   const providerDetails: QuotaMenuDisplay["providerDetails"] = {};
   const groups: QuotaMenuDisplay["groups"] = [];
   for (const [provider, pools] of providers) {
@@ -84,20 +85,24 @@ export function formatQuotaMenu(
       delete breakdown.bottom;
     }
     const details: string[] = [];
+    const windows: QuotaDisplayWindow[] = [];
     const columns = [...pools.values()].flat().map((entries) => {
       const column: QuotaMenuColumn = {};
       for (const slot of ["top", "bottom", "center"] as const) {
         const reading = entries[slot];
         if (!reading) continue;
         column[slot] = reading.value;
-        details.push(reading.detail);
+        const { detail, ...window } = reading;
+        details.push(detail);
+        windows.push(window);
       }
       return column;
     });
     const checked = localTime(readings[provider]?.checkedAt, locale);
     providerDetails[provider] = [QUOTA_PROVIDER_NAMES[provider], ...details,
       ...(checked ? [zh ? `最近读取 ${checked}` : `Last checked ${checked}`] : [])].join("\n");
+    providerWindows[provider] = windows;
     groups.push({ provider, columns });
   }
-  return { groups, providerDetails, tooltip: groups.map(({ provider }) => providerDetails[provider]).join("\n\n") || "CodePal" };
+  return { groups, providerDetails, providerWindows, tooltip: groups.map(({ provider }) => providerDetails[provider]).join("\n\n") || "CodePal" };
 }

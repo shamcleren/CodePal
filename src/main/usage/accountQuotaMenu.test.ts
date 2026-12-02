@@ -56,6 +56,6 @@ describe("quota menu pins", () => {
   });
 
   it("falls back to the app icon alone when nothing is pinned", () => {
-    expect(formatQuotaMenu([], {}, 100)).toEqual({ groups: [], providerDetails: {}, tooltip: "CodePal" });
+    expect(formatQuotaMenu([], {}, 100)).toEqual({ groups: [], providerDetails: {}, providerWindows: {}, tooltip: "CodePal" });
   });
 });

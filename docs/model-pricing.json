@@ -1,7 +1,7 @@
 {
   "currency": "USD",
   "unit": "per_1m_tokens",
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-02T07:34:29Z",
   "pricing": [
     {
       "modelId": "gpt-6.2-astra",
@@ -164,6 +164,38 @@
       "cacheCreationPerMillion": "0"
     },
     {
+      "modelId": "gemini-3.8-flash",
+      "displayName": "Gemini 3.8 Flash",
+      "inputPerMillion": "0.75",
+      "outputPerMillion": "3.75",
+      "cacheReadPerMillion": "0.075",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "gemini-3.6-flash",
+      "displayName": "Gemini 3.6 Flash",
+      "inputPerMillion": "0.75",
+      "outputPerMillion": "3.75",
+      "cacheReadPerMillion": "0.075",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "gemini-3.5-flash-lite",
+      "displayName": "Gemini 3.5 Flash-Lite",
+      "inputPerMillion": "0.30",
+      "outputPerMillion": "2.50",
+      "cacheReadPerMillion": "0.03",
+      "cacheCreationPerMillion": "0"
+    },
+    {
+      "modelId": "gemini-3.1-pro-preview",
+      "displayName": "Gemini 3.1 Pro Preview",
+      "inputPerMillion": "2.00",
+      "outputPerMillion": "12.00",
+      "cacheReadPerMillion": "0.20",
+      "cacheCreationPerMillion": "0"
+    },
+    {
       "modelId": "deepseek-flash",
       "displayName": "DeepSeek Flash",
       "inputPerMillion": "0.30",
@@ -241,22 +273,6 @@
       "inputPerMillion": "0.75",
       "outputPerMillion": "4.50",
       "cacheReadPerMillion": "0.075",
-      "cacheCreationPerMillion": "0"
-    },
-    {
-      "modelId": "gpt-5.4-nano",
-      "displayName": "GPT-5.4 Nano",
-      "inputPerMillion": "0.20",
-      "outputPerMillion": "1.25",
-      "cacheReadPerMillion": "0.02",
-      "cacheCreationPerMillion": "0"
-    },
-    {
-      "modelId": "gpt-5.3-codex",
-      "displayName": "GPT-5.3 Codex",
-      "inputPerMillion": "1.75",
-      "outputPerMillion": "14",
-      "cacheReadPerMillion": "0.175",
       "cacheCreationPerMillion": "0"
     },
     {

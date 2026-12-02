@@ -8,7 +8,7 @@ The app checks this manifest on startup and every 8 hours, then upserts rows int
 local `model_pricing` table. The default source falls back to the built-in manifest
 when the published file is unavailable or older than the bundled copy. An already
 installed newer manifest is not overwritten. A configured custom feed is used as-is. Prices are stored as USD per 1M tokens. The remote manifest
-only lists currently available models; installed clients maintain their own append-only
+only lists recommended, non-deprecated models; installed clients maintain their own append-only
 `model_pricing_history` snapshots when a model first appears or its price changes.
 
 ## Update Flow
@@ -41,7 +41,9 @@ npm test -- src/main/pricing/modelPricingSync.test.ts
 
 - [OpenAI](https://developers.openai.com/api/docs/pricing?context-length=short): standard short-context text rates. Where offered, the cache-write price uses 30-minute retention.
 - [Claude](https://platform.claude.com/docs/en/about-claude/pricing): first-party standard text rates and 5-minute cache writes; use the short-context tier when applicable.
-- [Gemini Developer API](https://aistudio.google.com/docs/pricing): standard paid synchronous text rates, not Batch, Vertex AI, or Google AI subscriber quotas; the Argon promotional rate has expired.
+- [Gemini Developer API](https://aistudio.google.com/docs/pricing): standard paid synchronous text rates, not Batch, Vertex AI, or Google AI subscriber quotas; the Argon promotional rate has expired. Gemini 3.8 Flash and 3.6 Flash use the December offer ($0.75/$3.75/$0.075 per million input/output/cached input); Google announces $1.50/$7.50/$0.15 from January 1, 2027. Cache storage by the hour is outside CodePal’s estimate. Gemini 3.1 Pro Preview uses the ≤200k prompt tier.
+- [Gemini lifecycle](https://aistudio.google.com/docs/deprecations): Gemini 2.5 Pro and Flash remain outside the catalog; old IDs route to 3.8 Flash and 3.5 Flash-Lite, respectively.
+- [OpenAI lifecycle](https://developers.openai.com/api/docs/deprecations): GPT-5.3 Codex and GPT-5.4 Nano are deprecated and removed from the current list (announced shutdown April 1, 2027). Existing local history is retained.
 - [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/): first-party default peak-hour rates, not off-peak or aggregator rates.
 - [Kimi](https://platform.kimi.ai/docs/pricing/chat): direct K3 and K3.1 rates and 5-minute cache writes. K2 remains available to existing API accounts until its announced retirement.
 - [Xiaomi MiMo](https://platform.xiaomimimo.com/token-plan/): older V2.5 IDs were retired and removed from the current manifest.

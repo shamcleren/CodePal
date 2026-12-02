@@ -69,7 +69,10 @@ done
       await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
       const strip = page.getByRole("button", { name: /View pinned subscription quotas|查看已固定的订阅额度/ });
       await expect(strip).toBeVisible();
-      await expect(strip.locator(".pinned-quota-strip__column > span")).toHaveText(["80%", "40%"]);
+      await expect(strip.locator(".pinned-quota-strip__window b")).toHaveText([/80%/, /40%/]);
+      await expect(page.locator(".workspace-page-heading .pinned-quota-strip")).toHaveCount(0);
+      await expect(page.locator(".workspace-session-tools + .pinned-quota-strip")).toHaveCount(1);
+      await expect(page.locator(".usage-strip")).toHaveCount(0);
       await expect(strip).toHaveAttribute("title", /5h: (剩余 )?80%[\s\S]+7d: (剩余 )?40%[\s\S]+(?:Last checked|最近读取)/);
       await expect(strip.locator("img")).toHaveJSProperty("complete", true);
       if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {

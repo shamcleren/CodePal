@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AccountQuotaProvider, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
+import { QUOTA_PROVIDER_NAMES, type AccountQuotaProvider, type QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import { useI18n } from "../i18n";
 
 import cursorIcon from "../assets/cursor-quota-icon.png";
@@ -10,7 +10,8 @@ const icons = { cursor: cursorIcon, antigravity: antigravityIcon, codex: codexIc
 
 export function PinnedQuotaStrip({ onOpenQuotas }: { onOpenQuotas: () => void }) {
   const [display, setDisplay] = useState<QuotaMenuDisplay | null>(null);
-  const zh = useI18n().locale.startsWith("zh");
+  const { locale, formatDateTime } = useI18n();
+  const zh = locale.startsWith("zh");
 
   useEffect(() => {
     const api = window.codepal;
@@ -34,14 +35,22 @@ export function PinnedQuotaStrip({ onOpenQuotas }: { onOpenQuotas: () => void })
   return (
     <button type="button" className="pinned-quota-strip" onClick={onOpenQuotas}
       title={details} aria-label={`${label}：${details.replace(/\n+/g, "；")}`}>
-      {display.groups.map(({ provider, columns }) => (
+      {display.groups.map(({ provider }) => (
         <span key={provider} className="pinned-quota-strip__group" aria-hidden="true" title={display.providerDetails[provider]}>
           <img className="pinned-quota-strip__icon" src={icons[provider]} alt="" />
-          {columns.map((column, index) => (
-            <span key={index} className="pinned-quota-strip__column">
-              {column.center ? <span className="pinned-quota-strip__single">{column.center}</span> : <>
-                <span>{column.top}</span><span>{column.bottom}</span>
-              </>}
+          <strong>{QUOTA_PROVIDER_NAMES[provider]}</strong>
+          {(display.providerWindows[provider] ?? []).map(({ id, label: windowName, value, resetAt }) => (
+            <span key={id} className="pinned-quota-strip__window">
+              <span>{windowName.replace(/ · Five Hour Limit Remaining$/i, " · 5h")
+                .replace(/ · Weekly Limit Remaining$/i, " · 7d")}</span>
+              <b>{value === "—" ? (zh ? "暂不可用" : "Unavailable") : zh ? `剩余 ${value}` : `${value} left`}</b>
+              {resetAt !== undefined && Number.isFinite(new Date(resetAt).getTime()) && (
+                <span className="pinned-quota-strip__reset">
+                  {zh ? "重置 " : "Resets "}{formatDateTime(resetAt, {
+                    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+                  })}
+                </span>
+              )}
             </span>
           ))}
         </span>

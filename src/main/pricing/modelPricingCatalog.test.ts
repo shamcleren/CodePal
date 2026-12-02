@@ -20,9 +20,10 @@ const REQUIRED_MODEL_IDS = [
   "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra",
   "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
   "gemini-4-carbon", "gemini-4-argon", "gemini-4-neon", "gemini-4-hydrogen",
+  "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview",
   "deepseek-flash", "deepseek-v4-pro", "kimi-k3", "kimi-k3.1-pro",
 ];
-const REQUIRED_OPENAI_GPT_5_4_MODEL_IDS = ["gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano"];
+const REQUIRED_OPENAI_GPT_5_4_MODEL_IDS = ["gpt-5.4", "gpt-5.4-mini"];
 
 function loadManifest(): PricingManifest {
   return JSON.parse(fs.readFileSync(manifestPath, "utf8")) as PricingManifest;
@@ -66,12 +67,19 @@ describe("model pricing manifest", () => {
     expect(REQUIRED_MODEL_IDS.filter((modelId) => !ids.has(modelId))).toEqual([]);
     expect(ids.has("mimo-v2.5")).toBe(false);
     expect(ids.has("mimo-v2.5-pro")).toBe(false);
+    for (const deprecated of ["gpt-5.3-codex", "gpt-5.4-nano", "gemini-2.5-pro", "gemini-2.5-flash"]) {
+      expect(ids.has(deprecated)).toBe(false);
+    }
   });
 
   it.each([
     ["gpt-6.2-sol", "2", "10", "0.10", "2.50"],
     ["claude-sonnet-5-5", "2", "10", "0.10", "2.50"],
     ["gemini-4-hydrogen", "1.50", "7.50", "0.075", "0"],
+    ["gemini-3.8-flash", "0.75", "3.75", "0.075", "0"],
+    ["gemini-3.6-flash", "0.75", "3.75", "0.075", "0"],
+    ["gemini-3.5-flash-lite", "0.30", "2.50", "0.03", "0"],
+    ["gemini-3.1-pro-preview", "2.00", "12.00", "0.20", "0"],
     ["deepseek-flash", "0.30", "1.20", "0.006", "0"],
   ])("prices %s at the public standard rate", (modelId, input, output, cacheRead, cacheWrite) => {
     expect(currentPricingRows(loadManifest()).find((row) => row.modelId === modelId)).toMatchObject({
@@ -99,12 +107,7 @@ describe("model pricing manifest", () => {
       cacheReadPerMillion: "0.075",
       cacheCreationPerMillion: "0",
     });
-    expect(byModelId.get("gpt-5.4-nano")).toMatchObject({
-      inputPerMillion: "0.20",
-      outputPerMillion: "1.25",
-      cacheReadPerMillion: "0.02",
-      cacheCreationPerMillion: "0",
-    });
+
   });
 
   it("has no duplicate current display names", () => {
