@@ -19,6 +19,7 @@ import { HistorySettingsPanel } from "./components/HistorySettingsPanel";
 import { IntegrationPanel } from "./components/IntegrationPanel";
 import { AnalyticsPage } from "./components/AnalyticsPage";
 import { AccountQuotaDashboard } from "./components/AccountQuotaDashboard";
+import { PinnedQuotaStrip } from "./components/PinnedQuotaStrip";
 import { SessionWorkspace } from "./components/SessionWorkspace";
 import { WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceNavigation";
 import { MainUpdateButton } from "./components/MainUpdateButton";
@@ -34,7 +35,6 @@ import { buildSupportDiagnosticsReport } from "./supportDiagnostics";
 import { hydrateRowsIfEmpty, reconcileRows } from "./sessionBootstrap";
 import {
   type AppThemeId,
-  type UsageAgentId,
 } from "./usageDisplaySettings";
 
 type SettingsSectionId =
@@ -557,18 +557,6 @@ export function App() {
       });
   }
 
-  function toggleUsageAgent(agent: UsageAgentId) {
-    const hiddenAgents = appSettings.display.hiddenAgents.includes(agent)
-      ? appSettings.display.hiddenAgents.filter((value) => value !== agent)
-      : [...appSettings.display.hiddenAgents, agent];
-
-    void updateAppSettings({
-      display: {
-        hiddenAgents,
-      },
-    });
-  }
-
   const handleRespond = useCallback((sessionId: string, actionId: string, option: string) => {
     window.codepal.respondToPendingAction(sessionId, actionId, option);
   }, []);
@@ -583,6 +571,9 @@ export function App() {
     : integrationDiagnostics?.listener.mode === "socket"
       ? integrationDiagnostics.listener.socketPath
       : integrationDiagnostics?.listener.message ?? i18n.t("settings.overview.unknown");
+  const openQuotas = () => setActiveView("quotas");
+  const quotaStrip = appSettings.display.showInStatusBar ? <PinnedQuotaStrip onOpenQuotas={openQuotas} /> : null;
+
   return (
     <I18nProvider locale={resolvedLocale}>
     <div
@@ -624,15 +615,11 @@ export function App() {
         {activeView === "sessions" ? (
           <SessionWorkspace rows={rows} historyVersion={historyStoreVersion} usageOverview={usageOverview}
             onRespond={handleRespond} jumpToSessionId={jumpToSessionId}
-            onJump={setJumpToSessionId} onOpenQuotas={() => setActiveView("quotas")} />
+            onJump={setJumpToSessionId} quotaStrip={quotaStrip} />
         ) : activeView === "quotas" ? (
           <div className="workspace-quota-page"><AccountQuotaDashboard standalone /></div>
         ) : activeView === "analytics" ? (
-          <AnalyticsPage
-            usageOverview={usageOverview}
-            usageDisplaySettings={appSettings.display}
-            onOpenQuotas={() => setActiveView("quotas")}
-          />
+          <AnalyticsPage quotaStrip={quotaStrip} onOpenQuotas={openQuotas} />
         ) : (
           <WorkReviewPage
             sessions={rows}
@@ -749,14 +736,6 @@ export function App() {
                       void updateAppSettings({
                         display: {
                           showInStatusBar: nextValue,
-                        },
-                      })
-                    }
-                    onToggleAgent={toggleUsageAgent}
-                    onDensityChange={(nextValue) =>
-                      void updateAppSettings({
-                        display: {
-                          density: nextValue,
                         },
                       })
                     }

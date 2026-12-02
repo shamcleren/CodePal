@@ -27,7 +27,7 @@
 .workspace-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 20px 22px 0; gap: 12px; }
 .workspace-main :focus-visible, .workspace-nav :focus-visible, .workspace-shell .app-header :focus-visible, .workspace-shell .settings-nav :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .workspace-main--sessions .session-list { flex: 1; }
-.workspace-main--sessions .session-list__project-group, .workspace-main--sessions .status-bar { box-shadow: none; }
+.workspace-main--sessions .session-list__project-group { box-shadow: none; }
 .workspace-main .workspace-page-heading { flex: 0 0 auto; }
 .workspace-page-heading h2, .workspace-main .analytics-page__title, .workspace-main .work-review__header h2, .workspace-main .account-quotas h2 { margin: 0; font-size: clamp(22px, 3.2vw, 32px); font-weight: 680; letter-spacing: -.045em; line-height: 1.18; }
 .workspace-page-heading p, .workspace-main .workspace-kicker { margin: 0 0 5px; }
@@ -42,7 +42,7 @@
 .workspace-empty p { color: var(--text-muted); margin: 4px 0 8px; }
 .workspace-main .analytics-page__header { flex-direction: row; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .workspace-main .analytics-page__header > button { flex: 0 0 auto; }
-.workspace-main .analytics-page__usage-strip, .workspace-main .analytics-page__hero-card, .workspace-main .analytics-page__section { box-shadow: none; }
+.workspace-main .analytics-page__hero-card, .workspace-main .analytics-page__section { box-shadow: none; }
 .workspace-quota-page { flex: 1; min-height: 0; overflow: auto; padding-bottom: 14px; }
 .workspace-quota-page .account-quotas { margin: 0; gap: 17px; }
 .workspace-quota-page .account-quotas__grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 11px; }

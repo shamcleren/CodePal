@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendPoint, TokenTrendResult } from "../../shared/analyticsTypes";
-import type { ModelPricing, TokenStatsResult, UsageOverview } from "../../shared/usageTypes";
+import type { ModelPricing, TokenStatsResult } from "../../shared/usageTypes";
 import { UNKNOWN_PROJECT_NAME, UNKNOWN_PROJECT_PATH, isUnknownProjectPath, sortProjectRows } from "../../shared/projectAttribution";
 import { useI18n } from "../i18n";
 import { readAnalyticsPagePreferences, writeAnalyticsPagePreferences } from "../projectViewPreferences";
 import { estimateTokenCost, formatMetricValue, formatUsageCost, formatUsageTokens } from "../usageFormat";
-import type { UsageDisplaySettings } from "../usageDisplaySettings";
+import type { ReactNode } from "react";
 import { AnalyticsLineChart } from "./AnalyticsLineChart";
 import type { TrendGroupMode } from "./AnalyticsLineChart";
 import { ModelPricingTrendChart } from "./ModelPricingTrendChart";
-import { UsageStatusStrip } from "./UsageStatusStrip";
 import { formatPricingChangeNotice } from "../pricingNotice";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 
@@ -355,14 +354,12 @@ function weekAgoStr(): string {
 }
 
 type AnalyticsPageProps = {
-  usageOverview?: UsageOverview | null;
-  usageDisplaySettings?: UsageDisplaySettings;
+  quotaStrip?: ReactNode;
   onOpenQuotas?: () => void;
 };
 
 export function AnalyticsPage({
-  usageOverview,
-  usageDisplaySettings,
+  quotaStrip,
   onOpenQuotas,
 }: AnalyticsPageProps = {}) {
   const i18n = useI18n();
@@ -586,11 +583,7 @@ export function AnalyticsPage({
         </button> : null}
       </div>
 
-      {usageDisplaySettings ? (
-        <div className="analytics-page__usage-strip">
-          <UsageStatusStrip overview={usageOverview ?? null} settings={usageDisplaySettings} />
-        </div>
-      ) : null}
+      {quotaStrip}
 
       <div className="analytics-page__toolbar">
         <div className="analytics-page__range-group">

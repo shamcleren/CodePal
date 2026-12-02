@@ -68,18 +68,12 @@ describe("renderer layout styles", () => {
     expect(css).toMatch(/\.session-list\s*\{[\s\S]*overflow-y:\s*auto;/);
   });
 
-  it("keeps the compact status row and contained session details layout", () => {
+  it("keeps the contained session details layout", () => {
     const css = fs.readFileSync(stylesPath, "utf8");
 
-    expect(css).toMatch(/\.status-bar\s*\{[\s\S]*align-items:\s*center;/);
     expect(css).toMatch(/\.app-header__actions\s*\{/);
     expect(css).toMatch(/\.app-update-button\s*\{/);
     expect(css).toMatch(/\.app-update-button--error\s*\{/);
-    expect(css).toMatch(/\.status-bar\s*\{[\s\S]*justify-content:\s*space-between;/);
-    expect(css).toMatch(/\.status-bar\s*\{[\s\S]*padding:\s*10px 12px;/);
-    expect(css).toMatch(/\.status-bar__group\s*\{/);
-    expect(css).toMatch(/\.usage-strip\s*\{/);
-    expect(css).toMatch(/\.usage-strip__agent\s*\{/);
     expect(css).toMatch(/\.display-panel\s*\{/);
     expect(css).toMatch(/\.display-panel__summary\s*\{/);
     expect(css).toMatch(/\.display-panel__actions\s*\{/);
@@ -249,13 +243,6 @@ describe("renderer layout styles", () => {
     expect(cssBlock(css, ".analytics-page__range-btn--active")).toContain(
       "background: var(--analytics-control-active-bg);",
     );
-    expect(cssBlock(css, ".analytics-page__usage-strip")).toContain(
-      "border: 1px solid var(--line-subtle);",
-    );
-    expect(cssBlock(css, ".analytics-page__usage-strip")).toContain(
-      "background: var(--surface-subtle);",
-    );
-    expect(cssBlock(css, ".analytics-page__usage-strip")).toContain("border-radius: 8px;");
     expect(cssBlock(css, ".analytics-page__date-input")).toContain(
       "color-scheme: var(--native-control-scheme);",
     );

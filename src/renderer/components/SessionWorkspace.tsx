@@ -5,14 +5,13 @@ import { attentionCount, deriveWorkItems } from "../../shared/workItems";
 import { useI18n } from "../i18n";
 import { AttentionBanner } from "./AttentionBanner";
 import { SessionList } from "./SessionList";
-import { PinnedQuotaStrip } from "./PinnedQuotaStrip";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 type Filter = "all" | "running" | "attention";
 const needsAttention = (row: MonitorSessionRow) => row.status === "waiting" || row.status === "error" || row.pendingCount > 0;
 
 export function SessionWorkspace({
-  rows, historyVersion, usageOverview, onRespond, jumpToSessionId, onJump, onOpenQuotas,
+  rows, historyVersion, usageOverview, onRespond, jumpToSessionId, onJump, quotaStrip,
 }: {
   rows: MonitorSessionRow[];
   historyVersion: number;
@@ -20,7 +19,7 @@ export function SessionWorkspace({
   onRespond: ComponentProps<typeof SessionList>["onRespond"];
   jumpToSessionId?: string;
   onJump: (id: string) => void;
-  onOpenQuotas: () => void;
+  quotaStrip?: ReactNode;
 }) {
   const i18n = useI18n();
   const zh = i18n.locale.startsWith("zh");
@@ -72,7 +71,7 @@ export function SessionWorkspace({
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
           aria-label={zh ? "搜索会话" : "Search sessions"} placeholder={zh ? "查找会话、项目、模型…" : "Find session, project, model…"} />
       </div>
-      <PinnedQuotaStrip onOpenQuotas={onOpenQuotas} />
+      {quotaStrip}
       {attentionCount(work) > 0 && filter === "all" && !query.trim()
         ? <AttentionBanner workItemList={work} onJumpToSession={jump} /> : null}
       {filtered.length === 0 ? (

@@ -1,27 +1,15 @@
-import type { AppThemeSetting, UsageAgentId, UsageDisplaySettings } from "../usageDisplaySettings";
+import type { AppThemeSetting, UsageDisplaySettings } from "../usageDisplaySettings";
 import type { AppLocale } from "../../shared/i18nTypes";
 import { useI18n } from "../i18n";
 
 type DisplayPreferencesPanelProps = {
   settings: UsageDisplaySettings;
   onToggleStrip: (nextValue: boolean) => void;
-  onToggleAgent: (agent: UsageAgentId) => void;
-  onDensityChange: (nextValue: UsageDisplaySettings["density"]) => void;
   onThemeChange: (nextValue: AppThemeSetting) => void;
   localeSetting: AppLocale;
   onLocaleChange: (nextValue: AppLocale) => void;
   showHeader?: boolean;
 };
-
-const AGENTS: Array<{ id: UsageAgentId; label: string }> = [
-  { id: "claude", label: "Claude" },
-  { id: "codex", label: "Codex" },
-  { id: "cursor", label: "Cursor" },
-  { id: "codebuddy", label: "CodeBuddy" },
-  { id: "qoder", label: "Qoder" },
-  { id: "qwen", label: "Qwen" },
-  { id: "factory", label: "Factory" },
-];
 
 const THEMES: Array<{
   id: AppThemeSetting;
@@ -51,8 +39,6 @@ const THEMES: Array<{
 export function DisplayPreferencesPanel({
   settings,
   onToggleStrip,
-  onToggleAgent,
-  onDensityChange,
   onThemeChange,
   localeSetting,
   onLocaleChange,
@@ -80,46 +66,6 @@ export function DisplayPreferencesPanel({
             />
             <span>{t("display.showQuota")}</span>
           </label>
-        </div>
-
-        <div className="display-panel__card">
-          <div className="display-panel__title">{t("display.agents.title")}</div>
-          <div className="display-panel__agents">
-            {AGENTS.map((agent) => (
-              <label key={agent.id} className="display-panel__toggle">
-                <input
-                  type="checkbox"
-                  checked={!settings.hiddenAgents.includes(agent.id)}
-                  onChange={() => onToggleAgent(agent.id)}
-                />
-                <span>{agent.label}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        <div className="display-panel__card">
-          <div className="display-panel__title">{t("display.density.title")}</div>
-          <div className="display-panel__agents">
-            <label className="display-panel__toggle">
-              <input
-                type="radio"
-                name="usage-density"
-                checked={settings.density === "compact"}
-                onChange={() => onDensityChange("compact")}
-              />
-              <span>{t("display.density.compact")}</span>
-            </label>
-            <label className="display-panel__toggle">
-              <input
-                type="radio"
-                name="usage-density"
-                checked={settings.density === "detailed"}
-                onChange={() => onDensityChange("detailed")}
-              />
-              <span>{t("display.density.detailed")}</span>
-            </label>
-          </div>
         </div>
 
         <div className="display-panel__card display-panel__card--wide">

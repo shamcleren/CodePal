@@ -109,6 +109,14 @@ done
     }
     await page.getByRole("button", { name: /Analytics|分析/ }).click();
     await expect(page.locator(".analytics-page__toolbar")).toBeVisible();
+    if (process.platform === "darwin") {
+      const analyticsStrip = page.getByRole("button", { name: /View pinned subscription quotas|查看已固定的订阅额度/ });
+      await expect(analyticsStrip).toHaveCount(1);
+      await expect(page.locator(".analytics-page__header + .pinned-quota-strip")).toHaveCount(1);
+      await expect(analyticsStrip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "80%", "40%", "—"]);
+      await expect(analyticsStrip.locator(".pinned-quota-strip__window > span")).toHaveText(["Gemini 7d", "5h", "7d", "Other"]);
+      await expect(page.locator(".usage-strip")).toHaveCount(0);
+    }
     await expect(section).toHaveCount(0);
     await page.getByRole("button", { name: /View quotas|查看订阅额度/ }).click();
     await expect(section).toBeVisible();
