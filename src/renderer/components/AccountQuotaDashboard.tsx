@@ -5,7 +5,7 @@ import "./AccountQuotaDashboard.css";
 
 const providers: Array<[AccountQuotaProvider, string, string, string]> = [
   ["codex", "Codex", "官方 App Server", "Official app-server"],
-  ["cursor", "Cursor", "Cursor 官网用量", "Cursor web usage"],
+  ["cursor", "Cursor", "Cursor 原生额度接口", "Cursor native quota endpoint"],
   ["antigravity", "Antigravity", "Google 官方 CLI", "Official Google CLI"],
 ];
 
@@ -17,6 +17,8 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   const [pins, setPins] = useState<AccountQuotaMenuItem[]>([]);
   const [pinBusy, setPinBusy] = useState(false);
   const [pinError, setPinError] = useState(false);
+  const [cursorAllowed, setCursorAllowed] = useState(false);
+  const [cursorBusy, setCursorBusy] = useState(false);
   const canPin = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent) && Boolean(api?.setQuotaMenuPins);
   const [request, setRequest] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -52,6 +54,22 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
       .catch(() => { if (active) setPinError(true); });
     return () => { active = false; };
   }, [api, canPin]);
+
+  useEffect(() => {
+    if (!api?.getCursorQuotaAccess) return;
+    let active = true;
+    void api.getCursorQuotaAccess().then((value) => { if (active) setCursorAllowed(value); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [api]);
+
+  function toggleCursorQuota() {
+    if (!api?.setCursorQuotaAccess || cursorBusy) return;
+    setCursorBusy(true);
+    void api.setCursorQuotaAccess(!cursorAllowed)
+      .then((value) => { setCursorAllowed(value); setRequest((count) => count + 1); })
+      .catch(() => setFailed(true)).finally(() => setCursorBusy(false));
+  }
 
   function setPin(item: AccountQuotaMenuItem) {
     if (!api || pinBusy) return;
@@ -101,6 +119,16 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
             <article key={id} className="account-quotas__card">
               <h4>{name}</h4>
               <p>{zh ? sourceZh : sourceEn}</p>
+              {id === "cursor" && api.setCursorQuotaAccess ? (
+                <>
+                  <small>{zh ? "复用 Cursor CLI 登录，只查额度。接口未公开，Chrome 登录不会被读取。"
+                    : "Uses the Cursor CLI sign-in for quota only. The endpoint is undocumented; browser credentials are not read."}</small>
+                  <button type="button" aria-pressed={cursorAllowed} disabled={cursorBusy}
+                    className="analytics-page__range-btn" onClick={toggleCursorQuota}>
+                    {cursorAllowed ? (zh ? "停止读取 Cursor" : "Stop Cursor quota access") : (zh ? "允许读取 Cursor 额度" : "Allow Cursor quota access")}
+                  </button>
+                </>
+              ) : null}
               {reading?.windows.map((row) => {
                 const pinned = pins.some((pin) => pin.provider === id && pin.windowId === row.id);
                 const expired = row.resetAt !== undefined && row.resetAt <= Date.now();
@@ -131,14 +159,19 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                 );
               })}
               {reading?.checkedAt ? <small>{zh ? "查询于 " : "Checked "}{formatDateTime(reading.checkedAt, { hour: "2-digit", minute: "2-digit" })}</small> : null}
-              {reading?.status === "official-dashboard" && id === "cursor" ? (
+              {(reading?.status === "official-dashboard" || reading?.status === "cursor-auth-required") && id === "cursor" ? (
                 <>
-                  <p>{zh ? "个人订阅额度目前仅通过 Cursor 官网查看。CodePal 不读取网页登录凭据，也不从用量反推余额。"
-                    : "Personal subscription quota is available on Cursor's site; CodePal does not read browser credentials or estimate the balance."}</p>
+                  {reading.status === "cursor-auth-required" ? <p>{zh ? "请确认 Cursor CLI 已登录，并在 macOS 提示时授权钥匙串访问。"
+                    : "Sign in to the Cursor CLI and grant access if macOS asks."}</p> : null}
                   <button type="button" className="analytics-page__range-btn" onClick={() => {
                     void api.openCursorUsageDashboard().catch(() => setFailed(true));
                   }}>{zh ? "打开 Cursor 官方用量" : "Open official Cursor Usage"}</button>
                 </>
+              ) : null}
+              {id === "cursor" && reading?.status === "ready" ? (
+                <button type="button" className="analytics-page__range-btn" onClick={() => {
+                  void api.openCursorUsageDashboard().catch(() => setFailed(true));
+                }}>{zh ? "到官网核对" : "Check official dashboard"}</button>
               ) : null}
               {id === "antigravity" && (reading?.status === "install" || reading?.status === "upgrade" || reading?.status === "sign-in") ? (
                 <>

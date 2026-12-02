@@ -49,6 +49,12 @@ contextBridge.exposeInMainWorld("codepal", {
   getAccountQuotas(refresh = false) {
     return ipcRenderer.invoke("codepal:get-account-quotas", refresh) as Promise<AccountQuotaOverview>;
   },
+  getCursorQuotaAccess() {
+    return ipcRenderer.invoke("codepal:get-cursor-quota-access") as Promise<boolean>;
+  },
+  setCursorQuotaAccess(allowed: boolean) {
+    return ipcRenderer.invoke("codepal:set-cursor-quota-access", allowed) as Promise<boolean>;
+  },
   openCursorUsageDashboard() {
     return ipcRenderer.invoke("codepal:open-cursor-usage-dashboard") as Promise<void>;
   },

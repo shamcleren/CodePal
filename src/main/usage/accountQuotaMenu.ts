@@ -6,7 +6,7 @@ export function formatQuotaMenu(
   items: AccountQuotaMenuItem[],
   readings: Partial<Record<AccountQuotaMenuItem["provider"], AccountQuotaReading>>,
   now: number,
-): { title: string; tooltip: string } {
+): { title: string; tooltip: string; cursorValues: string[] } {
   const parts = items.map(({ provider, windowId, label }) => {
     const reading = readings[provider];
     const row = reading?.status === "ready" ? reading.windows.find((entry) => entry.id === windowId) : undefined;
@@ -15,11 +15,11 @@ export function formatQuotaMenu(
     const id = `${windowId} ${label}`.toLowerCase();
     const pool = provider === "antigravity" ? (/gemini/.test(id) ? "G" : /3p|claude/.test(id) ? "C" : "") : "";
     const period = /weekly|\b7d\b/.test(id) ? "7d" : /five[ -]?hour|\b5h\b/.test(id) ? "5h" : "";
-    const cursorPool = provider === "cursor" ? ({ "cursor-models": "C", "third-party": "O" } as Record<string,string>)[windowId] ?? "" : "";
-    return { short: `${providerLabels[provider]}${pool || cursorPool}${period} ${number}`, long: `${provider} · ${label}: ${number}` };
+    return { provider, number, short: `${providerLabels[provider]}${pool}${period} ${number}`, long: `${provider} · ${label}: ${number}` };
   });
   return {
-    title: parts.map((part) => part.short).join("  "),
+    title: parts.filter((part) => part.provider !== "cursor").map((part) => part.short).join("  "),
+    cursorValues: parts.filter((part) => part.provider === "cursor").map((part) => part.number),
     tooltip: ["CodePal", ...parts.map((part) => part.long)].join("\n"),
   };
 }

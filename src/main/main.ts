@@ -26,7 +26,7 @@ import { createSettingsService } from "./settings/settingsService";
 import { resolveTemplateSettingsPath, resolveWritableSettingsPath } from "./settings/settingsPath";
 import { createSessionStore } from "./session/sessionStore";
 import { startSessionWatchers } from "./sessionWatchersBootstrap";
-import { createTray } from "./tray/createTray";
+import { createQuotaTrayIcon, createTray } from "./tray/createTray";
 import { createFloatingWindow } from "./window/createFloatingWindow";
 import { shouldApplyHistorySettingsAtRuntime } from "./settings/settingsChange";
 import type { SessionRecord } from "../shared/sessionTypes";
@@ -96,6 +96,7 @@ if (requestedHomeDir) {
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let trayCursorImageKey = "[]";
 let accountQuotaRuntime: ReturnType<typeof registerAccountQuotaIpc> | undefined;
 let pendingExpirySweepTimer: ReturnType<typeof setInterval> | null = null;
 let sessionWatchers: ReturnType<typeof startSessionWatchers> | null = null;
@@ -237,9 +238,17 @@ function wireActionResponseIpc(
   });
   accountQuotaRuntime = registerAccountQuotaIpc({
     preferencesPath: path.join(app.getPath("userData"), "quota-menu-pins.json"),
-    onMenuQuotaChange: (title, tooltip) => {
-      if (process.platform === "darwin") tray?.setTitle(title);
-      tray?.setToolTip(tooltip);
+    onMenuQuotaChange: ({ title, tooltip, cursorValues }) => {
+      if (!tray || tray.isDestroyed()) return;
+      if (process.platform === "darwin") {
+        const cursorKey = JSON.stringify(cursorValues);
+        if (cursorKey !== trayCursorImageKey) {
+          tray.setImage(createQuotaTrayIcon(cursorValues));
+          trayCursorImageKey = cursorKey;
+        }
+        tray.setTitle(title);
+      }
+      tray.setToolTip(tooltip);
     },
   });
   ipcMain.handle("codepal:get-usage-overview", () => {

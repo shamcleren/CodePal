@@ -18,6 +18,7 @@ describe("quota menu pins", () => {
       cursor: { status: "official-dashboard", windows: [] },
       antigravity: { status: "ready", windows: [{ id: "gemini-weekly", label: "Gemini weekly", remainingPercent: 90, resetAt: 99 }] },
     }, 100);
-    expect(display.title).toBe("CX5h 0%  CU —  AGG7d —");
+    expect(display.title).toBe("CX5h 0%  AGG7d —");
+    expect(display.cursorValues).toEqual(["—"]);
   });
 });

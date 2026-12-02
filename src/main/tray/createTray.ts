@@ -1,4 +1,5 @@
 import { Menu, Tray, nativeImage } from "electron";
+import { cursorQuotaTrayBitmap } from "./quotaTrayImage";
 
 /** 38px @2x 黑色模板图，适合 macOS Tray 自动跟随明暗主题 */
 const TRAY_TEMPLATE_PNG = Buffer.from(
@@ -13,6 +14,18 @@ type CreateTrayOptions = {
 
 function createTrayIcon() {
   const icon = nativeImage.createFromBuffer(TRAY_TEMPLATE_PNG, { scaleFactor: 2 });
+  icon.setTemplateImage(true);
+  return icon;
+}
+
+export function createQuotaTrayIcon(cursorValues: string[]) {
+  const base = createTrayIcon();
+  if (cursorValues.length === 0) return base;
+  const result = cursorQuotaTrayBitmap(base.toBitmap({ scaleFactor: 2 }), cursorValues);
+  if (!result) return base;
+  const icon = nativeImage.createFromBitmap(result.pixels, {
+    width: result.width, height: result.height, scaleFactor: 2,
+  });
   icon.setTemplateImage(true);
   return icon;
 }

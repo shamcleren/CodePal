@@ -8,7 +8,7 @@ export interface AccountQuotaWindow {
 }
 
 export interface AccountQuotaReading {
-  status: "ready" | "install" | "upgrade" | "sign-in" | "unavailable" | "official-dashboard";
+  status: "ready" | "install" | "upgrade" | "sign-in" | "unavailable" | "official-dashboard" | "cursor-auth-required";
   windows: AccountQuotaWindow[];
   checkedAt?: number;
 }

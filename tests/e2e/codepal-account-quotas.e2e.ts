@@ -59,7 +59,7 @@ done
       await pin.click();
       await expect(pin).toHaveAttribute("aria-pressed", "true");
       const pins = JSON.parse(await fs.readFile(path.join(homeDir, "Library/Application Support/CodePal/quota-menu-pins.json"), "utf8"));
-      expect(pins).toEqual([{ provider: "codex", windowId: "codex:primary", label: "Codex · 5h" }]);
+      expect(pins).toEqual({ pins: [{ provider: "codex", windowId: "codex:primary", label: "Codex · 5h" }], cursorAllowed: false });
     }
 
     await expect(page.locator(".analytics-page__toolbar")).toHaveCount(0);

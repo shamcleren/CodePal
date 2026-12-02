@@ -25,7 +25,7 @@
 在 CodePal 工作台的「订阅额度」查看 Codex、Antigravity 的剩余额度和重置时间。点击「固定」可把额度窗口放到 macOS 菜单栏。「分析」单独展示基于本地记录的 Token 和估算成本。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
 
 - Codex：使用已登录的官方 Codex CLI 的本地 App Server。
-- Cursor：点击「打开 Cursor 官方用量」前往官网；CodePal 不自动抓取个人订阅额度，也不读取登录令牌。
+- Cursor：可在额度卡授权复用官方 CLI 登录，直读 Cursor 客户端的原生账期额度（非公开接口）。CodePal 不存令牌、不发模型请求，不依赖 Magpie。
 - Antigravity：安装新版[官方 CLI](https://antigravity.google/docs/cli-getting-started)，运行 `agy` 登录与桌面应用相同的 Google 账号，再刷新。CodePal 调用官方只读 `/usage`，不发模型请求，不读取或转交 Google 凭据。
 
 ## 为什么是 CodePal
