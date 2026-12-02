@@ -1,4 +1,5 @@
-import type { AccountQuotaMenuItem, AccountQuotaOverview, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
+import type { SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../../shared/sessionAnalysisTypes";
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppSettings, AppSettingsPatch } from "../../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../../shared/analyticsTypes";
@@ -58,11 +59,8 @@ contextBridge.exposeInMainWorld("codepal", {
   getAccountQuotas(refresh = false) {
     return ipcRenderer.invoke("codepal:get-account-quotas", refresh) as Promise<AccountQuotaOverview>;
   },
-  getCursorQuotaAccess() {
-    return ipcRenderer.invoke("codepal:get-cursor-quota-access") as Promise<boolean>;
-  },
-  setCursorQuotaAccess(allowed: boolean) {
-    return ipcRenderer.invoke("codepal:set-cursor-quota-access", allowed) as Promise<boolean>;
+  getAccountQuota(provider: AccountQuotaProvider, refresh = false) {
+    return ipcRenderer.invoke("codepal:get-account-quota", provider, refresh) as Promise<AccountQuotaReading>;
   },
   openCursorUsageDashboard() {
     return ipcRenderer.invoke("codepal:open-cursor-usage-dashboard") as Promise<void>;
@@ -192,6 +190,12 @@ contextBridge.exposeInMainWorld("codepal", {
   },
   clearHistoryStore() {
     return ipcRenderer.invoke("codepal:clear-history-store") as Promise<HistoryDiagnostics>;
+  },
+  getSessionActivityAnalysis(sessionId: string) {
+    return ipcRenderer.invoke("codepal:get-session-activity-analysis", sessionId) as Promise<SessionActivityAnalysis>;
+  },
+  getRankedUsageSessions(startMs: number, endMs: number, order: SessionRankOrder, page: number) {
+    return ipcRenderer.invoke("codepal:get-ranked-usage-sessions", startMs, endMs, order, page) as Promise<SessionRankPage>;
   },
   getSessionTokenUsage(sessionId: string) {
     return ipcRenderer.invoke(

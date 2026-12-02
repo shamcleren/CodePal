@@ -33,7 +33,8 @@ describe("DisplayPreferencesPanel", () => {
     expect(html).toContain("跟随系统外观");
     expect(html).toContain("Graphite Ops");
     expect(html).toContain("Paper Ops");
-    expect(html).toContain("推荐");
+    expect(html).toContain("深色外观");
+    expect(html).toContain("浅色外观");
     expect(html).not.toContain("Reset ");
   });
 

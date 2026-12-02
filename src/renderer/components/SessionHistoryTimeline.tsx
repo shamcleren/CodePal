@@ -10,6 +10,7 @@ import type { UsageCostKind } from "../usageFormat";
 import type { MonitorSessionRow, TimelineItem } from "../monitorSession";
 import { HoverDetails } from "./HoverDetails";
 import { SessionMessageInput } from "./SessionMessageInput";
+import { SessionAnalysisDialog } from "./SessionAnalysisDialog";
 import { SessionActionBar } from "./SessionActionBar";
 
 const HISTORY_INITIAL_PAGE_LIMIT = 100;
@@ -74,7 +75,7 @@ function estimatePersistedUsageCost(
   let matched = false;
 
   for (const row of persisted) {
-    const cost = estimateTokenCost(
+    const cost = row.estimatedCost ?? estimateTokenCost(
       {
         agent: row.agent,
         model: row.model,
@@ -691,14 +692,12 @@ export function buildSessionSummaryText(
 
 export type SessionHistoryTimelineProps = {
   session: MonitorSessionRow;
-  historyVersion?: number;
   expanded: boolean;
   onRespond: (sessionId: string, actionId: string, option: string) => void;
 };
 
 export function SessionHistoryTimeline({
   session,
-  historyVersion = 0,
   expanded,
 }: SessionHistoryTimelineProps) {
   const i18n = useI18n();
@@ -715,6 +714,7 @@ export function SessionHistoryTimeline({
   const [historyHasMore, setHistoryHasMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
   const [jumpError, setJumpError] = useState<string | null>(null);
   const jumpErrorTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
@@ -757,20 +757,6 @@ export function SessionHistoryTimeline({
     persistedCount: persistedItems.length,
     historyHasMore,
   });
-
-  useEffect(() => {
-    requestIdRef.current += 1;
-    setPersistedItems([]);
-    setHistoryCursor(null);
-    setHistoryHasMore(false);
-    setHistoryLoading(false);
-    setHistoryError(null);
-    initialLoadDoneRef.current = false;
-    pendingScrollRestoreRef.current = null;
-    shouldStickToBottomRef.current = true;
-    lastExpandedRef.current = false;
-    setTokenUsage(null);
-  }, [historyVersion, session.id]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -1010,7 +996,7 @@ export function SessionHistoryTimeline({
     return () => {
       observer.disconnect();
     };
-  }, [expanded, session.id, historyVersion]);
+  }, [expanded, session.id]);
 
   if (!expanded) {
     return null;
@@ -1122,6 +1108,10 @@ export function SessionHistoryTimeline({
   return (
     <div className="session-row__details-shell">
       <div className="session-row__details-header">
+        <button type="button" className="session-insight-trigger" aria-haspopup="dialog" onClick={() => setAnalysisOpen(true)}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M2 2v11h12M5 9V7m3 2V4m3 5V6" /></svg>
+          {i18n.t("insight.title")}
+        </button>
         <SessionActionBar
           sessionId={session.id}
           capabilities={session.capabilities}
@@ -1241,6 +1231,8 @@ export function SessionHistoryTimeline({
         />
       ) : null}
       {footer}
+      {analysisOpen && <SessionAnalysisDialog target={{ sessionId: session.id, title: session.titleLabel, agent: session.tool, projectName: session.projectName }}
+        onClose={() => setAnalysisOpen(false)} />}
     </div>
   );
 }

@@ -16,7 +16,6 @@ const THEMES: Array<{
   label?: string;
   labelKey?: string;
   descriptionKey: string;
-  recommended?: boolean;
 }> = [
   {
     id: "system",
@@ -27,7 +26,6 @@ const THEMES: Array<{
     id: "graphite-ops",
     label: "Graphite Ops",
     descriptionKey: "display.theme.graphite.description",
-    recommended: true,
   },
   {
     id: "paper-ops",
@@ -56,21 +54,8 @@ export function DisplayPreferencesPanel({
       ) : null}
 
       <div className="display-panel__grid">
-        <div className="display-panel__card">
-          <div className="display-panel__title">{t("display.panel.title")}</div>
-          <label className="display-panel__toggle">
-            <input
-              type="checkbox"
-              checked={settings.showInStatusBar}
-              onChange={(event) => onToggleStrip(event.target.checked)}
-            />
-            <span>{t("display.showQuota")}</span>
-          </label>
-        </div>
-
         <div className="display-panel__card display-panel__card--wide">
           <div className="display-panel__title">{t("display.theme.title")}</div>
-          <div className="display-panel__subtitle">{t("display.theme.subtitle")}</div>
           <div className="display-panel__themes">
             {THEMES.map((theme) => (
               <label
@@ -93,11 +78,6 @@ export function DisplayPreferencesPanel({
                 <span className="display-panel__theme-copy">
                   <span className="display-panel__theme-name">
                     {theme.labelKey ? t(theme.labelKey) : theme.label}
-                    {theme.recommended ? (
-                      <span className="display-panel__theme-badge">
-                        {t("display.theme.recommended")}
-                      </span>
-                    ) : null}
                   </span>
                   <span className="display-panel__theme-description">
                     {t(theme.descriptionKey)}
@@ -106,6 +86,18 @@ export function DisplayPreferencesPanel({
               </label>
             ))}
           </div>
+        </div>
+
+        <div className="display-panel__card">
+          <div className="display-panel__title">{t("display.panel.title")}</div>
+          <label className="display-panel__toggle">
+            <input
+              type="checkbox"
+              checked={settings.showInStatusBar}
+              onChange={(event) => onToggleStrip(event.target.checked)}
+            />
+            <span>{t("display.showQuota")}</span>
+          </label>
         </div>
 
         <div className="display-panel__card">

@@ -127,6 +127,9 @@ function sessionMatchesRow(row: MonitorSessionRow, session: SessionRecord): bool
     row.title === session.title &&
     row.task === session.task &&
     row.model === session.model &&
+    row.projectPath === session.projectPath &&
+    row.projectName === session.projectName &&
+    JSON.stringify(row.externalApproval) === JSON.stringify(session.externalApproval) &&
     row.updatedAt === session.updatedAt &&
     row.lastUserMessageAt === session.lastUserMessageAt &&
     row.outcome === session.outcome &&

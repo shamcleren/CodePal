@@ -1,4 +1,7 @@
-import type { AccountQuotaMenuItem, AccountQuotaOverview, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
+/// <reference types="vite/client" />
+
+import type { SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../shared/sessionAnalysisTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
 import type { AppSettings, AppSettingsPatch } from "../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../shared/analyticsTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
@@ -28,8 +31,7 @@ export type CodePalApi = {
   getQuotaMenuPins: () => Promise<AccountQuotaMenuItem[]>;
   setQuotaMenuPins: (pins: AccountQuotaMenuItem[]) => Promise<AccountQuotaMenuItem[]>;
   getAccountQuotas: (refresh?: boolean) => Promise<AccountQuotaOverview>;
-  getCursorQuotaAccess: () => Promise<boolean>;
-  setCursorQuotaAccess: (allowed: boolean) => Promise<boolean>;
+  getAccountQuota: (provider: AccountQuotaProvider, refresh?: boolean) => Promise<AccountQuotaReading>;
   openCursorUsageDashboard: () => Promise<void>;
   openAntigravityCliDocs: () => Promise<void>;
   getUsageOverview: () => Promise<UsageOverview>;
@@ -76,6 +78,8 @@ export type CodePalApi = {
   getSessionHistorySummaries: (
     input?: SessionHistorySummaryRequest,
   ) => Promise<SessionHistorySummary[]>;
+  getSessionActivityAnalysis: (sessionId: string) => Promise<SessionActivityAnalysis>;
+  getRankedUsageSessions: (startMs: number, endMs: number, order: SessionRankOrder, page: number) => Promise<SessionRankPage>;
   getSessionTokenUsage: (sessionId: string) => Promise<SessionTokenUsageResult>;
   clearHistoryStore: () => Promise<HistoryDiagnostics>;
   installIntegrationHooks: (

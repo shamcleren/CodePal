@@ -131,6 +131,25 @@ test("renders analytics from persisted token usage", async () => {
 
     await page.getByRole("button", { name: /30 Days|30 天/ }).click();
     await expect(page.locator(".analytics-page__range-btn--active")).toHaveText(/30 Days|30 天/);
+    for (const width of [520, 960]) {
+      await page.setViewportSize({ width, height: 760 });
+      await expect.poll(() => page.locator(".analytics-line-chart__plot svg").evaluate((svg) => {
+        const bounds = svg.getBoundingClientRect();
+        const labels = [...svg.querySelectorAll(".analytics-line-chart__axis-label--x")].map((label) => label.getBoundingClientRect());
+        return labels.length >= 2 && labels.every((box, index) =>
+          box.left >= bounds.left && box.right <= bounds.right && (!index || box.left >= labels[index - 1].right + 3));
+      })).toBe(true);
+    }
+    const points = page.locator(".analytics-line-chart__hover-zone");
+    await expect(page.locator('.analytics-line-chart__hover-zone[tabindex="0"]')).toHaveCount(1);
+    await points.first().focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(points.nth(1)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(points.last()).toBeFocused();
+    await expect(page.getByRole("tooltip")).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".analytics-line-chart__legend-item").first()).toBeFocused();
     const breakdownControls = page.getByLabel(/Compact Breakdown|精简拆分/);
     await breakdownControls.getByRole("button", { name: /By Model|按模型/ }).click();
     await expect(breakdownControls.getByRole("button", { name: /By Model|按模型/ })).toHaveClass(/analytics-page__segment--active/);
@@ -144,6 +163,31 @@ test("renders analytics from persisted token usage", async () => {
     await breakdownControls.getByRole("button", { name: /By Agent|按 Agent/ }).click();
     await expect(breakdownControls.getByRole("button", { name: /By Agent|按 Agent/ })).toHaveClass(/analytics-page__segment--active/);
     await expect(page.locator(".analytics-page__table")).toContainText("codex");
+
+    const trendGrouping = page.getByLabel(/Trend grouping|趋势分组/);
+    await trendGrouping.getByRole("button", { name: /By Agent|按 Agent/ }).click();
+    const agentFilter = page.getByRole("combobox", { name: "Agent", exact: true });
+    const legend = page.locator(".analytics-line-chart__legend-item");
+    const sample = await page.evaluate(() => window.codepal.getTokenTrend(Date.now() - 86_400_000, Date.now(), "hour"));
+
+    // Let the earlier query finish last to exercise rapid filter changes deterministically.
+    await codepal.app.evaluate(({ ipcMain }, result) => {
+      ipcMain.removeHandler("codepal:get-token-trend");
+      ipcMain.handle("codepal:get-token-trend", async (_event, _start, _end, _granularity, filters) => {
+        if (filters.agent === "codex") {
+          await new Promise<void>((resolve) => ipcMain.once("test:finish-first-trend", () => resolve()));
+        }
+        return { ...result, points: result.points.filter((point) => point.agent === filters.agent) };
+      });
+    }, sample);
+    await agentFilter.selectOption("codex");
+    await expect.poll(() => codepal.app.evaluate(({ ipcMain }) => ipcMain.listenerCount("test:finish-first-trend"))).toBe(1);
+    await agentFilter.selectOption("codebuddy");
+    await expect(legend).toHaveText(["CodeBuddy"]);
+    await codepal.app.evaluate(({ ipcMain }) => ipcMain.emit("test:finish-first-trend"));
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(legend).toHaveText(["CodeBuddy"]);
+    await expect(agentFilter).toHaveValue("codebuddy");
   } finally {
     historyStore?.close();
     await codepal.close().catch(() => undefined);

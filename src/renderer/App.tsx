@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   defaultAppSettings,
   mergeAppSettings,
@@ -45,7 +45,6 @@ type SettingsSectionId =
 type SettingsSection = {
   id: SettingsSectionId;
   label: string;
-  eyebrow: string;
   summary: string;
 };
 
@@ -114,6 +113,7 @@ export function resolveAppTheme(
 
 export function App() {
   const [rows, setRows] = useState<MonitorSessionRow[]>([]);
+  const [sessionLoadState, setSessionLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [integrationDiagnostics, setIntegrationDiagnostics] =
     useState<IntegrationDiagnostics | null>(null);
   const [integrationLoading, setIntegrationLoading] = useState(false);
@@ -143,10 +143,17 @@ export function App() {
   const [homeDir, setHomeDir] = useState("");
   const [updateState, setUpdateState] = useState<AppUpdateState | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
-  const [jumpToSessionId, setJumpToSessionId] = useState<string | undefined>(undefined);
+  const [sessionFocus, setSessionFocus] = useState<{ id?: string; sequence: number }>({ sequence: 0 });
+  const focusSession = useCallback((id: string) => {
+    setSettingsOpen(false);
+    setActiveView("sessions");
+    setSessionFocus((current) => ({ id, sequence: current.sequence + 1 }));
+  }, []);
+  useEffect(() => window.codepal.onFocusSession(focusSession), [focusSession]);
   const workReviewTokenRefreshKey = workReviewUsageRefreshKey(usageOverview);
   const appSettingsSaveSequence = useRef(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const settingsOpener = useRef<HTMLElement | null>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const resolvedLocale = resolveLocale(
     appSettings.locale,
@@ -180,25 +187,21 @@ export function App() {
     {
       id: "overview",
       label: i18n.t("settings.overview.title"),
-      eyebrow: i18n.t("settings.overview.eyebrow"),
       summary: i18n.t("settings.overview.summary"),
     },
     {
       id: "integrations",
       label: i18n.t("settings.integrations.title"),
-      eyebrow: i18n.t("settings.integrations.eyebrow"),
       summary: i18n.t("settings.integrations.summary"),
     },
     {
       id: "preferences",
       label: i18n.t("settings.preferences.title"),
-      eyebrow: i18n.t("settings.preferences.eyebrow"),
       summary: i18n.t("settings.preferences.summary"),
     },
     {
       id: "advanced",
       label: i18n.t("settings.advanced.title"),
-      eyebrow: i18n.t("settings.advanced.eyebrow"),
       summary: i18n.t("settings.advanced.summary"),
     },
   ];
@@ -296,6 +299,10 @@ export function App() {
   }
 
   function openSettingsSection(section: SettingsSectionId) {
+    document.querySelector<HTMLDialogElement>("dialog.session-insight[open]")?.close();
+    if (!drawerRef.current?.contains(document.activeElement)) {
+      settingsOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
     setActiveSettingsSection(section);
     setSettingsOpen(true);
     refreshSettingsSection(section);
@@ -311,25 +318,30 @@ export function App() {
 
   function closeSettingsDrawer() {
     setSettingsOpen(false);
-    triggerRef.current?.focus();
     setIntegrationFeedback(null);
     setIntegrationError(null);
   }
 
-  useEffect(() => {
-    if (!settingsOpen) return;
+  useLayoutEffect(() => {
+    if (!settingsOpen) {
+      const opener = settingsOpener.current;
+      if (opener) (opener.isConnected && opener !== document.body ? opener : triggerRef.current)?.focus({ preventScroll: true });
+      settingsOpener.current = null;
+      return;
+    }
     const drawer = drawerRef.current;
     if (!drawer) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         closeSettingsDrawer();
         return;
       }
       if (e.key !== "Tab") return;
-      const focusable = drawer!.querySelectorAll<HTMLElement>(
+      const focusable = Array.from(drawer!.querySelectorAll<HTMLElement>(
         'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      );
+      )).filter((node) => !node.matches(":disabled") && node.tabIndex >= 0 && node.getClientRects().length > 0);
       if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
@@ -347,7 +359,7 @@ export function App() {
     const firstFocusable = drawer.querySelector<HTMLElement>(
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
     );
-    firstFocusable?.focus();
+    firstFocusable?.focus({ preventScroll: true });
     return () => drawer.removeEventListener("keydown", handleKeyDown);
   }, [settingsOpen]);
 
@@ -387,14 +399,20 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    let receivedPush = false;
     const unsub = window.codepal.onSessions((sessions) => {
+      receivedPush = true;
+      setSessionLoadState("ready");
       setRows((currentRows) => reconcileRows(currentRows, sessions, resolvedLocale));
     });
     void window.codepal.getSessions().then((sessions) => {
-      if (!active) {
+      if (!active || receivedPush) {
         return;
       }
       setRows((currentRows) => hydrateRowsIfEmpty(currentRows, sessions, resolvedLocale));
+      setSessionLoadState("ready");
+    }).catch(() => {
+      if (active && !receivedPush) setSessionLoadState("error");
     });
     return () => {
       active = false;
@@ -571,7 +589,10 @@ export function App() {
     : integrationDiagnostics?.listener.mode === "socket"
       ? integrationDiagnostics.listener.socketPath
       : integrationDiagnostics?.listener.message ?? i18n.t("settings.overview.unknown");
-  const openQuotas = () => setActiveView("quotas");
+  function navigate(view: WorkspaceView) {
+    setActiveView(view);
+  }
+  const openQuotas = () => navigate("quotas");
   const quotaStrip = appSettings.display.showInStatusBar ? <PinnedQuotaStrip onOpenQuotas={openQuotas} /> : null;
 
   return (
@@ -581,16 +602,19 @@ export function App() {
       data-theme={resolvedTheme}
       data-theme-setting={appSettings.display.theme}
     >
-      <div className="app-header">
-        <div className="app-header__meta">
-          <span className="workspace-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M8 7L3 12l5 5m8-10l5 5-5 5m-3-12l-2 14" />
-            </svg>
-          </span>
-          <h1 className="app-title">CodePal</h1>
+      <aside className="workspace-sidebar" inert={settingsOpen}>
+        <div className="app-header">
+          <div className="app-header__meta">
+            <span className="workspace-brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 7L3 12l5 5m8-10l5 5-5 5m-3-12l-2 14" />
+              </svg>
+            </span>
+            <h1 className="app-title">CodePal</h1>
+          </div>
         </div>
-        <div className="app-header__actions">
+        <WorkspaceNavigation view={activeView} onNavigate={navigate} />
+        <div className="app-header__actions workspace-utilities">
           <MainUpdateButton
             state={updateState}
             busy={updateBusy}
@@ -604,19 +628,26 @@ export function App() {
             type="button"
             className="app-settings-trigger"
             aria-label={i18n.t("app.openSettings")}
+            title={i18n.t("app.openSettings")}
+            aria-haspopup="dialog"
             onClick={openSettingsDrawer}
           >
-            {i18n.t("app.settings")}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="m10 3-.6 2.1-1.5.9-2.1-.6-2 3.4 1.5 1.6v1.9l-1.5 1.6 2 3.5 2.1-.6 1.5.9.6 2.1h4l.6-2.1 1.5-.9 2.1.6 2-3.5-1.5-1.6v-1.9l1.5-1.6-2-3.4-2.1.6-1.5-.9L14 3z" /><circle cx="12" cy="11.5" r="3" />
+            </svg>
+            <span>{i18n.t("app.settings")}</span>
           </button>
         </div>
-      </div>
-      <WorkspaceNavigation view={activeView} onNavigate={setActiveView} />
-      <main className={`workspace-main workspace-main--${activeView}`}>
-        {activeView === "sessions" ? (
-          <SessionWorkspace rows={rows} historyVersion={historyStoreVersion} usageOverview={usageOverview}
-            onRespond={handleRespond} jumpToSessionId={jumpToSessionId}
-            onJump={setJumpToSessionId} quotaStrip={quotaStrip} />
-        ) : activeView === "quotas" ? (
+      </aside>
+      <Activity mode={activeView === "sessions" ? "visible" : "hidden"}>
+        <main className="workspace-main workspace-main--sessions" inert={settingsOpen}>
+          <SessionWorkspace key={sessionFocus.sequence} rows={rows} loadState={sessionLoadState}
+            historyVersion={historyStoreVersion} usageOverview={usageOverview} onRespond={handleRespond}
+            initialFocusId={sessionFocus.id} onOpenIntegrations={() => openSettingsSection("integrations")} quotaStrip={quotaStrip} />
+        </main>
+      </Activity>
+      {activeView !== "sessions" && <main className={`workspace-main workspace-main--${activeView}`} inert={settingsOpen}>
+        {activeView === "quotas" ? (
           <div className="workspace-quota-page"><AccountQuotaDashboard standalone /></div>
         ) : activeView === "analytics" ? (
           <AnalyticsPage quotaStrip={quotaStrip} onOpenQuotas={openQuotas} />
@@ -627,13 +658,10 @@ export function App() {
             usageOverview={usageOverview}
             tokenTrendPoints={workReviewTokenTrendPoints}
             pricing={workReviewPricing}
-            onFocusSession={(sessionId) => {
-              setActiveView("sessions");
-              setJumpToSessionId(sessionId);
-            }}
+            onFocusSession={focusSession}
           />
         )}
-      </main>
+      </main>}
       {settingsOpen ? (
         <button
           type="button"
@@ -649,11 +677,11 @@ export function App() {
         aria-label={i18n.t("app.settings.title")}
         className={`app-settings-drawer ${settingsOpen ? "app-settings-drawer--open" : ""}`}
         aria-hidden={!settingsOpen}
+        inert={!settingsOpen}
       >
         <div className="app-settings-drawer__header">
           <div>
             <h2 className="app-title">{i18n.t("app.settings.title")}</h2>
-            <p className="app-subtitle">{i18n.t("app.settings.subtitle")}</p>
           </div>
           <button
             type="button"
@@ -676,7 +704,6 @@ export function App() {
                 aria-current={activeSettingsSection === section.id ? "page" : undefined}
                 onClick={() => setActiveSettingsSection(section.id)}
               >
-                <span className="settings-nav__eyebrow">{section.eyebrow}</span>
                 <span className="settings-nav__label">{section.label}</span>
               </button>
             ))}
@@ -684,9 +711,6 @@ export function App() {
           <div className="settings-content">
             <section className="settings-section-shell" aria-label={activeSettingsSectionConfig.label}>
               <header className="settings-section-shell__header">
-                <span className="settings-section-shell__eyebrow">
-                  {activeSettingsSectionConfig.eyebrow}
-                </span>
                 <h3 className="settings-section-shell__title">{activeSettingsSectionConfig.label}</h3>
                 <p className="settings-section-shell__subtitle">
                   {activeSettingsSectionConfig.summary}

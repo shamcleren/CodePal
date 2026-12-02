@@ -9,7 +9,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { SessionStatus } from "../../shared/sessionTypes";
-import { useI18n } from "../i18n";
+import { createI18nValue, useI18n } from "../i18n";
 import type { TimelineItem } from "../monitorSession";
 import { parseMessageBody, toRenderableMessageBody } from "../messageBody";
 
@@ -427,25 +427,17 @@ export function buildPrimaryDisplayItems(
   return displayItems;
 }
 
-export function summarizeToolGroup(items: TimelineItem[]): {
-  count: number;
-  uniqueToolCount: number;
-  latestToolLabel: string;
-  phaseCounts: { call: number; result: number };
-  callLabel: string;
-  toolLabel: string;
-  summary: string;
-} {
+export function summarizeToolGroup(items: TimelineItem[], i18n = createI18nValue("en")) {
   const toolLabels = items
     .map((item) => item.toolName?.trim() || item.label.trim() || item.title.trim())
     .filter((label) => label.length > 0);
   const uniqueToolCount = new Set(toolLabels).size;
-  const latestToolLabel = toolLabels[items.length - 1] ?? "Tool";
+  const latestToolLabel = toolLabels.at(-1) ?? i18n.t("stream.tools");
   const phaseCounts = items.reduce(
     (counts, item) => {
       if (item.toolPhase === "call") {
         counts.call += 1;
-      } else {
+      } else if (item.toolPhase === "result") {
         counts.result += 1;
       }
       return counts;
@@ -453,12 +445,16 @@ export function summarizeToolGroup(items: TimelineItem[]): {
     { call: 0, result: 0 },
   );
 
-  const callLabel = formatCount(items.length, "tool call");
-  const toolLabel = formatCount(uniqueToolCount, "tool");
-  const summaryParts = [callLabel, toolLabel, `latest ${latestToolLabel}`];
-  if (phaseCounts.call > 0 && phaseCounts.result > 0) {
-    summaryParts.push(`${formatCount(phaseCounts.call, "call")} / ${formatCount(phaseCounts.result, "result")}`);
-  }
+  const quantity = (key: string, n: number) => i18n.t(key, { n, s: n === 1 ? "" : "s" });
+  const phases = [
+    phaseCounts.call && quantity("stream.callCount", phaseCounts.call),
+    phaseCounts.result && quantity("stream.resultCount", phaseCounts.result),
+  ].filter(Boolean);
+  const unclassified = items.length - phaseCounts.call - phaseCounts.result;
+  if (unclassified) phases.push(quantity("stream.eventCount", unclassified));
+  const latest = i18n.t("stream.latestTool", { name: latestToolLabel });
+  const callLabel = phases.join(" · ");
+  const toolLabel = quantity("stream.toolCount", uniqueToolCount);
 
   return {
     count: items.length,
@@ -467,12 +463,9 @@ export function summarizeToolGroup(items: TimelineItem[]): {
     phaseCounts,
     callLabel,
     toolLabel,
-    summary: summaryParts.join(" · "),
+    latest,
+    summary: [callLabel, toolLabel, latest].filter(Boolean).join(" · "),
   };
-}
-
-function formatCount(count: number, singular: string, plural = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 function estimatePrimaryEntryHeight(entry: PrimaryRenderEntry): number {
@@ -525,11 +518,12 @@ export function calculateVirtualWindow(
 }
 
 function ToolGroupRows({ items }: { items: TimelineItem[] }) {
+  const { t } = useI18n();
   return (
     <div className="session-stream__artifact-group-list">
       {items.map((item) => {
         const toolLabel = item.toolName?.trim() || item.label.trim() || item.title.trim();
-        const phaseLabel = item.toolPhase === "call" ? "call" : "result";
+        const phaseLabel = item.toolPhase ? t(item.toolPhase === "call" ? "insight.call" : "insight.return") : "—";
         return (
           <div key={item.id} className="session-stream__artifact-group-row" title={item.body}>
             <span className="session-stream__artifact-group-tool">{toolLabel}</span>
@@ -556,10 +550,10 @@ function ToolGroupMarker({
   onToggle: (renderKey: string) => void;
 }) {
   const i18n = useI18n();
-  const summary = summarizeToolGroup(items);
+  const summary = summarizeToolGroup(items, i18n);
   const actionLabel = `${expanded ? i18n.t("session.collapse") : i18n.t("session.expand")} ${
     summary.callLabel
-  }, latest ${summary.latestToolLabel}`;
+  }, ${summary.latest}`;
 
   return (
     <div className={`session-stream__tool-marker ${expanded ? "session-stream__tool-marker--expanded" : ""}`}>
@@ -576,8 +570,8 @@ function ToolGroupMarker({
         }}
       >
         <span className="session-stream__tool-marker-dot" aria-hidden="true" />
-        <span className="session-stream__tool-marker-label">Tools</span>
-        <span className="session-stream__tool-marker-count">{summary.count}</span>
+        <span className="session-stream__tool-marker-label">{i18n.t("stream.tools")}</span>
+        <span className="session-stream__tool-marker-count">{summary.callLabel}</span>
         <span className="session-stream__tool-marker-summary">{summary.latestToolLabel}</span>
         <span className="session-stream__tool-marker-action">
           {expanded ? i18n.t("session.collapse") : i18n.t("session.expand")}
@@ -726,7 +720,7 @@ function ToolGroupItem({
   onToggle: (renderKey: string) => void;
 }) {
   const i18n = useI18n();
-  const summary = summarizeToolGroup(items);
+  const summary = summarizeToolGroup(items, i18n);
 
   return (
     <div
@@ -740,15 +734,12 @@ function ToolGroupItem({
       <div className="session-stream__artifact-copy">
         {!expanded ? (
           <div className="session-stream__header">
-            <span className="session-stream__label">Tools</span>
+            <span className="session-stream__label">{i18n.t("stream.tools")}</span>
             <span
               className="session-stream__artifact-group-summary session-stream__artifact-group-summary--inline"
               title={summary.summary}
             >
               <span className="session-stream__artifact-group-summary-text">{summary.summary}</span>
-              <span className="session-stream__artifact-group-summary-breakdown">
-                {summary.phaseCounts.call} call · {summary.phaseCounts.result} result
-              </span>
             </span>
             <button
               type="button"
@@ -767,8 +758,8 @@ function ToolGroupItem({
           <>
             <div className="session-stream__header">
               <span className="session-stream__artifact-kicker">{i18n.t("session.execution")}</span>
-              <span className="session-stream__label">Tools</span>
-              <span className="session-stream__artifact-type">{summary.count}</span>
+              <span className="session-stream__label">{i18n.t("stream.tools")}</span>
+              <span className="session-stream__artifact-type">{summary.callLabel}</span>
               <span className="session-stream__artifact-name">{summary.latestToolLabel}</span>
               <button
                 type="button"

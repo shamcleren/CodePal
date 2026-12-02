@@ -45,14 +45,14 @@ test("renders Work Review from live sessions and jumps back to the current sessi
       codepal.ipcTarget,
     );
 
-    await expect(page.getByText("Ship Work Review E2E coverage")).toBeVisible({
+    await expect(page.getByRole("main").getByText("Ship Work Review E2E coverage", { exact: true })).toBeVisible({
       timeout: 15_000,
     });
-    await page.getByRole("button", { name: /Work Review|工作回顾/ }).click();
+    await page.getByRole("navigation").getByRole("button", { name: /Work Review|工作回顾/ }).click();
     await expect(page.getByRole("heading", { name: /Work Review|工作回顾/ })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText("Ship Work Review E2E coverage")).toBeVisible({
+    await expect(page.getByRole("main").getByText("Ship Work Review E2E coverage", { exact: true })).toBeVisible({
       timeout: 15_000,
     });
     await expect(page.locator(".work-review__coverage")).toBeVisible();
@@ -64,7 +64,7 @@ test("renders Work Review from live sessions and jumps back to the current sessi
 
     await page.getByRole("button", { name: /Open session|查看会话/ }).click();
     await expect(page.locator(".session-list")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("Ship Work Review E2E coverage")).toBeVisible({
+    await expect(page.getByRole("main").getByText("Ship Work Review E2E coverage", { exact: true })).toBeVisible({
       timeout: 15_000,
     });
   } finally {

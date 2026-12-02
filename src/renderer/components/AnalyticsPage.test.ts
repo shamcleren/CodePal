@@ -270,6 +270,7 @@ describe("AnalyticsPage helpers", () => {
 
     expect(buildAvailableAgents(stats, [])).toEqual(["cursor", "codex", "claude"]);
     expect(buildAvailableModels(stats, [])).toEqual(["mimo", "gpt-5.5", "sonnet"]);
+    expect(buildAvailableModels(stats, [], "codex")).toEqual(["mimo", "gpt-5.5"]);
   });
 
   it("orders project filters before agent/model filters and leaves unknown last", () => {
@@ -420,5 +421,11 @@ describe("AnalyticsPage helpers", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("includes every millisecond of the chosen last day", () => {
+    const range = resolveAnalyticsCurrentRange("custom", "2026-07-30", "2026-07-31");
+    expect(range.startMs).toBe(new Date(2026, 6, 30).getTime());
+    expect(range.endMs).toBe(new Date(2026, 7, 1).getTime());
   });
 });

@@ -100,12 +100,12 @@ describe("SessionRow pending action", () => {
     expect(html).not.toContain('tool-name tool-name--codex">Codex');
     expect(html).not.toContain("tool-name__model-badge");
     expect(html).not.toContain("(gpt-5.5)");
-    expect(html.indexOf("session-row__model-name")).toBeLessThan(
+    expect(html.indexOf("session-row__model-name")).toBeGreaterThan(
       html.indexOf("session-row__title"),
     );
   });
 
-  it("lets long model labels flow inline with the title", () => {
+  it("keeps the task title ahead of long model labels", () => {
     const html = renderRow(
       baseRow({
         tool: "codebuddy",
@@ -117,7 +117,7 @@ describe("SessionRow pending action", () => {
     expect(html).toContain("session-row__headline");
     expect(html).toContain("Claude-Opus-4.8 (1M context)");
     expect(html).toContain("clear");
-    expect(html.indexOf("Claude-Opus-4.8 (1M context)")).toBeLessThan(
+    expect(html.indexOf("Claude-Opus-4.8 (1M context)")).toBeGreaterThan(
       html.indexOf("clear"),
     );
   });
@@ -830,8 +830,8 @@ describe("SessionRow pending action", () => {
     );
 
     expect(html).toContain("session-stream__item--artifact-group");
-    expect(html).toContain("session-stream__artifact-group-summary-breakdown");
-    expect(html).toContain("1 result");
+    expect(html).toContain("1 result · 1 tool · latest Bash");
+    expect(html).not.toContain("1 tool call");
   });
 
   it("renders tool artifacts with a collapsible body shell when content is long", () => {

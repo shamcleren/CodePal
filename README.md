@@ -3,7 +3,7 @@
   <span valign="middle">CodePal</span>
 </h1>
 
-<p align="center"><strong>A local AI coding control tower for heavy agent users — sessions, usage, work review, and diagnostics in one floating macOS panel.</strong></p>
+<p align="center"><strong>A local dashboard for coding agents. See what’s running, find sessions that need you, and return to the original tool from one macOS panel.</strong></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-macOS-blue" alt="platform macOS" />
@@ -53,8 +53,6 @@ CodePal is a dashboard, not a middleman. The agents you already use stay in char
 |:---:|:---:|
 | ![CodePal Analytics](docs/assets/analytics-overview.png) | ![CodePal Work Review](docs/assets/work-review.png) |
 
-|:---:|
-
 ## What You Get
 
 - **Unified session view**: active, waiting, completed, errored, and restored sessions across supported agents in one list.
@@ -62,9 +60,10 @@ CodePal is a dashboard, not a middleman. The agents you already use stay in char
 - **Per-session usage footer**: requests, input, output, cache, context pressure, and estimated cost on expanded sessions.
 - **Token usage analytics**: model, agent, project, token-type, cache, cost, and trend views, backed by local history and HTML reports.
 - **Daily Work Review**: recent sessions grouped by day and project so finished, running, and waiting work can be reviewed quickly.
-- **Work health and Attention signals**: waiting sessions, context pressure, unrecovered failures, and follow-up needs rise to the top.
+- **Attention queue** groups waiting sessions, errors and quiet runs by priority. Select a session to inspect its timeline.
+- **Subscription quotas** come from each provider’s official CLI. Cursor’s built-in `/usage` shows plan allowances even when the editor is closed. Pin a pool to see its remaining percentage in Sessions and the macOS menu bar. Cursor readings are cached for 30 minutes. Pinned Codex and Antigravity windows refresh about every five minutes.
 - **Session history persistence**: normalized activity history stored locally and restored across app restarts.
-- **Capability-gated local operations**: notifications, click-to-navigate, terminal message delivery, integration repair, and local action surfaces stay user-triggered.
+- **Return to a session** from a notification or use its detail view to jump to a supported tool. Approvals and input stay in the original tool.
 - **Bilingual UI**: English and Simplified Chinese, following your system language by default.
 
 ## Supported Agents

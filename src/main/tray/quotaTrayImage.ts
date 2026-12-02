@@ -27,8 +27,9 @@ const glyphs = {
 
 export function quotaTrayBitmap(groups: QuotaMenuGroup[]) {
   if (!groups.length) return null;
-  const runs = groups.map(({ provider, columns }) => ({
+  const runs = groups.map(({ provider, columns, stale }) => ({
     mark: marks[provider],
+    opacity: stale ? 0.55 : 1,
     columns: columns.map((column) => {
       const values = [column.top, column.bottom, column.center].filter((value): value is string => Boolean(value));
       const style = values.length > 1 ? "stacked" : "single";
@@ -47,23 +48,23 @@ export function quotaTrayBitmap(groups: QuotaMenuGroup[]) {
     + Math.max(0, group.columns.length - 1) * columnGap, 0) + (runs.length - 1) * groupGap;
   const pixels = Buffer.alloc(width * height * 4);
 
-  function blit(alpha: Buffer, w: number, h: number, x: number, y: number) {
+  function blit(alpha: Buffer, w: number, h: number, x: number, y: number, opacity = 1) {
     for (let dy = 0; dy < h; dy++) {
       for (let dx = 0; dx < w; dx++) {
-        pixels[((y + dy) * width + x + dx) * 4 + 3] = alpha[dy * w + dx];
+        pixels[((y + dy) * width + x + dx) * 4 + 3] = Math.round(alpha[dy * w + dx] * opacity);
       }
     }
   }
 
   let x = 0;
-  for (const { mark, columns } of runs) {
+  for (const { mark, columns, opacity } of runs) {
     blit(mark, markWidth, height, x, 0);
     x += markWidth + markGap;
     for (const [i, column] of columns.entries()) {
       for (const row of column.rows) {
         let start = x;
         for (const glyph of row.letters) {
-          blit(glyph.alpha, glyph.width, row.height, start, row.y);
+          blit(glyph.alpha, glyph.width, row.height, start, row.y, opacity);
           start += glyph.width;
         }
       }

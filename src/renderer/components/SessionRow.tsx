@@ -5,33 +5,12 @@ import codexAppIcon from "../assets/codex-app-icon.png";
 import cursorAppIcon from "../assets/cursor-app-icon.png";
 import jetbrainsAppIcon from "../assets/jetbrains-app-icon.png";
 import pycharmAppIcon from "../assets/pycharm-app-icon.png";
-import type { SessionStatus } from "../../shared/sessionTypes";
+import { formatSessionDuration } from "../../shared/sessionTiming";
+import type { WorkItem } from "../../shared/workItems";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
+import { toolDisplay } from "../agentDisplay";
 import { SessionHistoryTimeline } from "./SessionHistoryTimeline";
-
-const KNOWN_TOOLS: Record<string, { label: string }> = {
-  claude: { label: "Claude" },
-  cursor: { label: "Cursor" },
-  codex: { label: "Codex" },
-  goland: { label: "GoLand" },
-  jetbrains: { label: "JetBrains" },
-  pycharm: { label: "PyCharm" },
-  codebuddy: { label: "CodeBuddy" },
-};
-
-function toolDisplay(tool: string): { key: string; label: string } {
-  const known = KNOWN_TOOLS[tool];
-  if (known) {
-    return { key: tool, label: known.label };
-  }
-  const trimmed = tool.trim() || "unknown";
-  const label =
-    trimmed.length > 0
-      ? trimmed.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-      : "Unknown";
-  return { key: trimmed.toLowerCase(), label };
-}
 
 function ToolGlyph({ tool }: { tool: string }) {
   if (tool === "codex") {
@@ -77,21 +56,13 @@ function ToolGlyph({ tool }: { tool: string }) {
   );
 }
 
-function statusPresentation(status: SessionStatus): { className: string; label: string } {
-  switch (status) {
-    case "running":
-      return { className: "state-running", label: "RUNNING" };
-    case "waiting":
-      return { className: "state-waiting", label: "WAITING" };
-    case "error":
-      return { className: "state-error", label: "ERROR" };
-    case "completed":
-      return { className: "state-completed", label: "DONE" };
-    case "idle":
-      return { className: "state-idle", label: "IDLE" };
-    case "offline":
-      return { className: "state-offline", label: "OFFLINE" };
+function attentionReason(item: WorkItem, session: MonitorSessionRow, { locale, t }: ReturnType<typeof useI18n>): string {
+  if (item.state === "failed") return t("dashboard.reason.failed");
+  if (item.state === "needs_follow_up") {
+    return t("dashboard.reason.quiet", { duration: formatSessionDuration(item.durationMs, locale) });
   }
+  if (session.externalApproval) return session.externalApproval.title.trim() || t("dashboard.reason.approval");
+  return session.pendingActions?.[0]?.title.trim() || t(session.pendingCount ? "dashboard.reason.pending" : "dashboard.reason.waiting");
 }
 
 function normalizeComparableText(text: string): string {
@@ -104,6 +75,8 @@ function normalizeComparableText(text: string): string {
 
 type SessionRowProps = {
   session: MonitorSessionRow;
+  projectLabel?: string;
+  attentionItem?: WorkItem;
   historyVersion?: number;
   expanded: boolean;
   deemphasized: boolean;
@@ -121,6 +94,8 @@ function contextPercentTone(percent: number): "normal" | "notice" | "warning" | 
 
 export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function SessionRow({
   session,
+  projectLabel,
+  attentionItem,
   historyVersion = 0,
   expanded,
   deemphasized,
@@ -136,7 +111,8 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   const i18n = useI18n();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const meta = toolDisplay(session.tool);
-  const { className: stateClass, label: stateLabel } = statusPresentation(session.status);
+  const stateLabel = i18n.t(`session.state.${session.status}`);
+  const reason = attentionItem ? attentionReason(attentionItem, session, i18n) : undefined;
   const showCollapsedSummary =
     normalizeComparableText(session.collapsedSummary) !== normalizeComparableText(session.titleLabel);
 
@@ -150,7 +126,8 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
       <button
         type="button"
         className="session-row__summary"
-        aria-label={`${meta.label} ${stateLabel}`}
+        aria-label={`${session.titleLabel} · ${meta.label} · ${stateLabel}`}
+        aria-expanded={expanded}
         onClick={() => onToggleExpanded(session.id)}
       >
         <span className={`tool-icon tool-icon--${meta.key}`} title={meta.label}>
@@ -160,20 +137,21 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
           <span className="session-row__content">
             <span className="session-row__topline">
               <span className="session-row__headline">
-                {session.model ? (
-                  <span className="session-row__model-name" title={`${meta.label} · ${session.model}`}>
-                    {session.model}
-                  </span>
-                ) : (
-                  <span className={`tool-name tool-name--${meta.key}`}>{meta.label}</span>
-                )}
-                <span className="session-row__title">
+                <span className="session-row__title" title={session.titleLabel}>
                   {session.titleLabel}
                 </span>
               </span>
             </span>
             <span className="session-row__meta">
-              {showCollapsedSummary ? (
+              {session.model ? (
+                <span className="session-row__model-name" title={`${meta.label} · ${session.model}`}>
+                  {session.model}
+                </span>
+              ) : (
+                <span className={`tool-name tool-name--${meta.key}`}>{meta.label}</span>
+              )}
+              {projectLabel && <span className="session-row__project-name">{projectLabel}</span>}
+              {reason ? <span className={`session-row__reason session-row__reason--${attentionItem?.state}`}>{reason}</span> : showCollapsedSummary ? (
                 <span className="session-row__summary-text">{session.collapsedSummary}</span>
               ) : null}
               {session.pendingCount > 0 ? (
@@ -185,11 +163,11 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
           </span>
           <span className="session-row__rail">
             <span className="session-row__rail-top">
-              <span className={`state ${stateClass}`}>{stateLabel}</span>
+              <span className={`state state-${session.status}`}>{stateLabel}</span>
               <span className="session-row__time">{session.updatedLabel}</span>
             </span>
-            <span className="session-row__stats">
-              <span className="session-row__meta-item">{session.durationLabel}</span>
+            {(session.durationLabel || typeof contextPercent === "number") && <span className="session-row__stats">
+              {session.durationLabel && <span className="session-row__meta-item">{session.durationLabel}</span>}
               {typeof contextPercent === "number" ? (
                 <span
                   className={[
@@ -201,7 +179,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
                   {i18n.t("session.meta.context", { percent: contextPercent })}
                 </span>
               ) : null}
-            </span>
+            </span>}
           </span>
         </span>
       </button>
@@ -238,8 +216,8 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
       )}
       {hasEverExpanded ? (
         <SessionHistoryTimeline
+          key={`${session.id}:${historyVersion}`}
           session={session}
-          historyVersion={historyVersion}
           expanded={expanded}
           onRespond={onRespond}
         />

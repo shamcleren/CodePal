@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { HistoryRetentionPreset } from "../../shared/appSettings";
+import { SESSION_RANK_PAGE_SIZE, type RankedUsageSession, type SessionRankOrder, type SessionRankPage } from "../../shared/sessionAnalysisTypes";
+import { analyzeSessionActivity, type AnalysisEvent } from "./sessionActivityAnalysis";
 import type { TokenTrendGranularity, TokenTrendPoint } from "../../shared/analyticsTypes";
 import type {
   HistoryDiagnostics,
@@ -1137,6 +1139,39 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     LIMIT ?
   `);
 
+  const rankedSessionsStmt = db.prepare(`
+    WITH usage AS (
+      SELECT session_id AS sessionId, MIN(agent) AS agent, COUNT(*) AS requestCount,
+             SUM(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens) AS totalTokens,
+             MAX(NULLIF(project_name, '${UNKNOWN_PROJECT_NAME}')) AS projectName
+      FROM token_usage
+      WHERE timestamp >= $start AND timestamp < $end
+      GROUP BY session_id
+    )
+    SELECT usage.*, substr(COALESCE(NULLIF(sessions.title, ''), NULLIF(sessions.latest_task, '')), 1, 240) AS title,
+           COALESCE(NULLIF(sessions.project_name, '${UNKNOWN_PROJECT_NAME}'), usage.projectName) AS resolvedProject,
+           COUNT(*) OVER () AS sessionCount,
+           SUM(CASE WHEN $sort = 'requests' THEN requestCount ELSE totalTokens END) OVER () AS metricTotal
+    FROM usage LEFT JOIN sessions ON sessions.id = usage.sessionId
+    ORDER BY CASE WHEN $sort = 'requests' THEN requestCount ELSE totalTokens END DESC, usage.sessionId
+    LIMIT ${SESSION_RANK_PAGE_SIZE} OFFSET $offset
+  `);
+  const analysisEventsStmt = db.prepare(`
+    SELECT item_id AS id, timestamp, kind, source, tone, tool_phase AS phase,
+           COALESCE(NULLIF(tool_name, ''), title) AS name,
+           CASE WHEN json_valid(meta_json) THEN
+             CASE WHEN json_type(meta_json, '$.callId') = 'text' THEN json_extract(meta_json, '$.callId') END
+           END AS callId,
+           CASE WHEN kind IN ('tool', 'message') OR tone IN ('waiting', 'error')
+             THEN substr(COALESCE(NULLIF(body, ''), title), 1, 240) ELSE '' END AS excerpt
+    FROM session_activity_items WHERE session_id = ?
+    ORDER BY timestamp, insert_seq
+  `);
+  const analysisTitleStmt = db.prepare(`
+    SELECT substr(COALESCE(NULLIF(title, ''), NULLIF(latest_task, '')), 1, 240) AS title
+    FROM sessions WHERE id = ?
+  `);
+
   const sessionTokenUsageStmt = db.prepare(`
     SELECT
       token_usage.agent AS agent,
@@ -1148,9 +1183,11 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       SUM(token_usage.reasoning_tokens) AS reasoningTokens,
       SUM(token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens) AS totalTokens,
       COUNT(*) AS requestCount,
+      CASE WHEN COUNT(mph.model_id) = COUNT(*) THEN SUM(${HISTORICAL_ROW_COST_SQL}) END AS estimatedCost,
       MIN(token_usage.timestamp) AS firstSeenAt,
       MAX(token_usage.timestamp) AS lastSeenAt
     FROM token_usage
+    ${HISTORICAL_PRICING_JOIN}
     WHERE token_usage.session_id = ?
     GROUP BY token_usage.agent, token_usage.model
     ORDER BY totalTokens DESC
@@ -1709,6 +1746,27 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     }));
   }
 
+  function getRankedUsageSessions(startMs: number, endMs: number, order: SessionRankOrder, page: number): SessionRankPage {
+    assertOpen();
+    const rows = rankedSessionsStmt.all({ $sort: order, $start: startMs, $end: endMs, $offset: page * SESSION_RANK_PAGE_SIZE }) as Array<
+      RankedUsageSession & { sessionCount: number; metricTotal: number; resolvedProject: string | null }
+    >;
+    return {
+      count: rows[0]?.sessionCount ?? 0, metricTotal: rows[0]?.metricTotal ?? 0,
+      rows: rows.map(({ sessionId, agent, title, requestCount, totalTokens, resolvedProject }) =>
+        ({ sessionId, agent, title, requestCount, totalTokens, projectName: resolvedProject })),
+    };
+  }
+
+  function getSessionActivityAnalysis(sessionId: string, liveItems?: ActivityItem[]) {
+    assertOpen();
+    const events = analysisEventsStmt.iterate(sessionId) as Iterable<AnalysisEvent>;
+    const analysis = analyzeSessionActivity(events, liveItems);
+    const record = analysisTitleStmt.get(sessionId) as { title: string | null } | undefined;
+    if (record?.title) analysis.title = record.title;
+    return analysis;
+  }
+
   function getSessionTokenUsage(sessionId: string): SessionTokenStats[] {
     assertOpen();
     const rows = sessionTokenUsageStmt.all(sessionId) as Array<{
@@ -1721,6 +1779,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       reasoningTokens: number;
       totalTokens: number;
       requestCount: number;
+      estimatedCost: number | null;
       firstSeenAt: number;
       lastSeenAt: number;
     }>;
@@ -1734,6 +1793,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       cacheCreationTokens: row.cacheCreationTokens,
       totalTokens: row.totalTokens,
       requestCount: row.requestCount,
+      ...(row.estimatedCost === null ? {} : { estimatedCost: row.estimatedCost }),
       firstSeenAt: row.firstSeenAt,
       lastSeenAt: row.lastSeenAt,
     }));
@@ -2128,6 +2188,8 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     getTokenUsageByAgent,
     getTopTokenUsageSessions,
     getSessionTokenUsage,
+    getRankedUsageSessions,
+    getSessionActivityAnalysis,
     getTokenUsageTrend,
     getSessionStats,
     getUsageImportStatus,

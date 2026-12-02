@@ -18,7 +18,7 @@ const OPTION_APPROVE = "Approve";
 test.describe.configure({ timeout: 60_000 });
 
 function firstCurrentSessionRow(page: import("@playwright/test").Page) {
-  return page.getByLabel(/Cursor (WAITING|RUNNING)/).first().locator("xpath=ancestor::article[1]");
+  return page.getByRole("button", { name: / · Cursor · (Waiting|Running|等待中|运行中)/ }).first().locator("xpath=ancestor::article[1]");
 }
 
 function pendingBadge(row: import("@playwright/test").Locator, count: number) {
@@ -389,7 +389,7 @@ test("tool artifact interactions: renders compact grouped tool activity", async 
       codepal.ipcTarget,
     );
 
-    const summary = page.getByLabel("Cursor RUNNING").first();
+    const summary = page.getByRole("button", { name: / · Cursor · (Running|运行中)/ }).first();
     await expect(summary).toBeVisible({ timeout: 15_000 });
     await summary.click();
 

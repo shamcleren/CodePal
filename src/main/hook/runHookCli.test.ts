@@ -156,6 +156,16 @@ describe("runHookCli", () => {
     expect(code).toBe(1);
   });
 
+  it("keeps CodePal's own Cursor quota lookups out of session history", async () => {
+    for (const args of [["cursor"], ["cursor-lifecycle", "sessionStart"]]) {
+      const exit = await runHookCli(argvWithHook("--codepal-hook", ...args), stdinFromString("{}"),
+        createMockWritable().stream, createMockWritable().stream, { CODEPAL_CURSOR_QUOTA_LOOKUP: "1" });
+      expect(exit).toBe(0);
+    }
+    expect(runCursorHookPipeline).not.toHaveBeenCalled();
+    expect(sendEventLine).not.toHaveBeenCalled();
+  });
+
   it("cursor forwards raw payload into cursor hook pipeline", async () => {
     const stdout = createMockWritable();
     const code = await runHookCli(

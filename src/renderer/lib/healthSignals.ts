@@ -1,4 +1,4 @@
-import type { WorkItemList } from "../../shared/workItems";
+import { attentionCount, type WorkItemList } from "../../shared/workItems";
 import type { DailyTokenStats } from "../../shared/usageTypes";
 
 export interface TokenDelta {
@@ -22,14 +22,6 @@ export function deriveHealthSignals(
   dailyTokens: DailyTokenStats[],
   currentRange: { startMs: number; endMs: number },
 ): HealthSignals {
-  const activeItems = workItemList.items.filter(
-    (i) => i.state === "waiting" || i.state === "needs_follow_up" || i.state === "failed",
-  );
-
-  const attentionCount = activeItems.filter(
-    (i) => i.priority === "critical" || i.priority === "high",
-  ).length;
-
   const waitItems = workItemList.items.filter(
     (i) => i.state === "waiting" || i.state === "needs_follow_up",
   );
@@ -42,7 +34,7 @@ export function deriveHealthSignals(
 
   const tokenDelta = computeTokenDelta(dailyTokens, currentRange);
 
-  return { attentionCount, longestWaitMin, failedCount, tokenDelta };
+  return { attentionCount: attentionCount(workItemList), longestWaitMin, failedCount, tokenDelta };
 }
 
 function computeTokenDelta(

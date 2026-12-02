@@ -1,12 +1,8 @@
 import { useEffect, useState } from "react";
-import { QUOTA_PROVIDER_NAMES, type AccountQuotaProvider, type QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
+import { QUOTA_PROVIDER_NAMES, type QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import { useI18n } from "../i18n";
 
-import cursorIcon from "../assets/cursor-quota-icon.png?no-inline";
-import antigravityIcon from "../assets/antigravity-app-icon.png?no-inline";
-import codexIcon from "../assets/codex-app-icon.png";
-
-const icons = { cursor: cursorIcon, antigravity: antigravityIcon, codex: codexIcon } satisfies Record<AccountQuotaProvider, string>;
+import { quotaProviderIcons } from "../quotaProviderIcons";
 
 function compactWindowLabel(label: string) {
   return label.replace(/^Gemini Models · /i, "Gemini ")
@@ -43,10 +39,11 @@ export function PinnedQuotaStrip({ onOpenQuotas }: { onOpenQuotas: () => void })
   return (
     <button type="button" className="pinned-quota-strip" onClick={onOpenQuotas}
       title={details} aria-label={`${label}：${details.replace(/\n+/g, "；")}`}>
-      {display.groups.map(({ provider }) => (
+      {display.groups.map(({ provider, stale }) => (
         <span key={provider} className="pinned-quota-strip__group" aria-hidden="true" title={display.providerDetails[provider]}>
-          <img className="pinned-quota-strip__icon" src={icons[provider]} alt="" />
+          <img className="pinned-quota-strip__icon" src={quotaProviderIcons[provider]} alt="" />
           <strong>{QUOTA_PROVIDER_NAMES[provider]}</strong>
+          {stale && <small>{zh ? "上次" : "Last read"}</small>}
           {(display.providerWindows[provider] ?? []).map(({ id, label: windowName, value }) => (
             <span key={id} className="pinned-quota-strip__window">
               <span>{compactWindowLabel(windowName)}</span>

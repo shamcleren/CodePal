@@ -1,8 +1,10 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -45,7 +47,6 @@ type HoverTarget = {
   values: HoverValue[];
 };
 
-const SVG_WIDTH = 720;
 const SVG_HEIGHT = 260;
 const PAD_LEFT = 56;
 const PAD_RIGHT = 18;
@@ -107,7 +108,9 @@ export function AnalyticsLineChart({
   const i18n = useI18n();
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [plotWidth, setPlotWidth] = useState(SVG_WIDTH);
+  const [svgWidth, setSvgWidth] = useState(720);
+  const tooltipId = useId();
+  const [keyboardIndex, setKeyboardIndex] = useState(0);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [visibleSeriesKeys, setVisibleSeriesKeys] = useState<string[] | null>(null);
 
@@ -115,7 +118,7 @@ export function AnalyticsLineChart({
     const element = wrapRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
-      setPlotWidth(Math.max(240, entry.contentRect.width - 32));
+      setSvgWidth(Math.max(240, entry.contentRect.width));
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -153,8 +156,10 @@ export function AnalyticsLineChart({
     [completedSeries, activeSeriesKeySet],
   );
   const sourcePointCount = Math.max(0, ...visibleCompletedSeries.map((series) => series.points.length));
+  const plotRight = svgWidth - PAD_RIGHT;
+  const plotW = plotRight - PAD_LEFT;
   const targetPointCount = resolveLttbTargetPointCount({
-    plotWidth,
+    plotWidth: plotW,
     minPxPerPoint: 5.5,
     minPoints: MAIN_CHART_MIN_POINTS,
     maxPoints: 260,
@@ -176,14 +181,14 @@ export function AnalyticsLineChart({
   const allPoints = series.flatMap((entry) => entry.points);
   const yMax = Math.max(1, ...allPoints.map((point) => point.y));
   const plotH = SVG_HEIGHT - PAD_TOP - PAD_BOTTOM;
-  const plotW = SVG_WIDTH - PAD_LEFT - PAD_RIGHT;
   const hasData = allPoints.length > 0;
 
   const toSvgX = (x: number) =>
     PAD_LEFT + ((x - xMin) / Math.max(1, xMax - xMin)) * plotW;
   const toSvgY = (y: number) => PAD_TOP + plotH - (y / yMax) * plotH;
-  const xTicks = buildTimeTicks(xMin, xMax, granularity);
-  const hoverTargets = buildHoverTargets(series, toSvgX, toSvgY, xMax - xMin, granularity);
+  const xTicks = buildTimeTicks(xMin, xMax, plotW, granularity);
+  const hoverTargets = buildHoverTargets(series, toSvgX, toSvgY, plotRight, xMax - xMin, granularity);
+  const keyboardTarget = Math.min(keyboardIndex, hoverTargets.length - 1);
   const activeHover =
     hoverIndex !== null && hoverTargets[hoverIndex] ? hoverTargets[hoverIndex] : null;
   const seriesForDrawing = [...series].sort((a, b) => {
@@ -196,7 +201,7 @@ export function AnalyticsLineChart({
     if (!rect) {
       return;
     }
-    const svgX = ((clientX - rect.left) / Math.max(1, rect.width)) * SVG_WIDTH;
+    const svgX = ((clientX - rect.left) / Math.max(1, rect.width)) * svgWidth;
     const svgY = ((clientY - rect.top) / Math.max(1, rect.height)) * SVG_HEIGHT;
     if (svgY < PAD_TOP || svgY > PAD_TOP + plotH) {
       setHoverIndex(null);
@@ -208,6 +213,18 @@ export function AnalyticsLineChart({
     event: ReactPointerEvent<Element> | ReactMouseEvent<Element>,
   ) => {
     updateHoverFromClientPoint(event.clientX, event.clientY);
+  };
+  const navigatePoint = (event: ReactKeyboardEvent<SVGRectElement>, index: number) => {
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = Math.max(0, index - 1); break;
+      case "ArrowRight": next = Math.min(hoverTargets.length - 1, index + 1); break;
+      case "Home": next = 0; break;
+      case "End": next = hoverTargets.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    svgRef.current?.querySelectorAll<SVGRectElement>(".analytics-line-chart__hover-zone")[next]?.focus();
   };
   const handleToggleSeries = (key: string) => {
     setVisibleSeriesKeys((current) =>
@@ -240,7 +257,7 @@ export function AnalyticsLineChart({
       <div className="analytics-line-chart__plot">
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+          viewBox={`0 0 ${svgWidth} ${SVG_HEIGHT}`}
           preserveAspectRatio="none"
           onPointerMove={handleChartHover}
           onMouseMove={handleChartHover}
@@ -254,7 +271,7 @@ export function AnalyticsLineChart({
               <g key={ratio}>
                 <line
                   x1={PAD_LEFT}
-                  x2={SVG_WIDTH - PAD_RIGHT}
+                  x2={plotRight}
                   y1={y}
                   y2={y}
                   className="analytics-line-chart__grid"
@@ -272,7 +289,7 @@ export function AnalyticsLineChart({
           })}
           <line
             x1={PAD_LEFT}
-            x2={SVG_WIDTH - PAD_RIGHT}
+            x2={plotRight}
             y1={PAD_TOP + plotH}
             y2={PAD_TOP + plotH}
             className="analytics-line-chart__axis"
@@ -290,7 +307,7 @@ export function AnalyticsLineChart({
                 x={toSvgX(tick)}
                 y={SVG_HEIGHT - 8}
                 className="analytics-line-chart__axis-label analytics-line-chart__axis-label--x"
-                textAnchor="middle"
+                textAnchor={tick === xTicks.at(-1) ? "end" : "middle"}
               >
                 {formatTimeTick(tick, xMax - xMin, granularity)}
               </text>
@@ -339,13 +356,19 @@ export function AnalyticsLineChart({
               width={target.zoneWidth}
               height={plotH}
               fill="transparent"
-              tabIndex={0}
+              tabIndex={index === keyboardTarget ? 0 : -1}
               aria-label={target.label}
+              aria-describedby={hoverIndex === index ? tooltipId : undefined}
+              aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+              onKeyDown={(event) => navigatePoint(event, index)}
               onPointerEnter={() => setHoverIndex(index)}
               onPointerMove={() => setHoverIndex(index)}
               onMouseEnter={() => setHoverIndex(index)}
               onMouseMove={() => setHoverIndex(index)}
-              onFocus={() => setHoverIndex(index)}
+              onFocus={() => {
+                setKeyboardIndex(index);
+                setHoverIndex(index);
+              }}
               onBlur={() => setHoverIndex(null)}
             />
           ))}
@@ -373,6 +396,8 @@ export function AnalyticsLineChart({
         </svg>
         {activeHover ? (
           <ChartTooltip
+            id={tooltipId}
+            svgWidth={svgWidth}
             hover={activeHover}
             metric={metric}
             valueFormat={yFormat}
@@ -432,20 +457,25 @@ export function AnalyticsLineChart({
 }
 
 function ChartTooltip({
+  id,
+  svgWidth,
   hover,
   metric,
   valueFormat,
 }: {
+  id: string;
+  svgWidth: number;
   hover: HoverTarget;
   metric: AnalyticsMetric;
   valueFormat: (value: number, metric: AnalyticsMetric) => string;
 }) {
-  const align = hover.svgX > SVG_WIDTH * 0.64 ? "left" : "right";
+  const align = hover.svgX > svgWidth * 0.64 ? "left" : "right";
 
   return (
     <div
+      id={id} role="tooltip"
       className={`analytics-line-chart__tooltip analytics-line-chart__tooltip--${align}`}
-      style={{ left: `${(hover.svgX / SVG_WIDTH) * 100}%` }}
+      style={{ left: `${(hover.svgX / svgWidth) * 100}%` }}
     >
       <div className="analytics-line-chart__tooltip-title">{hover.label}</div>
       {hover.values.map((value, index) => {
@@ -491,6 +521,7 @@ function buildHoverTargets(
   series: Series[],
   toSvgX: (x: number) => number,
   toSvgY: (y: number) => number,
+  plotRight: number,
   spanMs: number,
   granularity?: TokenTrendGranularity,
 ): HoverTarget[] {
@@ -504,10 +535,10 @@ function buildHoverTargets(
       index === 0 ? PAD_LEFT : (toSvgX(xValues[index - 1]) + svgX) / 2;
     const nextBoundary =
       index === xValues.length - 1
-        ? SVG_WIDTH - PAD_RIGHT
+        ? plotRight
         : (svgX + toSvgX(xValues[index + 1])) / 2;
-    const zoneX = clamp(previousBoundary, PAD_LEFT, SVG_WIDTH - PAD_RIGHT);
-    const zoneEnd = clamp(nextBoundary, PAD_LEFT, SVG_WIDTH - PAD_RIGHT);
+    const zoneX = clamp(previousBoundary, PAD_LEFT, plotRight);
+    const zoneEnd = clamp(nextBoundary, PAD_LEFT, plotRight);
 
     return {
       x,
@@ -1058,6 +1089,7 @@ function defaultYFormat(value: number, metric: AnalyticsMetric): string {
 function buildTimeTicks(
   xMin: number,
   xMax: number,
+  plotWidth: number,
   granularity?: TokenTrendGranularity,
 ): number[] {
   if (!Number.isFinite(xMin) || !Number.isFinite(xMax)) {
@@ -1067,20 +1099,26 @@ function buildTimeTicks(
     return [xMin];
   }
 
+  // The axis uses a 10px monospace font. Reserve room for a label and its gap.
+  const labelWidth = formatTimeTick(xMax, xMax - xMin, granularity).length * 6.2;
+  const tickLimit = clamp(Math.floor(plotWidth / (labelWidth + 12)), 2, 6);
   if (granularity) {
     const buckets = bucketStartsBetween(xMin, xMax, granularity);
     if (buckets.length === 0) {
       return [];
     }
-    const step = chooseBucketTickStep(buckets.length, granularity);
+    const step = chooseBucketTickStep(buckets.length, granularity, tickLimit);
     const ticks = buckets.filter((_, index) => index % step === 0);
     if (isAlignedToBucketStart(xMax, granularity) && ticks.at(-1) !== xMax) {
+      const gapToEnd = plotWidth * (xMax - ticks[ticks.length - 1]) / (xMax - xMin);
+      // The last label faces inward, while the previous label is centered.
+      if (ticks.length > 1 && gapToEnd < labelWidth * 1.5 + 8) ticks.pop();
       ticks.push(xMax);
     }
     return ticks;
   }
 
-  const tickCount = 5;
+  const tickCount = Math.min(5, tickLimit);
   const step = (xMax - xMin) / (tickCount - 1);
   const ticks = Array.from({ length: tickCount }, (_, index) =>
     index === tickCount - 1 ? xMax : xMin + step * index,
@@ -1088,12 +1126,11 @@ function buildTimeTicks(
   return Array.from(new Set(ticks.map((tick) => Math.round(tick))));
 }
 
-function chooseBucketTickStep(bucketCount: number, granularity: TokenTrendGranularity): number {
-  return (
-    TICK_BUCKET_STEPS[granularity].find((step) => Math.ceil(bucketCount / step) <= 6) ??
-    TICK_BUCKET_STEPS[granularity].at(-1) ??
-    1
-  );
+function chooseBucketTickStep(bucketCount: number, granularity: TokenTrendGranularity, tickLimit: number): number {
+  const steps = TICK_BUCKET_STEPS[granularity];
+  const needed = Math.ceil(bucketCount / tickLimit);
+  const largestStep = steps[steps.length - 1];
+  return steps.find((step) => step >= needed) ?? Math.ceil(needed / largestStep) * largestStep;
 }
 
 function isAlignedToBucketStart(value: number, granularity: TokenTrendGranularity): boolean {

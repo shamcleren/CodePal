@@ -24,7 +24,6 @@ export function WorkspaceNavigation({ view, onNavigate }: {
   ];
   return (
     <nav className="workspace-nav" aria-label={zh ? "工作台导航" : "Workspace navigation"}>
-      <span className="workspace-nav__heading">{zh ? "工作台" : "Workspace"}</span>
       {items.map(([id, label]) => (
         <button className="workspace-nav__item" key={id} type="button"
           aria-current={view === id ? "page" : undefined} onClick={() => onNavigate(id)}>
@@ -34,7 +33,10 @@ export function WorkspaceNavigation({ view, onNavigate }: {
           <span>{label}</span>
         </button>
       ))}
-      <span className="workspace-nav__privacy"><span aria-hidden="true" />{zh ? "用量历史存于本机" : "Usage history stays local"}</span>
+      <span className="workspace-nav__privacy">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="4" y="8" width="12" height="9" rx="2" /><path d="M7 8V6a3 3 0 0 1 6 0v2" /></svg>
+        {zh ? "用量历史存于本机" : "Usage history stays local"}
+      </span>
     </nav>
   );
 }

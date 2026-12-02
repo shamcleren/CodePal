@@ -1,90 +1,116 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { MonitorSessionRow } from "../monitorSession";
 import type { UsageOverview } from "../../shared/usageTypes";
-import { attentionCount, deriveWorkItems } from "../../shared/workItems";
+import { buildSessionDashboard, searchSessionRows, type SessionFilter } from "../sessionDashboard";
 import { useI18n } from "../i18n";
-import { AttentionBanner } from "./AttentionBanner";
 import { SessionList } from "./SessionList";
-import type { ComponentProps, ReactNode } from "react";
-
-type Filter = "all" | "running" | "attention";
-const needsAttention = (row: MonitorSessionRow) => row.status === "waiting" || row.status === "error" || row.pendingCount > 0;
+import { SessionOverview } from "./SessionOverview";
 
 export function SessionWorkspace({
-  rows, historyVersion, usageOverview, onRespond, jumpToSessionId, onJump, quotaStrip,
+  rows, loadState, historyVersion, usageOverview, onRespond, initialFocusId, onOpenIntegrations, quotaStrip,
 }: {
   rows: MonitorSessionRow[];
+  loadState: "loading" | "ready" | "error";
   historyVersion: number;
   usageOverview: UsageOverview | null;
   onRespond: ComponentProps<typeof SessionList>["onRespond"];
-  jumpToSessionId?: string;
-  onJump: (id: string) => void;
+  initialFocusId?: string;
+  onOpenIntegrations: () => void;
   quotaStrip?: ReactNode;
 }) {
-  const i18n = useI18n();
-  const zh = i18n.locale.startsWith("zh");
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const work = useMemo(() => deriveWorkItems(rows), [rows]);
-  const counts = useMemo(() => ({
-    all: rows.length,
-    running: rows.filter((row) => row.status === "running").length,
-    attention: rows.filter(needsAttention).length,
-  }), [rows]);
-  const filtered = useMemo(() => {
-    const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    return rows.filter((row) => {
-      if (filter === "running" && row.status !== "running") return false;
-      if (filter === "attention" && !needsAttention(row)) return false;
-      const searchable = [row.titleLabel, row.projectName, row.tool, row.model, row.shortId]
-        .filter(Boolean).join(" ").toLocaleLowerCase();
-      return terms.every((term) => searchable.includes(term));
-    });
-  }, [rows, filter, query]);
-  const filters: Array<[Filter, string]> = [
-    ["all", zh ? "全部" : "All"],
-    ["running", zh ? "运行中" : "Running"],
-    ["attention", zh ? "待关注" : "Needs attention"],
-  ];
+  const [filter, setFilter] = useState<SessionFilter>("all");
+  const [requestedFocus, setRequestedFocus] = useState(initialFocusId);
+  const focusHandled = useCallback(() => setRequestedFocus(undefined), []);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const findKeys = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘ F" : "Ctrl F";
+  useEffect(() => {
+    function find(event: KeyboardEvent) {
+      const input = searchRef.current;
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f"
+        || !input || document.querySelector("dialog:modal") || input.closest("[inert]") || event.defaultPrevented) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    }
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, []);
+  const [clock, tick] = useState(0);
+  const hasRunning = rows.some((row) => row.status === "running");
+  useEffect(() => {
+    if (!hasRunning) return;
+    const timer = window.setInterval(() => tick((value) => value + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, [hasRunning]);
+  const dashboard = useMemo(() => buildSessionDashboard(rows, Date.now()), [rows, clock]);
+  const filtered = useMemo(() => searchSessionRows(dashboard[filter], query), [dashboard, filter, query]);
+  const searching = Boolean(query.trim());
+  const listTitle = t(searching ? "dashboard.results" : filter === "attention" ? "dashboard.queue"
+    : filter === "running" ? "dashboard.runningList" : "sessionList.title");
+  const flat = filter === "attention" || searching;
 
-  function jump(id: string) {
+  function clearSearch() {
     setQuery("");
-    setFilter("all");
-    onJump(id);
+    searchRef.current?.focus();
+  }
+
+  let emptyTitle: string;
+  if (!rows.length) {
+    emptyTitle = t(loadState === "loading" ? "dashboard.loading"
+      : loadState === "error" ? "dashboard.loadError" : "dashboard.noSessions");
+  } else {
+    emptyTitle = t(searching ? "dashboard.noMatches" : filter === "attention"
+      ? "dashboard.noAttention" : "dashboard.noRunning");
   }
 
   return (
     <>
-      <header className="workspace-page-heading">
-        <div><p className="workspace-kicker">{zh ? "实时活动" : "Live activity"}</p>
-        <h2>{i18n.t("nav.sessions")}</h2>
-        <p>{zh ? "查看项目进展，找到需要你的会话。" : "See what is running and what needs you."}</p></div>
+      <header className="workspace-page-heading session-heading">
+        <h2>{t("dashboard.title")}</h2>
+        {rows.length > 0 && <div className="session-search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" />
+          </svg>
+          <input ref={searchRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+            aria-keyshortcuts="Meta+F Control+F"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !query || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              clearSearch();
+            }}
+            aria-label={t("dashboard.search")} placeholder={t("dashboard.searchHint")} />
+          {query ? <button type="button" className="session-search__clear" aria-label={t("dashboard.clearSearch")}
+            onClick={clearSearch}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m5 5 6 6m0-6-6 6" /></svg></button>
+            : <kbd aria-hidden="true">{findKeys}</kbd>}
+        </div>}
       </header>
-      <div className="workspace-session-tools">
-        <div className="workspace-segmented" role="group" aria-label={zh ? "按状态筛选" : "Filter by status"}>
-          {filters.map(([key, label]) => (
-            <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-              {label} <span>{counts[key]}</span>
-            </button>
-          ))}
-        </div>
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
-          aria-label={zh ? "搜索会话" : "Search sessions"} placeholder={zh ? "查找会话、项目、模型…" : "Find session, project, model…"} />
-      </div>
+      {rows.length > 0 && <SessionOverview dashboard={dashboard} filter={filter} onFilter={setFilter} />}
       {quotaStrip}
-      {attentionCount(work) > 0 && filter === "all" && !query.trim()
-        ? <AttentionBanner workItemList={work} onJumpToSession={jump} /> : null}
-      {filtered.length === 0 ? (
+      {rows.length > 0 && <div className="session-results-heading">
+        <h3>{listTitle}{(flat || filter !== "all") && <span>{filtered.length}</span>}</h3>
+        {filter === "attention" && filtered.length > 0 && <span>{t("dashboard.byPriority")}</span>}
+      </div>}
+      {!filtered.length ? (
         <div className="workspace-empty" role="status">
-          <strong>{rows.length ? (zh ? "没有匹配的会话" : "No matching sessions")
-            : (zh ? "暂时没有会话" : "No sessions yet")}</strong>
-          <p>{rows.length ? (zh ? "试试清除筛选或换个搜索词。" : "Clear the filter or try a different search.")
-            : i18n.t("app.waitingForSessions")}</p>
-          {rows.length ? <button className="app-settings-trigger" type="button" onClick={() => { setQuery(""); setFilter("all"); }}>{zh ? "清除筛选" : "Clear filters"}</button> : null}
+          <strong>{emptyTitle}</strong>
+          {!rows.length && loadState !== "loading" && <>
+            {loadState === "ready" && <p>{t("dashboard.firstSession")}</p>}
+            <button type="button" className="workspace-empty__action" onClick={onOpenIntegrations}>{t("dashboard.integrations")}</button>
+          </>}
+          {rows.length > 0 && (searching ? <>
+            <p>{t("dashboard.noMatchesHint")}</p>
+            <button type="button" className="workspace-empty__action" onClick={clearSearch}>{t("dashboard.resetQuery")}</button>
+          </> : <button type="button" className="workspace-empty__action" onClick={() => setFilter("all")}>{t("dashboard.showAll")}</button>)}
         </div>
-      ) : null}
-      <SessionList sessions={filtered} historyVersion={historyVersion} usageOverview={usageOverview}
-        onRespond={onRespond} initiallyExpandedSessionId={jumpToSessionId} />
+      ) : (
+        <SessionList sessions={filtered} label={listTitle} flat={flat} historyVersion={historyVersion}
+          usageOverview={usageOverview} attentionById={filter === "attention" ? dashboard.attentionById : undefined}
+          onRespond={onRespond} initiallyExpandedSessionId={requestedFocus} onFocusHandled={focusHandled} />
+      )}
     </>
   );
 }

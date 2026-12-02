@@ -126,6 +126,10 @@ export async function runHookCli(
     return 1;
   }
 
+  if ((parsed.kind === "cursor" || parsed.kind === "cursor-lifecycle") && env.CODEPAL_CURSOR_QUOTA_LOOKUP === "1") {
+    return 0; // Opening the CLI account screen is not a coding session.
+  }
+
   let rawText: string;
   try {
     rawText = (await readStdinStream(stdin)).trim();

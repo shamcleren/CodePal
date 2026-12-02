@@ -16,7 +16,7 @@ test.beforeEach(async () => {
 const SESSION_ID = "history-pagination-session";
 
 function firstCursorRow(page: import("@playwright/test").Page) {
-  return page.getByLabel(/Cursor (WAITING|RUNNING|DONE|IDLE|OFFLINE|ERROR)/).first();
+  return page.getByRole("button", { name: / · Cursor · / }).first();
 }
 
 function makeActivityItem(index: number, timestamp: number): ActivityItem {

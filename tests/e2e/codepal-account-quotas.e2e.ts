@@ -19,9 +19,15 @@ test("reads quota through Electron and keeps it separate from token analytics", 
     ] } },
   });
   await fs.mkdir(bin);
+  const prefsDir = path.join(homeDir, "Library/Application Support/CodePal");
+  await fs.mkdir(prefsDir, { recursive: true });
+  await fs.writeFile(path.join(prefsDir, "quota-menu-pins.json"), JSON.stringify({
+    cursorAllowed: true,
+    pins: [{ provider: "cursor", windowId: "other-models", label: "Other Models" }],
+  }));
   await fs.writeFile(path.join(bin, "agy"), `#!/bin/sh
 if [ "$#" = 1 ] && [ "$1" = --version ]; then printf '1.5.12\\n'; exit 0; fi
-if [ "$#" = 4 ] && [ "$1" = -p ] && [ "$2" = /usage ] && [ "$3" = --output-format ] && [ "$4" = json ]; then
+if [ "$#" = 5 ] && [ "$1" = --disable-slash-commands=false ] && [ "$2" = -p ] && [ "$3" = /usage ] && [ "$4" = --output-format ] && [ "$5" = json ]; then
   printf '%s\\n' '${fixture}'
   exit 0
 fi
@@ -52,9 +58,22 @@ done
     const antigravity = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Antigravity", exact: true }) });
     await expect(codex).toContainText(/80% left|剩余 80%/);
     await expect(cursor.getByRole("button", { name: /Open official Cursor Usage|打开 Cursor 官方用量/ })).toBeVisible();
+    expect(await page.evaluate(() => "setCursorQuotaAccess" in window.codepal)).toBe(false);
     await expect(antigravity).toContainText(/75% left|剩余 75%/);
     await expect(antigravity).toContainText(/(?:^|\D)0% left|剩余 0%/);
     if (process.platform === "darwin") {
+      await expect(cursor).toContainText(/90% left|剩余 90%/);
+      await expect(cursor).toContainText(/100% left|剩余 100%/);
+      await expect(cursor).toContainText(/(?:^|\D)0% left|剩余 0%/);
+      await expect(cursor).toContainText(/Jan 16|1月16日/);
+      const apiPin = cursor.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*Other Models$/ });
+      await expect(apiPin).toHaveAttribute("aria-pressed", "true");
+      const initialMenu = await page.evaluate(() => window.codepal.getQuotaMenuDisplay());
+      expect(initialMenu.groups).toEqual([{ provider: "cursor", columns: [{ center: "0%" }] }]);
+      await page.evaluate(() => Promise.all([window.codepal.getAccountQuotas(true), window.codepal.getAccountQuotas(true)]));
+      expect(await fs.readFile(path.join(homeDir, "codepal-test-bin/cursor-reads"), "utf8")).toBe("usage\n");
+      await apiPin.click();
+      await expect(apiPin).toHaveAttribute("aria-pressed", "false");
       const pin = codex.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*5h/ });
       const weekly = codex.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*7d/ });
       await weekly.click();
@@ -65,13 +84,13 @@ done
       expect(pins).toEqual({ pins: [
         { provider: "codex", windowId: "codex:secondary", label: "Codex · 7d" },
         { provider: "codex", windowId: "codex:primary", label: "Codex · 5h" },
-      ], cursorAllowed: false });
+      ] });
       await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
       const strip = page.getByRole("button", { name: /View pinned subscription quotas|查看已固定的订阅额度/ });
       await expect(strip).toBeVisible();
       await expect(strip.locator(".pinned-quota-strip__window b")).toHaveText([/80%/, /40%/]);
       await expect(page.locator(".workspace-page-heading .pinned-quota-strip")).toHaveCount(0);
-      await expect(page.locator(".workspace-session-tools + .pinned-quota-strip")).toHaveCount(1);
+      await expect(page.locator(".workspace-main--sessions > .pinned-quota-strip")).toHaveCount(1);
       await expect(page.locator(".usage-strip")).toHaveCount(0);
       await expect(strip).toHaveAttribute("title", /5h: (剩余 )?80%[\s\S]+7d: (剩余 )?40%[\s\S]+(?:Last checked|最近读取)/);
       await expect(strip.locator("img")).toHaveJSProperty("complete", true);
@@ -83,21 +102,22 @@ done
       const gemini = antigravity.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*Gemini/ });
       await gemini.click();
       await expect(gemini).toHaveAttribute("aria-pressed", "true");
+      await section.locator(".account-quotas__pin-settings > summary").click();
       await section.getByRole("button", { name: /Move Antigravity left|左移 Antigravity/ }).click();
       await expect(section.getByRole("button", { name: /Move Antigravity left|左移 Antigravity/ })).toBeDisabled();
       await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
       await expect(strip.locator(".pinned-quota-strip__group").first()).toHaveAttribute("title", /^Antigravity\n.*75%.*(?:Resets|重置)/);
       await expect(strip.locator(".pinned-quota-strip__group").last()).toHaveAttribute("title", /^Codex\n/);
-      await page.evaluate(async () => {
-        const pins = await window.codepal.getQuotaMenuPins();
-        await window.codepal.setQuotaMenuPins([...pins, { provider: "cursor", windowId: "other-models", label: "Other Models" }]);
-      });
+      await strip.click();
+      await apiPin.click();
+      await expect(apiPin).toHaveAttribute("aria-pressed", "true");
+      await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
       const icons = strip.locator("img");
       await expect(icons).toHaveCount(3);
       await expect.poll(() => icons.evaluateAll((images) =>
         images.every((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0),
       )).toBe(true);
-      await expect(strip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "80%", "40%", "—"]);
+      await expect(strip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "80%", "40%", "0%"]);
       await expect(strip.locator(".pinned-quota-strip__window > span")).toHaveText(["Gemini 7d", "5h", "7d", "Other"]);
       await strip.click();
       await expect(section).toBeVisible();
@@ -113,7 +133,7 @@ done
       const analyticsStrip = page.getByRole("button", { name: /View pinned subscription quotas|查看已固定的订阅额度/ });
       await expect(analyticsStrip).toHaveCount(1);
       await expect(page.locator(".analytics-page__header + .pinned-quota-strip")).toHaveCount(1);
-      await expect(analyticsStrip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "80%", "40%", "—"]);
+      await expect(analyticsStrip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "80%", "40%", "0%"]);
       await expect(analyticsStrip.locator(".pinned-quota-strip__window > span")).toHaveText(["Gemini 7d", "5h", "7d", "Other"]);
       await expect(page.locator(".usage-strip")).toHaveCount(0);
     }

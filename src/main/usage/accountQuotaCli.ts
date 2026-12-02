@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -7,6 +8,7 @@ import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import type { AccountQuotaReading, AccountQuotaWindow } from "../../shared/accountQuotaTypes";
 import { parseAntigravityQuota, parseCodexQuota, record } from "./accountQuotaParsers";
+import { readCursorUsageScreen } from "./cursorCliQuota";
 
 const run = promisify(execFile);
 const home = homedir();
@@ -30,6 +32,40 @@ export function quotaReading(windows: AccountQuotaWindow[]): AccountQuotaReading
   return windows.length ? { status: "ready", windows, checkedAt: Date.now() } : { status: "unavailable", windows: [] };
 }
 
+export type CursorQuotaResult = AccountQuotaReading & { accountKey?: string };
+
+export async function readCursorQuota(workspace: string, signal?: AbortSignal, locate = findCli): Promise<CursorQuotaResult> {
+  if (process.platform !== "darwin") return { status: "official-dashboard", windows: [] };
+  const binary = await locate("cursor-agent") ?? await locate("agent");
+  if (!binary) return { status: "install", windows: [] };
+  const options = { ...processOptions, timeout: 20_000, signal };
+  let accountKey: string | undefined;
+  try {
+    const { stdout: help } = await run(binary, ["--help"], options);
+    if (!help.includes("Start the Cursor Agent")) return { status: "install", windows: [] };
+    if (!/^\s+status(?:\|whoami)?\s/m.test(help)) return { status: "upgrade", windows: [] };
+    const { stdout } = await run(binary, ["status", "--format", "json"], options);
+    const { isAuthenticated, userInfo } = record(JSON.parse(stdout));
+    if (isAuthenticated !== true) return { status: isAuthenticated === false ? "sign-in" : "unavailable", windows: [] };
+    const identity = record(userInfo);
+    const { userId, teamId } = identity;
+    // Only the main process uses this in-memory key to match a previous reading to the same account and team.
+    if (Object.hasOwn(identity, "teamId") && ((typeof userId === "string" && userId) || typeof userId === "number")) {
+      accountKey = createHash("sha256").update(JSON.stringify([userId, teamId])).digest("hex");
+    }
+    return { ...await readCursorUsageScreen(binary, workspace, env, signal), accountKey };
+  } catch (error) {
+    const { code, stdout, stderr } = record(error);
+    if (code === 3 || (typeof stdout === "string" && /"isAuthenticated"\s*:\s*false/.test(stdout))) {
+      return { status: "sign-in", windows: [] };
+    }
+    if (code === 4 || (typeof stderr === "string" && /unknown option.*--format/i.test(stderr))) {
+      return { status: "upgrade", windows: [] };
+    }
+    return { status: "unavailable", windows: [], accountKey };
+  }
+}
+
 export function agySupportsReadOnlyUsage(version: string): boolean {
   const match = version.trim().match(/^(?:agy\s+)?v?(\d+)\.(\d+)\.(\d+)(?:\+\S+)?$/i);
   if (!match) return false;
@@ -44,7 +80,9 @@ export async function readAntigravityQuota(): Promise<AccountQuotaReading> {
   try {
     const { stdout: version } = await run(binary, ["--version"], processOptions);
     if (!agySupportsReadOnlyUsage(version)) return { status: "upgrade", windows: [] };
-    const { stdout } = await run(binary, ["-p", "/usage", "--output-format", "json"], processOptions);
+    // Explicitly enable built-in slash commands even if headless prompts normally bypass them.
+    // An incompatible CLI must fail on the option; never retry in ordinary prompt mode.
+    const { stdout } = await run(binary, ["--disable-slash-commands=false", "-p", "/usage", "--output-format", "json"], processOptions);
     return quotaReading(parseAntigravityQuota(JSON.parse(stdout.replace(/^\uFEFF/, ""))));
   } catch (error) {
     const stderr = record(error).stderr;

@@ -24,6 +24,7 @@ import { startTcpListener } from "./ipc/startTcpListener";
 import { createSessionBroadcastScheduler } from "./session/createSessionBroadcastScheduler";
 import { createSettingsService } from "./settings/settingsService";
 import { resolveTemplateSettingsPath, resolveWritableSettingsPath } from "./settings/settingsPath";
+import { analyzeSessionActivity } from "./history/sessionActivityAnalysis";
 import { createSessionStore } from "./session/sessionStore";
 import { startSessionWatchers } from "./sessionWatchersBootstrap";
 import { createQuotaTrayIcon, createTray } from "./tray/createTray";
@@ -319,6 +320,16 @@ function wireActionResponseIpc(
       };
     },
   );
+  ipcMain.handle("codepal:get-session-activity-analysis", (_event, id: unknown) => {
+    if (typeof id !== "string" || !id) throw new Error("Missing session ID");
+    const liveItems = sessionStore.getSession(id)?.activityItems;
+    return currentHistoryStore?.getSessionActivityAnalysis(id, liveItems) ?? analyzeSessionActivity([], liveItems);
+  });
+  ipcMain.handle("codepal:get-ranked-usage-sessions", (_event, startMs: number, endMs: number, order: unknown, page: number) => {
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !Number.isSafeInteger(page) || page < 0 ||
+        (order !== "tokens" && order !== "requests")) throw new Error("Invalid session ranking query");
+    return currentHistoryStore?.getRankedUsageSessions(startMs, endMs, order, page) ?? { rows: [], count: 0, metricTotal: 0 };
+  });
   ipcMain.handle("codepal:get-session-token-usage", (_event, sessionId: unknown) => {
     if (typeof sessionId !== "string" || !sessionId) {
       return { persisted: [], pricing: [] };

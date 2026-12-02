@@ -153,8 +153,8 @@ function truncate(text: string, maxLen: number): string {
   return text.slice(0, maxLen - 1) + "…";
 }
 
-function isActiveState(state: WorkItemState): boolean {
-  return state === "waiting" || state === "needs_follow_up" || state === "failed";
+export function isAttentionItem(item: WorkItem): boolean {
+  return item.state === "waiting" || item.state === "needs_follow_up" || item.state === "failed";
 }
 
 /**
@@ -240,6 +240,6 @@ export function deriveWorkItems(
  */
 export function attentionCount(list: WorkItemList): number {
   return list.items.filter(
-    (item) => isActiveState(item.state) && (item.priority === "critical" || item.priority === "high"),
+    (item) => isAttentionItem(item) && (item.priority === "critical" || item.priority === "high"),
   ).length;
 }

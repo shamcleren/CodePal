@@ -32,6 +32,32 @@ function localDayStart(timestamp: string): number {
   return date.getTime();
 }
 
+const historicalTrend = [
+  {
+    bucketStart: localDayStart("2026-05-20T18:00:00+08:00"),
+    agent: "claude",
+    model: "claude-sonnet-4-5-20250929",
+    inputTokens: 100_000,
+    outputTokens: 50_000,
+    cacheReadTokens: 20_000,
+    cacheCreationTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 170_000,
+    requestCount: 2,
+  },
+];
+
+const historicalPricing = [
+  {
+    modelId: "claude-sonnet-4-5-20250929",
+    displayName: "Claude Sonnet 4.5",
+    inputPerMillion: "3",
+    outputPerMillion: "15",
+    cacheReadPerMillion: "0.30",
+    cacheCreationPerMillion: "3.75",
+  },
+];
+
 function fakeStorage(): Storage {
   const values = new Map<string, string>();
   return {
@@ -145,30 +171,8 @@ describe("WorkReviewPage", () => {
               lastUserMessageAt: Date.parse("2026-05-20T17:58:00+08:00"),
             },
           ]}
-          tokenTrendPoints={[
-            {
-              bucketStart: localDayStart("2026-05-20T18:00:00+08:00"),
-              agent: "claude",
-              model: "claude-sonnet-4-5-20250929",
-              inputTokens: 100_000,
-              outputTokens: 50_000,
-              cacheReadTokens: 20_000,
-              cacheCreationTokens: 0,
-              reasoningTokens: 0,
-              totalTokens: 170_000,
-              requestCount: 2,
-            },
-          ]}
-          pricing={[
-            {
-              modelId: "claude-sonnet-4-5-20250929",
-              displayName: "Claude Sonnet 4.5",
-              inputPerMillion: "3",
-              outputPerMillion: "15",
-              cacheReadPerMillion: "0.30",
-              cacheCreationPerMillion: "3.75",
-            },
-          ]}
+          tokenTrendPoints={historicalTrend}
+          pricing={historicalPricing}
           usageOverview={{
             summary: { rateLimits: [], contextMode: "multi-session" },
             sessions: [
@@ -217,7 +221,7 @@ describe("WorkReviewPage", () => {
     expect(html).not.toContain("遇到的问题");
     expect(html).toContain("托管 CLI 体验修复");
     expect(html).toContain("推进每日工作回顾");
-    expect(html).toContain("1 个事项：完成 1；1 个 agent；消耗 170K token，估算费用 US$1.06。");
+    expect(html).toContain("2026/5/20");
     expect(html).not.toContain("无效错误对话");
     expect(html).toContain("2 个事项：完成 1、跟进 1；1 个 agent；消耗 3K token，估算费用 US$0.05。");
     expect(html).toContain("最近运行 12 分钟");
@@ -233,7 +237,7 @@ describe("WorkReviewPage", () => {
           historySessions={[
             {
               id: "older-history",
-              tool: "codex",
+              tool: "claude",
               status: "completed",
               title: "整理 v1.2.0 发布检查",
               task: "整理 v1.2.0 发布检查",
@@ -241,12 +245,16 @@ describe("WorkReviewPage", () => {
               lastUserMessageAt: Date.parse("2026-05-20T17:58:00+08:00"),
             },
           ]}
+          tokenTrendPoints={historicalTrend}
+          pricing={historicalPricing}
           now={Date.parse("2026-05-25T12:00:00+08:00")}
         />
       </I18nProvider>,
     );
 
     expect(html).toContain("整理 v1.2.0 发布检查");
+    expect(html).toContain("1 个事项：完成 1；1 个 agent；消耗 170K token，估算费用 US$1.06。");
+    expect(html).not.toContain("work-review__rail");
     expect(html).toContain("事项");
     expect(html).not.toContain("完成了什么");
     expect(html).not.toContain("推进中的事");

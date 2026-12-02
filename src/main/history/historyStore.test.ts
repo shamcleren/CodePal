@@ -49,6 +49,44 @@ describe("createHistoryStore", () => {
     expect(diagnostics.dbSizeBytes).toBeGreaterThan(0);
   });
 
+  it("ranks whole sessions across models and uses the full period for each page's share", () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-ranking-"));
+    store = createHistoryStore({ dbPath: path.join(tmpDir, "history.sqlite") });
+    store.writeUsageSessionSummary({ sessionId: "a", agent: "codex", title: "Combined", timestamp: 100, projectName: "Studio", projectPath: "/demo/Studio" });
+    const write = (sessionId: string, model: string, timestamp: number, inputTokens: number, suffix = "") =>
+      store!.writeTokenUsage({ sessionId, model, agent: "codex", timestamp, inputTokens, sourceKind: "test", sourceKey: [sessionId, model, timestamp, suffix].join("-") });
+    write("a", "model-1", 100, 55);
+    write("a", "model-2", 101, 55);
+    for (let i = 0; i < 3; i++) write("b", "model-1", 110 + i, 30);
+    for (let i = 0; i < 12; i++) write("tail-" + i, "model-1", 120, 1);
+    write("past", "model-1", 99, 999);
+    write("next", "model-1", 200, 999);
+    const first = store.getRankedUsageSessions(100, 200, "tokens", 0);
+    expect(first).toMatchObject({ count: 14, metricTotal: 212 });
+    expect(first.rows).toHaveLength(12);
+    expect(first.rows[0]).toMatchObject({ sessionId: "a", title: "Combined", projectName: "Studio", totalTokens: 110, requestCount: 2 });
+    expect(first.rows[1]).toMatchObject({ sessionId: "b", title: null });
+    const last = store.getRankedUsageSessions(100, 200, "tokens", 1);
+    expect(last).toMatchObject({ count: 14, metricTotal: 212 });
+    expect(last.rows).toHaveLength(2);
+    const requests = store.getRankedUsageSessions(100, 200, "requests", 0);
+    expect(requests.metricTotal).toBe(17);
+    expect(requests.rows[0].sessionId).toBe("b");
+  });
+
+  it("prices records at their effective date and leaves an incompletely priced session model unknown", () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-session-price-"));
+    store = createHistoryStore({ dbPath: path.join(tmpDir, "history.sqlite") });
+    const price = { modelId: "a", displayName: "A", outputPerMillion: "0", cacheReadPerMillion: "0", cacheCreationPerMillion: "0" };
+    store.replaceModelPricingHistory([{ ...price, effectiveFrom: 20, inputPerMillion: "5" }, { ...price, effectiveFrom: 30, inputPerMillion: "2" }]);
+    for (const timestamp of [20, 30]) {
+      store.writeTokenUsage({ sessionId: "s", agent: "codex", model: "a", timestamp, inputTokens: 1_000_000, sourceKind: "test", sourceKey: String(timestamp) });
+    }
+    expect(store.getSessionTokenUsage("s")[0].estimatedCost).toBe(7);
+    store.writeTokenUsage({ sessionId: "s", agent: "codex", model: "a", timestamp: 15, inputTokens: 100, sourceKind: "test", sourceKey: "older" });
+    expect(store.getSessionTokenUsage("s")[0].estimatedCost).toBeUndefined();
+  });
+
   it("estimates historical token cost from model_pricing_history effective dates", () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-history-"));
     const dbPath = path.join(tmpDir, "history.sqlite");

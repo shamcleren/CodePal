@@ -23,16 +23,11 @@
 - `~/.claude/projects/`
 - `~/.codebuddy/projects/`
 
-## Cursor 或 CodeBuddy 的 quota 登录看起来断开
+## 如何核对订阅额度
 
-quota / usage 流程使用的是 CodePal 内部的隔离登录窗口。即使你已经在日常浏览器登录过，也可能仍需要在 CodePal 弹窗里再登录一次，才能安全读取隔离登录态。
+在终端打开 `cursor-agent`，选择 `/usage`。Auto 对应 CodePal 的 **Cursor Models**，API 对应 **Other Models**，Included 对应 **Total**。例如，API 已用 64%，Other Models 就显示剩余 36%。成功读数共用 30 分钟。查询失败后，等十秒即可点「刷新额度」重试。若 CLI 提示登录，先运行 `cursor-agent login`。
 
-如果刷新仍失败：
-
-1. 打开 CodePal 设置
-2. 清除对应登录态
-3. 通过 CodePal 弹窗重新登录
-4. 如需反馈问题，先复制诊断摘要
+Codex 和 Antigravity 用户可在各自官方 CLI 检查登录后刷新额度页。CodeBuddy 账号余额请在原工具查看。「分析」展示本机已记录的用量。
 
 ## 更新流程失败
 

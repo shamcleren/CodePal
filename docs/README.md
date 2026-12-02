@@ -62,7 +62,7 @@ These are release-facing user documents. Keep them aligned before changing telem
 - `docs/assets/icon.png`
   App icon used by the repository README.
 - `docs/assets/codepal-dashboard-preview.png`
-  Primary README and GitHub Pages hero screenshot. Captured at 2x resolution from the current English sanitized dashboard preview.
+  Primary README and GitHub Pages screenshot of the session overview with five sample sessions across two projects.
 - `docs/assets/hero-main.png`
   Backward-compatible copy of the dashboard screenshot for older links.
 - `docs/assets/analytics-overview.png`

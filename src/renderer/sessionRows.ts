@@ -4,15 +4,6 @@ import type { MonitorSessionRow, TimelineItem } from "./monitorSession";
 import { createI18nValue } from "./i18n";
 import { summarizeMessageBody } from "./messageBody";
 
-function formatDuration(updatedAt: number): string {
-  const sec = Math.max(0, Math.floor((Date.now() - updatedAt) / 1000));
-  if (sec < 60) return `${sec}s`;
-  const m = Math.floor(sec / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  return `${h}h${m % 60}m`;
-}
-
 function formatUpdatedAt(updatedAt: number, locale: ResolvedLocale): string {
   const date = new Date(updatedAt);
   if (Number.isNaN(date.getTime())) {
@@ -220,6 +211,10 @@ function firstMeaningfulMessage(
         !isLowValueSummaryText(item.body),
     )
     .sort((a, b) => a.timestamp - b.timestamp)[0];
+}
+
+export function sessionAnalysisTitle(title: string | null | undefined, fallback: string) {
+  return title?.trim() && !isLowValueSummaryText(title) ? title.trim() : fallback;
 }
 
 function buildTitleLabel(
@@ -627,6 +622,7 @@ function buildCollapsedSummary(record: SessionRecord, timelineItems: TimelineIte
   );
 
   const preferred = timelineItems.find((item) => {
+    if (item.meta?.inferred === true) return false;
     const comparable = normalizeComparableText(item.body);
     if (titleLike.has(comparable)) {
       return false;
@@ -713,7 +709,7 @@ export function sessionRecordToRow(
     titleLabel: buildTitleLabel(record, timelineItems, locale),
     shortId: shortSessionId(record.id),
     updatedLabel: formatUpdatedAt(record.updatedAt, locale),
-    durationLabel: formatDuration(record.updatedAt),
+    durationLabel: "",
     pendingCount: record.pendingActions?.length ?? 0,
     loading,
     collapsedSummary,

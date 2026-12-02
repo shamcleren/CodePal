@@ -3,7 +3,7 @@
   <span valign="middle">CodePal</span>
 </h1>
 
-<p align="center"><strong>重度 AI 编码用户的本地控制塔 — 会话、用量、工作回顾和诊断，都在一个 macOS 悬浮面板里。</strong></p>
+<p align="center"><strong>多个编码 Agent 共用的本地看板。在一个 macOS 面板里看进度、找出需要跟进的会话，再回到原工具处理。</strong></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-macOS-blue" alt="platform macOS" />
@@ -22,10 +22,10 @@
 
 ## 查看订阅额度
 
-在 CodePal 工作台的「订阅额度」查看 Codex、Cursor、Antigravity 的剩余额度和重置时间。点击「固定」可在会话页顶部和 macOS 菜单栏同时显示该额度，只显示供应商图标与剩余百分比，5 小时在上、7 天在下，悬停查看完整名称。「分析」单独展示基于本地记录的 Token 和估算成本。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
+「订阅额度」通过各家官方 CLI 显示剩余百分比和重置日期。点「固定」可以在会话页和 macOS 菜单栏看到同一项额度。Cursor 的读数缓存 30 分钟，固定的 Codex 和 Antigravity 额度约每五分钟刷新。「分析」按本机会话记录计算 Token 和估算费用。
 
 - Codex：使用已登录的官方 Codex CLI 的本地 App Server。
-- Cursor：可在额度卡授权复用官方 CLI 登录，直读 Cursor 客户端的原生账期额度（非公开接口）。CodePal 不存令牌、不发模型请求，不依赖 Magpie。
+- Cursor 使用已登录的官方 `cursor-agent` 内置 `/usage`。即使只开 Codex，仍可看到 Cursor 套餐的总额度及 CLI 列出的分项，也可以打开官网核对。
 - Antigravity：安装新版[官方 CLI](https://antigravity.google/docs/cli-getting-started)，运行 `agy` 登录与桌面应用相同的 Google 账号，再刷新。CodePal 调用官方只读 `/usage`，不发模型请求，不读取或转交 Google 凭据。
 
 ## 为什么是 CodePal
@@ -70,9 +70,9 @@ CodePal 是一个 dashboard，不是"中间层"。你原本用的 agent 仍然�
 - **单 session 用量页脚**：展开后看到 requests、input、output、cache、上下文压力和估算费用。
 - **Token 用量分析**：按模型、agent、项目、token 类型、cache、费用和趋势查看本地历史，并可生成 HTML 报告。
 - **每日工作回顾**：按天和项目整理最近 session，不必逐条翻时间线也能复盘完成、进行中和等待处理的工作。
-- **Work Health 与 Attention 信号**：等待会话、上下文压力、未恢复失败和后续处理项会浮到前面。
+- **待关注队列**显示等待确认、出错和运行中久无活动的会话。选择一条即可查看原始时间线。
 - **历史持久化**：规范化后的活动历史本地存储，重启后也能随时回溯。
-- **能力门控的本地操作**：通知、点击跳转、终端消息发送、接入修复和本地 action surface 都保持用户触发。
+- **回到原工具**。点击通知可定位到对应会话。详情中提供受支持的跳转，审批和输入在原工具完成。
 - **双语界面**：支持英文和简体中文，默认跟随系统语言。
 
 ## 支持的 Agent

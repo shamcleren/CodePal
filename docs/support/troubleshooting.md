@@ -23,16 +23,11 @@ Current upstream monitoring paths include:
 - `~/.claude/projects/`
 - `~/.codebuddy/projects/`
 
-## Cursor or CodeBuddy quota login looks disconnected
+## Checking subscription quotas
 
-Quota and usage flows use isolated login windows inside CodePal. Even if you are already logged in in your normal browser, you may still need to log in again inside CodePal so the isolated session can be read safely.
+For Cursor, open `cursor-agent` and select `/usage`. Auto maps to **Cursor Models**, API to **Other Models**, and Included to **Total**. If API shows 64% used, Other Models shows 36% left. Successful readings are reused for 30 minutes. After a failed lookup you can retry with **Refresh quotas** after ten seconds. If the CLI asks you to sign in, run `cursor-agent login` first.
 
-If quota refresh still fails:
-
-1. Open CodePal settings.
-2. Clear the affected login state.
-3. Log in again through the CodePal popup.
-4. Copy diagnostics if you need to report the issue.
+For Codex and Antigravity, check the sign-in in the official CLI and refresh Quotas. For CodeBuddy account allowances, use the provider’s own interface. The Analytics page reports locally recorded activity.
 
 ## Update flow fails
 

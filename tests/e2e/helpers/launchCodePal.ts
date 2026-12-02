@@ -20,6 +20,7 @@ export type LaunchCodePalOptions = {
    */
   homeDir?: string;
   extraEnv?: Record<string, string>;
+  packagedExecutable?: string;
 };
 
 export type LaunchedCodePal = {
@@ -46,10 +47,6 @@ async function waitForTcpListener(host: string, port: number): Promise<void> {
   throw new Error(`Timed out waiting for CodePal IPC TCP listener: ${host}:${port}`);
 }
 
-/**
- * Do not set `executablePath`: Playwright must inject its `-r` loader so CDP attaches correctly;
- * otherwise the renderer preload may not run and `window.codepal` stays undefined.
- */
 export async function launchCodePal(
   options: LaunchCodePalOptions,
 ): Promise<LaunchedCodePal> {
@@ -61,6 +58,18 @@ export async function launchCodePal(
   if (!resolvedHomeDir) {
     resolvedHomeDir = await fsp.mkdtemp(path.join(os.tmpdir(), "codepal-e2e-home-"));
     ownsHomeDir = true;
+  }
+  // Cursor's real CLI can use the system Keychain even with an isolated HOME.
+  const fixtureBin = path.join(resolvedHomeDir, "codepal-test-bin");
+  const fixtureCursor = path.join(fixtureBin, "cursor-agent");
+  await fsp.mkdir(fixtureBin, { recursive: true });
+  await fsp.copyFile(path.join(repoRoot, "tests/fixtures/cursor/quota-cli.mjs"), fixtureCursor);
+  await fsp.chmod(fixtureCursor, 0o755);
+  // Tests that exercise quota reads supply their own working CLI fixtures.
+  if (!options.extraEnv?.PATH && process.platform !== "win32") {
+    for (const name of ["codex", "agy"]) {
+      await fsp.writeFile(path.join(fixtureBin, name), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    }
   }
 
   const ipcTarget = {
@@ -89,7 +98,10 @@ export async function launchCodePal(
         };
 
   const app = await electron.launch({
-    args: [mainJs],
+    ...(options.packagedExecutable ? { executablePath: options.packagedExecutable } : {}),
+    args: options.packagedExecutable
+      ? ["--user-data-dir=" + path.join(resolvedHomeDir, "Library", "Application Support", "CodePal")]
+      : [mainJs],
     cwd: repoRoot,
     env: {
       ...env,
@@ -98,6 +110,7 @@ export async function launchCodePal(
       CODEPAL_HOME_DIR: resolvedHomeDir,
       CODEPAL_E2E_SILENT: "1",
       ...options.extraEnv,
+      PATH: [fixtureBin, options.extraEnv?.PATH ?? env.PATH].filter(Boolean).join(path.delimiter),
       CODEPAL_IPC_HOST: ipcTarget.host,
       CODEPAL_IPC_PORT: String(ipcTarget.port),
       ...actionResponseEnv,

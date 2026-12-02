@@ -203,9 +203,6 @@ describe("renderer layout styles", () => {
     expect(modelName).not.toContain("background:");
     expect(modelName).not.toContain("padding:");
     expect(cssBlock(css, ".session-row__headline")).toContain("text-overflow: ellipsis;");
-    expect(cssBlock(css, ".session-list__scope")).toContain("flex-wrap: wrap;");
-    expect(cssBlock(css, ".session-list__scope span")).toContain("max-width: 100%;");
-    expect(cssBlock(css, ".session-list__scope span")).toContain("overflow-wrap: anywhere;");
     expect(cssBlock(css, ".work-review__range")).toContain("flex-wrap: wrap;");
     expect(cssBlock(css, ".work-review__range")).toContain("max-width: 100%;");
     expect(cssBlock(css, ".work-review__range-btn")).toContain("white-space: nowrap;");

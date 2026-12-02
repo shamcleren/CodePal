@@ -203,80 +203,80 @@ function EntryList({
         const contentId = projectContentId("work-review-project", group.key);
 
         return (
-        <section
-          key={group.key}
-          className={`work-review__project-group${
-            projectCollapsed ? " work-review__project-group--collapsed" : ""
-          }`}
-          aria-label={group.name}
-        >
-          <div className="work-review__project-heading" title={group.path}>
-            <button
-              type="button"
-              className="work-review__project-toggle"
-              aria-expanded={!projectCollapsed}
-              aria-controls={contentId}
-              aria-label={projectCollapsed ? t("projectGroup.expand") : t("projectGroup.collapse")}
-              title={projectCollapsed ? t("projectGroup.expand") : t("projectGroup.collapse")}
-              onClick={() => toggleProjectCollapsed(group.key)}
-            >
-              <span aria-hidden="true" />
-            </button>
-            <span className="work-review__project-marker" aria-hidden="true" />
-            <span className="work-review__project-name">{group.name}</span>
-            <strong>{group.items.length}</strong>
-          </div>
-          {!projectCollapsed ? (
-            <div id={contentId} className="work-review__project-items">
-              <ul className="work-review__item-list">
-            {visibleItems.map((entry) => (
-              <li key={entry.id} className="work-review__item">
-                <div className="work-review__item-main">
-                  <span className="work-review__item-title">{entry.title}</span>
-                  {entry.detail ? (
-                    <span className="work-review__item-detail">{entry.detail}</span>
-                  ) : null}
-                </div>
-                <div className="work-review__item-meta">
-                  <span>{agentLabel(entry.agent)}</span>
-                  <span>{sourceLabel(entry, t)}</span>
-                  {entry.availability === "history" ? (
-                    <span>{t("workReview.availability.history")}</span>
-                  ) : null}
-                  {entry.latestRunningDurationLabel ? (
-                    <span>{t("workReview.duration.latestRunning", { duration: entry.latestRunningDurationLabel })}</span>
-                  ) : null}
-                  {entry.sessionDurationLabel ? (
-                    <span>{t("workReview.duration.session", { duration: entry.sessionDurationLabel })}</span>
-                  ) : null}
-                  {onFocusSession && entry.availability === "current" ? (
-                    <button
-                      type="button"
-                      className="work-review__link-button"
-                      onClick={() => onFocusSession(entry.sessionId)}
-                    >
-                      {t("workReview.openSession")}
-                    </button>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-              </ul>
-              {hiddenItemCount > 0 || itemsExpanded ? (
-                <button
-                  type="button"
-                  className="work-review__project-more"
-                  aria-expanded={itemsExpanded}
-                  onClick={() => toggleProjectItemsExpanded(group.key)}
-                >
-                  {itemsExpanded
-                    ? t("projectGroup.showLess")
-                    : t("projectGroup.showMore", { count: hiddenItemCount })}
-                </button>
-              ) : null}
+          <section
+            key={group.key}
+            className={`work-review__project-group${
+              projectCollapsed ? " work-review__project-group--collapsed" : ""
+            }`}
+            aria-label={group.name}
+          >
+            <div className="work-review__project-heading" title={group.path}>
+              <button
+                type="button"
+                className="work-review__project-toggle"
+                aria-expanded={!projectCollapsed}
+                aria-controls={contentId}
+                aria-label={`${projectCollapsed ? t("projectGroup.expand") : t("projectGroup.collapse")} · ${group.name}`}
+                title={projectCollapsed ? t("projectGroup.expand") : t("projectGroup.collapse")}
+                onClick={() => toggleProjectCollapsed(group.key)}
+              >
+                <span className="work-review__chevron" aria-hidden="true" />
+                <span className="work-review__project-marker" aria-hidden="true" />
+                <span className="work-review__project-name">{group.name}</span>
+                <strong>{group.items.length}</strong>
+              </button>
             </div>
-          ) : null}
-        </section>
+            {!projectCollapsed ? (
+              <div id={contentId} className="work-review__project-items">
+                <ul className="work-review__item-list">
+                  {visibleItems.map((entry) => (
+                    <li key={entry.id} className="work-review__item">
+                      <div className="work-review__item-main">
+                        <span className="work-review__item-title">{entry.title}</span>
+                        {entry.detail ? (
+                          <span className="work-review__item-detail">{entry.detail}</span>
+                        ) : null}
+                      </div>
+                      <div className="work-review__item-meta">
+                        <span>{agentLabel(entry.agent)}</span>
+                        <span>{sourceLabel(entry, t)}</span>
+                        {entry.availability === "history" ? (
+                          <span>{t("workReview.availability.history")}</span>
+                        ) : null}
+                        {entry.latestRunningDurationLabel ? (
+                          <span>{t("workReview.duration.latestRunning", { duration: entry.latestRunningDurationLabel })}</span>
+                        ) : null}
+                        {entry.sessionDurationLabel ? (
+                          <span>{t("workReview.duration.session", { duration: entry.sessionDurationLabel })}</span>
+                        ) : null}
+                        {onFocusSession && entry.availability === "current" ? (
+                          <button
+                            type="button"
+                            className="work-review__link-button"
+                            onClick={() => onFocusSession(entry.sessionId)}
+                          >
+                            {t("workReview.openSession")}
+                          </button>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {hiddenItemCount > 0 || itemsExpanded ? (
+                  <button
+                    type="button"
+                    className="work-review__project-more"
+                    aria-expanded={itemsExpanded}
+                    onClick={() => toggleProjectItemsExpanded(group.key)}
+                  >
+                    {itemsExpanded
+                      ? t("projectGroup.showLess")
+                      : t("projectGroup.showMore", { count: hiddenItemCount })}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
         );
       })}
     </div>
@@ -295,6 +295,7 @@ function DayButton({
   return (
     <button
       type="button"
+      aria-pressed={active}
       className={`work-review__day ${active ? "work-review__day--active" : ""}`}
       onClick={onClick}
     >
@@ -303,7 +304,6 @@ function DayButton({
       <span className="work-review__day-meta">
         {day.sessionCount} · {day.agents.map(agentLabel).join(" / ")}
       </span>
-      <span className="work-review__day-summary">{day.summaryText}</span>
     </button>
   );
 }
@@ -383,9 +383,7 @@ export function WorkReviewPage({
       <section className="work-review" aria-label={t("workReview.title")}>
         <header className="work-review__header">
           <div>
-            <div className="work-review__eyebrow">{t("workReview.eyebrow")}</div>
             <h2>{t("workReview.title")}</h2>
-            <p>{t("workReview.subtitle")}</p>
           </div>
         </header>
         <div className="work-review__empty">{t("workReview.empty")}</div>
@@ -397,9 +395,7 @@ export function WorkReviewPage({
     <section className="work-review" aria-label={t("workReview.title")}>
       <header className="work-review__header">
         <div>
-          <div className="work-review__eyebrow">{t("workReview.eyebrow")}</div>
           <h2>{t("workReview.title")}</h2>
-          <p>{t("workReview.subtitle")}</p>
         </div>
         <div className="work-review__range" aria-label={t("workReview.range.label")}>
           {WORK_REVIEW_RANGE_DAYS.map((daysOption) => (
@@ -418,8 +414,8 @@ export function WorkReviewPage({
         </div>
       </header>
 
-      <div className="work-review__layout">
-        <aside className="work-review__rail" aria-label={t("workReview.dayList")}>
+      <div className={`work-review__layout${days.length === 1 ? " work-review__layout--single-day" : ""}`}>
+        {days.length > 1 && <aside className="work-review__rail" aria-label={t("workReview.dayList")}>
           {days.map((day) => (
             <DayButton
               key={day.key}
@@ -428,7 +424,7 @@ export function WorkReviewPage({
               onClick={() => setSelectedKey(day.key)}
             />
           ))}
-        </aside>
+        </aside>}
 
         <div className="work-review__detail">
           <header className="work-review__detail-head">

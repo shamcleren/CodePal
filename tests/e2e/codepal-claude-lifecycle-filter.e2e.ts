@@ -15,7 +15,7 @@ test.beforeEach(async () => {
 const SESSION_ID = "claude-lifecycle-filter-session";
 
 function firstClaudeRow(page: import("@playwright/test").Page) {
-  return page.getByLabel(/Claude (WAITING|RUNNING|DONE|IDLE|OFFLINE|ERROR)/).first();
+  return page.getByRole("button", { name: / · Claude · / }).first();
 }
 
 test("hides low-value Claude lifecycle history lines in expanded details", async () => {

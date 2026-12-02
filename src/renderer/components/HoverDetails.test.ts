@@ -261,7 +261,7 @@ describe("summarizeToolGroup", () => {
         result: 1,
       },
     });
-    expect(summary.summary).toContain("2 tool calls");
+    expect(summary.summary).toContain("1 tool call · 1 result");
     expect(summary.summary).toContain("2 tools");
     expect(summary.summary).toContain("latest write_stdin");
   });

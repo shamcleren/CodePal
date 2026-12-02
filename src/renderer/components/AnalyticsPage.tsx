@@ -6,6 +6,8 @@ import { useI18n } from "../i18n";
 import { readAnalyticsPagePreferences, writeAnalyticsPagePreferences } from "../projectViewPreferences";
 import { estimateTokenCost, formatMetricValue, formatUsageCost, formatUsageTokens } from "../usageFormat";
 import type { ReactNode } from "react";
+import { SessionUsageRanking } from "./SessionUsageRanking";
+import type { SessionRankOrder } from "../../shared/sessionAnalysisTypes";
 import { AnalyticsLineChart } from "./AnalyticsLineChart";
 import type { TrendGroupMode } from "./AnalyticsLineChart";
 import { ModelPricingTrendChart } from "./ModelPricingTrendChart";
@@ -92,13 +94,14 @@ function resolveRange(
     case "today":
       return { start: startOfDay.getTime(), end: nowMs };
     case "7d":
-      return { start: startOfDay.getTime() - 6 * 24 * 60 * 60 * 1000, end: nowMs };
     case "30d":
-      return { start: startOfDay.getTime() - 29 * 24 * 60 * 60 * 1000, end: nowMs };
+      startOfDay.setDate(startOfDay.getDate() - (preset === "7d" ? 6 : 29));
+      return { start: startOfDay.getTime(), end: nowMs };
     case "custom": {
       const start = customStart ? new Date(customStart + "T00:00:00").getTime() : startOfDay.getTime();
-      const end = customEnd ? new Date(customEnd + "T23:59:59").getTime() : nowMs;
-      return { start, end };
+      if (!customEnd) return { start, end: nowMs };
+      const lastDay = new Date(customEnd + "T00:00:00");
+      return { start, end: lastDay.setDate(lastDay.getDate() + 1) };
     }
   }
 }
@@ -106,7 +109,8 @@ function resolveRange(
 function defaultGranularity(preset: RangePreset, start: number, end: number): TokenTrendGranularity {
   if (preset === "today") return "minute";
   if (preset === "custom") {
-    return end - start >= 24 * 60 * 60 * 1000 ? "hour" : "minute";
+    const lastDay = new Date(Math.max(start, end - 1));
+    return new Date(start).toDateString() === lastDay.toDateString() ? "minute" : "hour";
   }
   return "hour";
 }
@@ -282,10 +286,11 @@ export function buildAvailableAgents(
 export function buildAvailableModels(
   data: TokenStatsResult | null,
   trendPoints: TokenTrendPoint[],
+  agent?: string,
 ): string[] {
   const ranks = new Map<string, UsageRank>();
   for (const entry of data?.byModel ?? []) {
-    if (entry.model.trim().toLowerCase() === "unknown") {
+    if ((agent && entry.agent !== agent) || entry.model.trim().toLowerCase() === "unknown") {
       continue;
     }
     addUsageRank(ranks, entry.model, entry.requestCount, entry.totalTokens);
@@ -293,7 +298,7 @@ export function buildAvailableModels(
 
   const fallbackRanks = new Map<string, UsageRank>();
   for (const point of trendPoints) {
-    if (point.model.trim().toLowerCase() === "unknown") {
+    if ((agent && point.agent !== agent) || point.model.trim().toLowerCase() === "unknown") {
       continue;
     }
     addUsageRank(fallbackRanks, point.model, point.requestCount, point.totalTokens);
@@ -368,8 +373,11 @@ export function AnalyticsPage({
     initialPreferencesRef.current = readAnalyticsPagePreferences();
   }
   const initialPreferences = initialPreferencesRef.current;
-  const fetchInFlightRef = useRef(false);
   const fetchRequestIdRef = useRef(0);
+  const [view, setView] = useState<"overview" | "sessions">("overview");
+  const [rankingAsOf, setRankingAsOf] = useState(Date.now);
+  const [rankOrder, setRankOrder] = useState<SessionRankOrder>("tokens");
+  const [rankLoading, setRankLoading] = useState(false);
   const [range, setRange] = useState<RangePreset>(initialPreferences.range);
   const [customStart, setCustomStart] = useState(initialPreferences.customStart || weekAgoStr());
   const [customEnd, setCustomEnd] = useState(initialPreferences.customEnd || todayStr());
@@ -377,7 +385,7 @@ export function AnalyticsPage({
   const [data, setData] = useState<TokenStatsResult | null>(null);
   const [trendData, setTrendData] = useState<TokenTrendResult | null>(null);
   const [granularity, setGranularity] = useState<TokenTrendGranularity>(initialPreferences.granularity);
-  const [metric, setMetric] = useState<AnalyticsMetric>(initialPreferences.metric);
+  const [metric, setMetric] = useState(initialPreferences.metric);
   const [trendGroupMode, setTrendGroupMode] = useState<TrendGroupMode>(initialPreferences.trendGroupMode);
   const [projectFilter, setProjectFilter] = useState<string | undefined>(initialPreferences.projectFilter);
   const [agentFilter, setAgentFilter] = useState<string | undefined>(initialPreferences.agentFilter);
@@ -390,6 +398,7 @@ export function AnalyticsPage({
     initialPreferences.pricingSortDirection,
   );
   const [loading, setLoading] = useState(false);
+  const [readError, setReadError] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
 
   useEffect(() => {
@@ -425,13 +434,10 @@ export function AnalyticsPage({
   ]);
 
   const fetchData = useCallback(async (preset: RangePreset) => {
-    if (fetchInFlightRef.current) {
-      return;
-    }
-    fetchInFlightRef.current = true;
     const requestId = fetchRequestIdRef.current + 1;
     fetchRequestIdRef.current = requestId;
     setLoading(true);
+    setReadError(false);
     try {
       const resolved = resolveRange(preset, customStart, customEnd);
       const result = await loadAnalyticsPageData({
@@ -451,26 +457,31 @@ export function AnalyticsPage({
         setTrendData(result.trend);
         setLastRefreshedAt(Date.now());
       }
+    } catch {
+      if (fetchRequestIdRef.current === requestId) {
+        setData(null);
+        setTrendData(null);
+        setReadError(true);
+      }
     } finally {
       if (fetchRequestIdRef.current === requestId) {
         setLoading(false);
       }
-      fetchInFlightRef.current = false;
     }
   }, [customStart, customEnd, granularity, projectFilter, agentFilter, modelFilter]);
 
   useEffect(() => {
-    void fetchData(range);
-  }, [range, fetchData]);
+    if (view === "overview") void fetchData(range);
+  }, [range, fetchData, view]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (document.visibilityState !== "hidden") {
-        void fetchData(range);
-      }
+      if (document.visibilityState === "hidden") return;
+      if (view === "sessions") setRankingAsOf(Date.now());
+      else void fetchData(range);
     }, ANALYTICS_AUTO_REFRESH_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [range, fetchData]);
+  }, [range, fetchData, view]);
 
   const handleOpenReport = useCallback(async () => {
     const { start, end } = resolveRange(range, customStart, customEnd);
@@ -486,6 +497,12 @@ export function AnalyticsPage({
     await window.codepal.openExternalTarget(filePath);
   }, [range, customStart, customEnd, granularity, metric, projectFilter, agentFilter, modelFilter, i18n.locale]);
 
+  const rankRange = resolveRange(range, customStart, customEnd, rankingAsOf);
+  const refreshing = view === "overview" ? loading : rankLoading;
+  function refreshView() {
+    if (view === "sessions") setRankingAsOf(Date.now());
+    else void fetchData(range);
+  }
   const pricing = data?.pricing ?? [];
 
   const totalInput = (data?.daily ?? []).reduce((s, d) => s + d.inputTokens, 0);
@@ -515,8 +532,8 @@ export function AnalyticsPage({
   );
 
   const availableModels = useMemo(
-    () => buildAvailableModels(data, trendData?.points ?? []),
-    [data, trendData?.points],
+    () => buildAvailableModels(data, trendData?.points ?? [], agentFilter),
+    [data, trendData?.points, agentFilter],
   );
 
   const currentRange = useMemo(() => {
@@ -533,6 +550,11 @@ export function AnalyticsPage({
   const heroStats = [
     { label: i18n.t("tokenStats.totalTokens"), value: formatAnalyticsHeroTokens(totalTokens, i18n.locale) },
     { label: i18n.t("tokenStats.requests"), value: new Intl.NumberFormat(i18n.locale).format(totalRequests) },
+    { label: i18n.t("tokenStats.cacheHit"), value: `${Math.round(cacheHitRate * 100)}%` },
+    {
+      label: i18n.t("tokenStats.estimatedCost"),
+      value: formatAnalyticsHeroCost(totalCost, i18n.locale),
+    },
     { label: i18n.t("tokenStats.input"), value: formatAnalyticsHeroTokens(totalInput, i18n.locale) },
     { label: i18n.t("tokenStats.output"), value: formatAnalyticsHeroTokens(totalOutput, i18n.locale) },
     {
@@ -546,11 +568,6 @@ export function AnalyticsPage({
       label: i18n.t("tokenStats.topModel"),
       value: topModel ? `${topModel.model}` : "—",
       detail: topModel ? agentLabel(topModel.agent) : undefined,
-    },
-    { label: i18n.t("tokenStats.cacheHit"), value: `${Math.round(cacheHitRate * 100)}%` },
-    {
-      label: i18n.t("tokenStats.estimatedCost"),
-      value: formatAnalyticsHeroCost(totalCost, i18n.locale),
     },
   ];
 
@@ -573,10 +590,14 @@ export function AnalyticsPage({
   return (
     <div className="analytics-page">
       <div className="analytics-page__header">
-        <div>
-          <p className="workspace-kicker">{i18n.locale.startsWith("zh") ? "本机统计" : "Local telemetry"}</p>
+        <div className="analytics-page__view-heading">
           <h2 className="analytics-page__title">{i18n.t("nav.analytics")}</h2>
-          <p className="analytics-page__subtitle">{i18n.t("tokenStats.subtitle")}</p>
+          <div className="insight-switch" role="group" aria-label={i18n.t("insight.view")}>
+            {(["overview", "sessions"] as const).map((key) => <button type="button" key={key} aria-pressed={view === key}
+              onClick={() => { setView(key); if (key === "sessions") setRankingAsOf(Date.now()); }}>
+              {i18n.t(key === "overview" ? "insight.overview" : "insight.ranking")}
+            </button>)}
+          </div>
         </div>
         {onOpenQuotas ? <button type="button" className="analytics-page__range-btn" onClick={onOpenQuotas}>
           {i18n.locale.startsWith("zh") ? "查看订阅额度" : "View quotas"}
@@ -590,6 +611,7 @@ export function AnalyticsPage({
           {rangeButtons.map((btn) => (
             <button
               key={btn.key}
+              aria-pressed={range === btn.key}
               onClick={() => {
                 setRange(btn.key);
                 const resolved = resolveRange(btn.key, customStart, customEnd);
@@ -604,6 +626,7 @@ export function AnalyticsPage({
             <div className="analytics-page__date-range">
               <input
                 type="date"
+                aria-label={i18n.t("tokenStats.dateStart")} max={customEnd || undefined}
                 value={customStart}
                 onChange={(e) => setCustomStart(e.target.value)}
                 className="analytics-page__date-input"
@@ -611,41 +634,42 @@ export function AnalyticsPage({
               <span className="analytics-page__date-sep">~</span>
               <input
                 type="date"
+                aria-label={i18n.t("tokenStats.dateEnd")} min={customStart || undefined}
                 value={customEnd}
                 onChange={(e) => setCustomEnd(e.target.value)}
                 className="analytics-page__date-input"
               />
               <button
-                onClick={() => void fetchData("custom")}
-                disabled={loading}
+                aria-label={i18n.t("integration.refresh")} title={i18n.t("integration.refresh")}
+                onClick={refreshView}
+                disabled={refreshing}
                 className="analytics-page__refresh-btn"
               >
-                {loading ? "..." : "✓"}
+                {refreshing ? "…" : "↻"}
               </button>
             </div>
           ) : (
             <button
-              onClick={() => void fetchData(range)}
-              disabled={loading}
+              aria-label={i18n.t("integration.refresh")} title={i18n.t("integration.refresh")}
+              onClick={refreshView}
+              disabled={refreshing}
               className="analytics-page__refresh-btn"
             >
-              {loading ? "..." : "↻"}
+              {refreshing ? "…" : "↻"}
             </button>
           )}
         </div>
-        <button
+        {view === "overview" && <button
           onClick={() => void handleOpenReport()}
           className="analytics-page__report-btn"
         >
           {i18n.t("tokenStats.openReport")}
-        </button>
+        </button>}
       </div>
-      {coverageSummary ? (
-        <div className="analytics-page__source-coverage" aria-label={i18n.t("tokenStats.coverage.label")}>
-          {coverageSummary} · {refreshStatus}
-        </div>
-      ) : null}
-
+      {view === "sessions" ? <SessionUsageRanking key={range === "custom" ? `custom:${customStart}:${customEnd}` : range}
+        start={rankRange.start} end={rankRange.end} refreshKey={rankingAsOf}
+        order={rankOrder} onOrderChange={setRankOrder} onBusyChange={setRankLoading} /> : <>
+      {readError && <p role="status">{i18n.t("tokenStats.readError")}</p>}
       <div className="analytics-page__hero-grid">
         {heroStats.map((stat) => (
           <div key={stat.label} className="analytics-page__hero-card">
@@ -664,6 +688,7 @@ export function AnalyticsPage({
               <button
                 key={value}
                 type="button"
+                aria-pressed={granularity === value}
                 className={`analytics-page__segment ${granularity === value ? "analytics-page__segment--active" : ""}`}
                 onClick={() => setGranularity(value)}
               >
@@ -678,6 +703,7 @@ export function AnalyticsPage({
               <button
                 key={value}
                 type="button"
+                aria-pressed={metric === value}
                 className={`analytics-page__segment ${metric === value ? "analytics-page__segment--active" : ""}`}
                 onClick={() => setMetric(value)}
               >
@@ -690,6 +716,7 @@ export function AnalyticsPage({
               <button
                 key={value}
                 type="button"
+                aria-pressed={trendGroupMode === value}
                 className={`analytics-page__segment ${trendGroupMode === value ? "analytics-page__segment--active" : ""}`}
                 onClick={() => setTrendGroupMode(value)}
               >
@@ -698,78 +725,28 @@ export function AnalyticsPage({
             ))}
           </div>
         </div>
-        {availableProjects.length > 1 ? (
-          <div className="analytics-page__filter-chips">
-            <button
-              type="button"
-              className={`analytics-page__filter-chip${projectFilter === undefined ? " analytics-page__filter-chip--active" : ""}`}
-              onClick={() => setProjectFilter(undefined)}
-            >
-              {i18n.t("tokenStats.filterAllProjects")}
-            </button>
-            {availableProjects.slice(0, 8).map((project) => (
-              <button
-                key={project.projectPath}
-                type="button"
-                className={`analytics-page__filter-chip${projectFilter === project.projectPath ? " analytics-page__filter-chip--active" : ""}`}
-                title={isUnknownProjectPath(project.projectPath) ? undefined : project.projectPath}
-                onClick={() => setProjectFilter((current) => current === project.projectPath ? undefined : project.projectPath)}
-              >
-                {isUnknownProjectPath(project.projectPath) ? i18n.t("tokenStats.unknownProject") : project.projectName}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {availableAgents.length > 1 ? (
-          <div className="analytics-page__filter-chips">
-            <button
-              type="button"
-              className={`analytics-page__filter-chip${agentFilter === undefined ? " analytics-page__filter-chip--active" : ""}`}
-              onClick={() => setAgentFilter(undefined)}
-            >
-              {i18n.t("tokenStats.filterAllAgents")}
-            </button>
-            {availableAgents.map((agent) => (
-              <button
-                key={agent}
-                type="button"
-                className={`analytics-page__filter-chip${agentFilter === agent ? " analytics-page__filter-chip--active" : ""}`}
-                onClick={() => {
-                  setAgentFilter((current) => current === agent ? undefined : agent);
-                  setModelFilter(undefined);
-                }}
-              >
-                {agentLabel(agent)}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {availableModels.length > 1 ? (
-          <div className="analytics-page__filter-chips">
-            <button
-              type="button"
-              className={`analytics-page__filter-chip${modelFilter === undefined ? " analytics-page__filter-chip--active" : ""}`}
-              onClick={() => setModelFilter(undefined)}
-            >
-              {i18n.t("tokenStats.filterAllModels")}
-            </button>
-            {availableModels.slice(0, 8).map((model) => (
-              <button
-                key={model}
-                type="button"
-                className={`analytics-page__filter-chip${modelFilter === model ? " analytics-page__filter-chip--active" : ""}`}
-                onClick={() => setModelFilter((current) => current === model ? undefined : model)}
-              >
-                {model}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {pricingNotice ? (
-          <div className="analytics-page__pricing-notice" title={pricingNotice}>
-            {pricingNotice}
-          </div>
-        ) : null}
+        <div className="analytics-page__filters">
+          {(availableProjects.length > 1 || projectFilter) && <select aria-label={i18n.t("tokenStats.project")} value={projectFilter ?? ""}
+            onChange={(event) => setProjectFilter(event.target.value || undefined)}>
+            <option value="">{i18n.t("tokenStats.filterAllProjects")}</option>
+            {projectFilter && !availableProjects.some((project) => project.projectPath === projectFilter) && <option value={projectFilter}>{isUnknownProjectPath(projectFilter) ? i18n.t("tokenStats.unknownProject") : projectFilter}</option>}
+            {availableProjects.map((project) => <option key={project.projectPath} value={project.projectPath}>
+              {isUnknownProjectPath(project.projectPath) ? i18n.t("tokenStats.unknownProject") : project.projectName}
+            </option>)}
+          </select>}
+          {(availableAgents.length > 1 || agentFilter) && <select aria-label={i18n.t("tokenStats.agent")} value={agentFilter ?? ""}
+            onChange={(event) => { setAgentFilter(event.target.value || undefined); setModelFilter(undefined); }}>
+            <option value="">{i18n.t("tokenStats.filterAllAgents")}</option>
+            {agentFilter && !availableAgents.includes(agentFilter) && <option value={agentFilter}>{agentLabel(agentFilter)}</option>}
+            {availableAgents.map((agent) => <option key={agent} value={agent}>{agentLabel(agent)}</option>)}
+          </select>}
+          {(availableModels.length > 1 || modelFilter) && <select aria-label={i18n.t("tokenStats.model")} value={modelFilter ?? ""}
+            onChange={(event) => setModelFilter(event.target.value || undefined)}>
+            <option value="">{i18n.t("tokenStats.filterAllModels")}</option>
+            {modelFilter && !availableModels.includes(modelFilter) && <option value={modelFilter}>{modelFilter}</option>}
+            {availableModels.map((model) => <option key={model} value={model}>{model}</option>)}
+          </select>}
+        </div>
         <AnalyticsLineChart
           points={trendData?.points ?? []}
           metric={metric}
@@ -780,6 +757,16 @@ export function AnalyticsPage({
           pricing={data?.pricing ?? []}
           yFormat={(value, trendMetric) => formatMetricValue(value, trendMetric, i18n.locale)}
         />
+        {metric === "cost" && pricingNotice ? (
+          <div className="analytics-page__pricing-notice" title={pricingNotice}>
+            {pricingNotice}
+          </div>
+        ) : null}
+        {coverageSummary ? (
+          <div className="analytics-page__source-coverage" aria-label={i18n.t("tokenStats.coverage.label")}>
+            {coverageSummary} · {refreshStatus}
+          </div>
+        ) : null}
       </div>
 
       <div className="analytics-page__section">
@@ -810,6 +797,7 @@ export function AnalyticsPage({
                 <button
                   key={mode}
                   type="button"
+                  aria-pressed={breakdownMode === mode}
                   className={`analytics-page__segment ${breakdownMode === mode ? "analytics-page__segment--active" : ""}`}
                   onClick={() => setBreakdownMode(mode)}
                 >
@@ -860,9 +848,10 @@ export function AnalyticsPage({
         </div>
       ) : null}
 
-      {totalTokens === 0 && !loading ? (
+      {totalTokens === 0 && !loading && !readError ? (
         <div className="analytics-page__empty">{i18n.t("tokenStats.empty")}</div>
       ) : null}
+      </>}
     </div>
   );
 }

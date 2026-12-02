@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import type { UsageContext, UsageOverview } from "../../shared/usageTypes";
+import type { WorkItem } from "../../shared/workItems";
 import { formatSessionDuration } from "../../shared/sessionTiming";
 import {
   UNKNOWN_PROJECT_PATH,
@@ -16,6 +17,10 @@ import { SessionRow } from "./SessionRow";
 
 type SessionListProps = {
   sessions: MonitorSessionRow[];
+  label?: string;
+  flat?: boolean;
+  attentionById?: ReadonlyMap<string, WorkItem>;
+  onFocusHandled?: () => void;
   historyVersion: number;
   initiallyExpandedSessionId?: string;
   now?: number;
@@ -159,6 +164,7 @@ function isPrioritySession(session: MonitorSessionRow): boolean {
 function visibleSessionsForProject(
   sessions: MonitorSessionRow[],
   expanded: boolean,
+  focusedId: string | null,
 ): MonitorSessionRow[] {
   if (expanded || sessions.length <= DEFAULT_VISIBLE_SESSIONS_PER_PROJECT) {
     return sessions;
@@ -173,7 +179,7 @@ function visibleSessionsForProject(
   };
 
   sessions.slice(0, DEFAULT_VISIBLE_SESSIONS_PER_PROJECT).forEach(addVisibleSession);
-  sessions.filter(isPrioritySession).forEach(addVisibleSession);
+  sessions.filter((row) => isPrioritySession(row) || row.id === focusedId).forEach(addVisibleSession);
   return visibleSessions;
 }
 
@@ -188,6 +194,10 @@ function sameOrder(left: readonly string[], right: readonly string[]): boolean {
 
 export function SessionList({
   sessions,
+  label,
+  flat = false,
+  attentionById,
+  onFocusHandled,
   historyVersion,
   initiallyExpandedSessionId,
   now,
@@ -213,6 +223,8 @@ export function SessionList({
   );
   const [dragState, setDragState] = useState<SessionDragState | null>(null);
   const rowRefs = useRef(new Map<string, HTMLElement>());
+  const focusButtonId = useRef(initiallyExpandedSessionId);
+  const lastAutoScrolledRow = useRef<HTMLElement | null>(null);
   const draggedProjectKey = useRef<string | null>(null);
   const projectOrderBeforeDrag = useRef<string[] | null>(null);
   const dropCommitted = useRef(false);
@@ -237,9 +249,20 @@ export function SessionList({
     return next;
   }, [usageOverview]);
   const projectGroups = useMemo(() => {
+    if (flat) return [];
     const groups = groupSessionsByProject(sessions, t("tokenStats.unknownProject"));
     return orderProjectGroups(groups, projectOrder);
-  }, [sessions, projectOrder, t]);
+  }, [sessions, projectOrder, t, flat]);
+
+  useLayoutEffect(() => {
+    if (!initiallyExpandedSessionId) return;
+    const target = sessions.find((row) => row.id === initiallyExpandedSessionId);
+    if (!target) return;
+    const key = target.projectPath?.trim() || UNKNOWN_PROJECT_PATH;
+    setCollapsedProjectKeys((current) => current.has(key) ? toggleSetValue(current, key) : current);
+    setExpandedSessionId(target.id);
+    onFocusHandled?.();
+  }, [initiallyExpandedSessionId, sessions, onFocusHandled]);
 
   const moveProjectTo = useCallback((draggedKey: string, targetKey: string, placement: DropPlacement) => {
     setProjectOrder((current) => {
@@ -320,8 +343,12 @@ export function SessionList({
     setExpandedSessionId((current) => (current === sessionId ? null : sessionId));
   }, []);
 
+  const expandedRowVisible = flat ? sessions.some((row) => row.id === expandedSessionId)
+    : projectGroups.some((group) => !collapsedProjectKeys.has(group.key)
+      && group.sessions.some((row) => row.id === expandedSessionId));
   useLayoutEffect(() => {
-    if (!expandedSessionId) {
+    if (!expandedSessionId || !expandedRowVisible) {
+      lastAutoScrolledRow.current = null;
       return;
     }
 
@@ -329,11 +356,18 @@ export function SessionList({
     if (!row) {
       return;
     }
+    if (focusButtonId.current === expandedSessionId) {
+      row.querySelector<HTMLButtonElement>(".session-row__summary")?.focus({ preventScroll: true });
+      focusButtonId.current = undefined;
+    }
+
+    if (lastAutoScrolledRow.current === row) return;
 
     let firstFrame = 0;
     let secondFrame = 0;
     let stopObserving = 0;
     const pinToExpandedBottom = () => {
+      lastAutoScrolledRow.current = row;
       row.scrollIntoView({ block: "end", inline: "nearest" });
       const list = row.closest<HTMLElement>(".session-list");
       if (
@@ -365,19 +399,13 @@ export function SessionList({
       window.clearTimeout(stopObserving);
       observer?.disconnect();
     };
-  }, [expandedSessionId]);
-
-  useEffect(() => {
-    return window.codepal.onFocusSession((sessionId) => {
-      setExpandedSessionId(sessionId);
-    });
-  }, []);
+  }, [expandedSessionId, expandedRowVisible]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape" && expandedSessionId) {
         const target = e.target as HTMLElement;
-        if (target.closest('[role="dialog"]')) return;
+        if (target.closest('dialog, [role="dialog"]')) return;
         e.preventDefault();
         setExpandedSessionId(null);
       }
@@ -391,12 +419,12 @@ export function SessionList({
     for (const session of sessions) {
       const prev = prevPendingCounts.current[session.id] ?? 0;
       const next = session.pendingCount ?? 0;
-      if (prev === 0 && next > 0) {
+      if (!initiallyExpandedSessionId && prev === 0 && next > 0) {
         setExpandedSessionId(session.id);
       }
       prevPendingCounts.current[session.id] = next;
     }
-  }, [sessions]);
+  }, [sessions, initiallyExpandedSessionId]);
 
   const registerRow = useCallback((sessionId: string) => {
     return (node: HTMLElement | null) => {
@@ -408,21 +436,32 @@ export function SessionList({
     };
   }, []);
 
+  function renderSession(session: MonitorSessionRow) {
+    const durationLabel = sessionDurationLabel(session, clockNow, locale, t);
+    const project = isUnknownProjectPath(session.projectPath)
+      ? t("tokenStats.unknownProject") : session.projectName || projectDisplayName(session.projectPath);
+    return (
+      <div key={session.id} className="session-list__session-shell">
+        <SessionRow ref={registerRow(session.id)}
+          session={durationLabel === session.durationLabel ? session : { ...session, durationLabel }}
+          projectLabel={flat ? project : undefined}
+          attentionItem={attentionById?.get(session.id)} contextPercent={contextPercentBySession.get(session.id)}
+          historyVersion={historyVersion} expanded={expandedSessionId === session.id} deemphasized={false}
+          onToggleExpanded={toggleExpanded} onRespond={onRespond} />
+      </div>
+    );
+  }
+
   return (
     <section
       className={`session-list ${hasExpandedSession ? "session-list--focus" : ""}`}
-      aria-label="Session tasks"
+      aria-label={label ?? t("sessionList.title")}
     >
-      <div className="session-list__header">{t("sessionList.title")}</div>
-      <div className="session-list__scope" aria-label={t("sessionList.scope.label")}>
-        <span>{t("sessionList.scope.allProjects")}</span>
-        <span>{t("sessionList.scope.sessions", { count: sessions.length })}</span>
-        <span>{t("sessionList.scope.grouped")}</span>
-      </div>
+      {flat && sessions.map(renderSession)}
       {projectGroups.map((group) => {
         const projectCollapsed = collapsedProjectKeys.has(group.key);
         const sessionsExpanded = expandedProjectSessionKeys.has(group.key);
-        const visibleSessions = visibleSessionsForProject(group.sessions, sessionsExpanded);
+        const visibleSessions = visibleSessionsForProject(group.sessions, sessionsExpanded, expandedSessionId);
         const hiddenSessionCount = group.sessions.length - visibleSessions.length;
         const contentId = projectContentId("session-project", group.key);
 
@@ -451,54 +490,34 @@ export function SessionList({
             >
               <button
                 type="button"
-                className="session-list__project-drag"
-                draggable
-                aria-label={t("projectGroup.dragProject")}
-                title={t("projectGroup.dragProject")}
-                onDragStart={handleProjectDragStart(group.key)}
-                onDragEnd={handleProjectDragEnd}
-              >
-                <span aria-hidden="true">::</span>
-              </button>
-              <button
-                type="button"
                 className="session-list__project-toggle"
                 aria-expanded={!projectCollapsed}
                 aria-controls={contentId}
-                aria-label={projectCollapsed ? t("projectGroup.expand") : t("projectGroup.collapse")}
+                aria-label={`${projectCollapsed ? t("projectGroup.expand") : t("projectGroup.collapse")} · ${group.name}`}
                 title={projectCollapsed ? t("projectGroup.expand") : t("projectGroup.collapse")}
                 onClick={() => toggleProjectCollapsed(group.key)}
               >
-                <span aria-hidden="true" />
+                <span className="session-list__chevron" aria-hidden="true" />
+                <span className="session-list__project-marker" aria-hidden="true" />
+                <span className="session-list__project-name">{group.name}</span>
+                <span className="session-list__project-count">{group.sessions.length}</span>
               </button>
-              <span className="session-list__project-marker" aria-hidden="true" />
-              <span className="session-list__project-name">{group.name}</span>
-              <span className="session-list__project-count">{group.sessions.length}</span>
+              <button type="button" className="session-list__project-drag" draggable
+                aria-label={`${t("projectGroup.dragProject")} · ${group.name}`} aria-keyshortcuts="ArrowUp ArrowDown"
+                title={t("projectGroup.moveHint")} onDragStart={handleProjectDragStart(group.key)} onDragEnd={handleProjectDragEnd}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                  event.preventDefault();
+                  const up = event.key === "ArrowUp";
+                  const neighbor = projectGroups[projectGroups.indexOf(group) + (up ? -1 : 1)];
+                  if (neighbor) moveProjectTo(group.key, neighbor.key, up ? "before" : "after");
+                }}>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M5 3h2v2H5zm4 0h2v2H9zM5 7h2v2H5zm4 0h2v2H9zM5 11h2v2H5zm4 0h2v2H9z" /></svg>
+              </button>
             </div>
             {!projectCollapsed ? (
               <div id={contentId} className="session-list__project-sessions">
-                {visibleSessions.map((session) => {
-                  const durationLabel = sessionDurationLabel(session, clockNow, locale, t);
-                  const displaySession =
-                    durationLabel === session.durationLabel ? session : { ...session, durationLabel };
-                  return (
-                    <div
-                      key={session.id}
-                      className="session-list__session-shell"
-                    >
-                      <SessionRow
-                        ref={registerRow(session.id)}
-                        session={displaySession}
-                        contextPercent={contextPercentBySession.get(session.id)}
-                        historyVersion={historyVersion}
-                        expanded={expandedSessionId === session.id}
-                        deemphasized={false}
-                        onToggleExpanded={toggleExpanded}
-                        onRespond={onRespond}
-                      />
-                    </div>
-                  );
-                })}
+                {visibleSessions.map(renderSession)}
                 {hiddenSessionCount > 0 || sessionsExpanded ? (
                   <button
                     type="button"
