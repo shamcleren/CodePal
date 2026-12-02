@@ -1,40 +1,100 @@
+import type { AccountQuotaProvider, QuotaMenuGroup } from "../../shared/accountQuotaTypes";
+import { quotaGlyphAtlas } from "./quotaGlyphAtlas";
+
 const height = 38;
-const baseWidth = 38;
+const glyphHeight = 17;
+const markWidth = 28;
+const markGap = 5;
+const columnGap = 6;
+const groupGap = 11;
+
 type Point = readonly [number, number];
-const faces: Array<{ vertices: Point[]; alpha: number }> = [
-  { vertices: [[14, 4], [27, 11], [14, 18], [1, 11]], alpha: 255 },
-  { vertices: [[1, 11], [14, 18], [14, 32], [1, 25]], alpha: 192 },
-  { vertices: [[14, 18], [27, 11], [27, 25], [14, 32]], alpha: 116 },
+type Face = { vertices: readonly Point[]; alpha: number };
+const cube: Face[] = [
+  { vertices: [[14, 5], [27, 12], [14, 19], [1, 12]], alpha: 255 },
+  { vertices: [[1, 12], [14, 19], [14, 33], [1, 26]], alpha: 192 },
+  { vertices: [[14, 19], [27, 12], [27, 26], [14, 33]], alpha: 124 },
 ];
 
-function contains(vertices: Point[], x: number, y: number): boolean {
+function inside({ vertices }: Face, x: number, y: number) {
   return vertices.every(([x0, y0], i) => {
     const [x1, y1] = vertices[(i + 1) % vertices.length];
     return (x1 - x0) * (y - y0) >= (y1 - y0) * (x - x0);
   });
 }
 
-const cubeStart = baseWidth + 7;
-const cubeWidth = 28;
-const width = cubeStart + cubeWidth;
+function nearLine(x: number, y: number, a: Point, b: Point, radius: number) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
+  return (x - a[0] - t * dx) ** 2 + (y - a[1] - t * dy) ** 2 <= radius ** 2;
+}
 
-export function cursorQuotaTrayBitmap(base: Buffer) {
-  if (base.length !== baseWidth * height * 4) return null;
+function markAlpha(provider: AccountQuotaProvider, x: number, y: number) {
+  if (provider === "cursor") return cube.find((face) => inside(face, x, y))?.alpha ?? 0;
+  if (provider === "antigravity") {
+    const center = 9 + 0.13 * (x - 14) ** 2;
+    return x >= 2 && x <= 26 && Math.abs(y - center) <= 2.2 * Math.hypot(1, 0.26 * (x - 14)) ? 255 : 0;
+  }
+  const outer = Math.hypot(Math.max(0, Math.abs(x - 14) - 9), Math.max(0, Math.abs(y - 19) - 6));
+  const outline = outer <= 4 && outer >= 1.8;
+  return (outline || nearLine(x, y, [7, 15], [12, 19], 1.3)
+    || nearLine(x, y, [12, 19], [7, 23], 1.3) || nearLine(x, y, [15, 24], [21, 24], 1.3)) ? 255 : 0;
+}
+
+const marks = Object.fromEntries((["codex", "cursor", "antigravity"] as const).map((provider) =>
+  [provider, Buffer.from(Array.from({ length: markWidth * height }, (_, index) => {
+    const x = index % markWidth, y = Math.floor(index / markWidth);
+    return Math.round(([0.25, 0.75].flatMap((dx) => [0.25, 0.75].map((dy) => markAlpha(provider, x + dx, y + dy)))
+      .reduce((sum, alpha) => sum + alpha, 0)) / 4);
+  }))])) as Record<AccountQuotaProvider, Buffer>;
+
+const glyphs = new Map(Object.entries(quotaGlyphAtlas).map(([char, [width, data]]) =>
+  [char, { width: Number(width), alpha: Buffer.from(data, "base64") }]));
+
+export function quotaTrayBitmap(groups: QuotaMenuGroup[]) {
+  if (!groups.length) return null;
+  const runs = groups.map(({ provider, columns }) => ({
+    mark: marks[provider],
+    columns: columns.map((column) => {
+      const rows = (["top", "bottom", "center"] as const).flatMap((slot) => {
+        const text = column[slot];
+        if (!text) return [];
+        const letters = [...text].flatMap((char) => glyphs.get(char) ?? []);
+        const width = letters.reduce((sum, letter) => sum + letter.width, 0);
+        const y = slot === "center" ? 10 : slot === "top" ? 1 : 19;
+        return [{ letters, width, y }];
+      });
+      return { rows, width: Math.max(0, ...rows.map((row) => row.width)) };
+    }),
+  }));
+  const width = runs.reduce((sum, group) => sum + markWidth + markGap
+    + group.columns.reduce((total, column) => total + column.width, 0)
+    + Math.max(0, group.columns.length - 1) * columnGap, 0) + (runs.length - 1) * groupGap;
   const pixels = Buffer.alloc(width * height * 4);
-  for (let y = 0; y < height; y++) base.copy(pixels, y * width * 4, y * baseWidth * 4, (y + 1) * baseWidth * 4);
 
-  // The template alpha mask adapts to both macOS appearances.
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < cubeWidth; x++) {
-      let alpha = 0;
-      for (const dx of [0.25, 0.75]) {
-        for (const dy of [0.25, 0.75]) {
-          alpha += faces.find((face) => contains(face.vertices, x + dx, y + dy))?.alpha ?? 0;
-        }
+  function blit(alpha: Buffer, w: number, h: number, x: number, y: number) {
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        pixels[((y + dy) * width + x + dx) * 4 + 3] = alpha[dy * w + dx];
       }
-      pixels[(y * width + cubeStart + x) * 4 + 3] = Math.round(alpha / 4);
     }
   }
 
+  let x = 0;
+  for (const { mark, columns } of runs) {
+    blit(mark, markWidth, height, x, 0);
+    x += markWidth + markGap;
+    for (const [i, column] of columns.entries()) {
+      for (const row of column.rows) {
+        let start = x + column.width - row.width;
+        for (const glyph of row.letters) {
+          blit(glyph.alpha, glyph.width, glyphHeight, start, row.y);
+          start += glyph.width;
+        }
+      }
+      x += column.width + (i < columns.length - 1 ? columnGap : 0);
+    }
+    x += groupGap;
+  }
   return { pixels, width, height };
 }

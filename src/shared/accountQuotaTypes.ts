@@ -18,6 +18,10 @@ export type AccountQuotaOverview = Record<AccountQuotaProvider, AccountQuotaRead
 export const ACCOUNT_QUOTA_PROVIDERS = ["codex", "cursor", "antigravity"] as const;
 export const MAX_QUOTA_MENU_ITEMS = 4;
 
+export type QuotaMenuColumn = { top?: string; bottom?: string; center?: string };
+export type QuotaMenuGroup = { provider: AccountQuotaProvider; columns: QuotaMenuColumn[] };
+export type QuotaMenuDisplay = { groups: QuotaMenuGroup[]; tooltip: string };
+
 export interface AccountQuotaMenuItem {
   provider: AccountQuotaProvider;
   windowId: string;

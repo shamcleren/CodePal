@@ -32,7 +32,7 @@ exit 1
 while IFS= read -r line; do
   case "$line" in
     *'"method":"initialize"'*) printf '%s\\n' '{"id":1,"result":{}}' ;;
-    *'"method":"account/rateLimits/read"'*) printf '%s\\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300}}}}' ;;
+    *'"method":"account/rateLimits/read"'*) printf '%s\\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300},"secondary":{"usedPercent":60,"windowDurationMins":10080}}}}' ;;
   esac
 done
 `, { mode: 0o755 });
@@ -55,11 +55,27 @@ done
     await expect(antigravity).toContainText(/75% left|剩余 75%/);
     await expect(antigravity).toContainText(/(?:^|\D)0% left|剩余 0%/);
     if (process.platform === "darwin") {
-      const pin = codex.getByRole("button", { name: /Pin to menu bar|固定到菜单栏/ });
+      const pin = codex.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*5h/ });
+      const weekly = codex.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*7d/ });
+      await weekly.click();
+      await expect(weekly).toHaveAttribute("aria-pressed", "true");
       await pin.click();
       await expect(pin).toHaveAttribute("aria-pressed", "true");
       const pins = JSON.parse(await fs.readFile(path.join(homeDir, "Library/Application Support/CodePal/quota-menu-pins.json"), "utf8"));
-      expect(pins).toEqual({ pins: [{ provider: "codex", windowId: "codex:primary", label: "Codex · 5h" }], cursorAllowed: false });
+      expect(pins).toEqual({ pins: [
+        { provider: "codex", windowId: "codex:secondary", label: "Codex · 7d" },
+        { provider: "codex", windowId: "codex:primary", label: "Codex · 5h" },
+      ], cursorAllowed: false });
+      await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
+      const strip = page.getByRole("button", { name: /View pinned subscription quotas|查看已固定的订阅额度/ });
+      await expect(strip).toBeVisible();
+      await expect(strip.locator(".pinned-quota-strip__column > span")).toHaveText(["80%", "40%"]);
+      await expect(strip).toHaveAttribute("title", /5h: 80%[\s\S]+7d: 40%/);
+      if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {
+        await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, "CodePal-session-quota-strip.png") });
+      }
+      await strip.click();
+      await expect(section).toBeVisible();
     }
 
     await expect(page.locator(".analytics-page__toolbar")).toHaveCount(0);

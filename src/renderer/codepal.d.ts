@@ -1,4 +1,4 @@
-import type { AccountQuotaMenuItem, AccountQuotaOverview } from "../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
 import type { AppSettings, AppSettingsPatch } from "../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../shared/analyticsTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
@@ -23,6 +23,8 @@ export type CodePalApi = {
   getSessions: () => Promise<SessionRecord[]>;
   clearSessionHistory: () => Promise<SessionRecord[]>;
   onSessions: (handler: (sessions: SessionRecord[]) => void) => () => void;
+  getQuotaMenuDisplay: () => Promise<QuotaMenuDisplay>;
+  onQuotaMenuDisplay: (handler: (display: QuotaMenuDisplay) => void) => () => void;
   getQuotaMenuPins: () => Promise<AccountQuotaMenuItem[]>;
   setQuotaMenuPins: (pins: AccountQuotaMenuItem[]) => Promise<AccountQuotaMenuItem[]>;
   getAccountQuotas: (refresh?: boolean) => Promise<AccountQuotaOverview>;

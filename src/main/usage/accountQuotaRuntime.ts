@@ -38,11 +38,13 @@ export function registerAccountQuotaIpc(options: {
     cursor: async () => cursorAllowed ? cursorReader.read(cursorAbort.signal) : { status: "official-dashboard", windows: [] },
   };
 
-  function publishMenu() {
-    if (!menuStarted) return;
+  function menuDisplay() {
     const readings = Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((provider) => [provider, cached[provider]?.data]));
-    const display = formatQuotaMenu(selections, readings, Date.now());
-    options.onMenuQuotaChange(display);
+    return formatQuotaMenu(selections, readings, Date.now());
+  }
+
+  function publishMenu() {
+    if (menuStarted) options.onMenuQuotaChange(menuDisplay());
   }
 
   async function getReading(provider: AccountQuotaProvider, maxAge: number) {
@@ -87,6 +89,7 @@ export function registerAccountQuotaIpc(options: {
     const values = await Promise.all(ACCOUNT_QUOTA_PROVIDERS.map((provider) => getReading(provider, refresh === true ? 10_000 : 60_000)));
     return Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((provider, i) => [provider, values[i]])) as AccountQuotaOverview;
   });
+  ipcMain.handle("codepal:get-quota-menu-display", menuDisplay);
   ipcMain.handle("codepal:get-quota-menu-pins", () => selections);
   ipcMain.handle("codepal:set-quota-menu-pins", (_event, value: unknown) => {
     const next = normalizeQuotaMenuItems(value);

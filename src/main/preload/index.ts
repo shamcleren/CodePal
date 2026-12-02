@@ -1,4 +1,4 @@
-import type { AccountQuotaMenuItem, AccountQuotaOverview } from "../../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppSettings, AppSettingsPatch } from "../../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../../shared/analyticsTypes";
@@ -39,6 +39,15 @@ contextBridge.exposeInMainWorld("codepal", {
     return () => {
       ipcRenderer.removeListener(channel, listener);
     };
+  },
+  getQuotaMenuDisplay() {
+    return ipcRenderer.invoke("codepal:get-quota-menu-display") as Promise<QuotaMenuDisplay>;
+  },
+  onQuotaMenuDisplay(handler: (display: QuotaMenuDisplay) => void) {
+    const channel = "codepal:quota-menu-display";
+    const listener = (_event: Electron.IpcRendererEvent, display: QuotaMenuDisplay) => handler(display);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
   },
   getQuotaMenuPins() {
     return ipcRenderer.invoke("codepal:get-quota-menu-pins") as Promise<AccountQuotaMenuItem[]>;

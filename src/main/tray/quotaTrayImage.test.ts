@@ -1,19 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { cursorQuotaTrayBitmap } from "./quotaTrayImage";
+import { quotaTrayBitmap } from "./quotaTrayImage";
 
-describe("Cursor menu status image", () => {
-  it("appends a compact provider mark without changing the original icon", () => {
-    const base = Buffer.alloc(38 * 38 * 4, 255);
-    const image = cursorQuotaTrayBitmap(base)!;
-    expect(image.height).toBe(38);
-    expect(image.width - 38).toBeLessThanOrEqual(38);
-    for (let row = 0; row < image.height; row++) {
-      const baseStart = row * 38 * 4;
-      const imageStart = row * image.width * 4;
-      expect(image.pixels.subarray(imageStart, imageStart + 38 * 4))
-        .toEqual(base.subarray(baseStart, baseStart + 38 * 4));
-    }
-    const centerAlpha = image.pixels[(18 * image.width + 59) * 4 + 3];
-    expect(centerAlpha).toBeGreaterThan(0);
+describe("quota menu image", () => {
+  it("stacks two readings in the width of the wider number instead of expanding the tray", () => {
+    const single = quotaTrayBitmap([{ provider: "antigravity", columns: [{ top: "100%" }] }])!;
+    const stacked = quotaTrayBitmap([{ provider: "antigravity", columns: [{ top: "100%", bottom: "61%" }] }])!;
+    expect(stacked.height).toBe(single.height);
+    expect(stacked.width).toBe(single.width);
+    const rowInk = (y: number) => stacked.pixels.subarray(y * stacked.width * 4, (y + 1) * stacked.width * 4)
+      .some((alpha, index) => index >= 33 * 4 && alpha !== 0);
+    expect(Array.from({ length: 18 }, (_, y) => y).some(rowInk)).toBe(true);
+    expect(Array.from({ length: 19 }, (_, y) => y + 19).some(rowInk)).toBe(true);
+  });
+
+  it("preserves distinct provider marks when the values match", () => {
+    const make = (provider: "codex" | "cursor" | "antigravity") =>
+      quotaTrayBitmap([{ provider, columns: [{ center: "61%" }] }])!.pixels.toString("base64");
+    expect(new Set([make("codex"), make("cursor"), make("antigravity")]).size).toBe(3);
   });
 });

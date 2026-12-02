@@ -96,7 +96,7 @@ if (requestedHomeDir) {
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let trayHasCursorMark = false;
+let trayQuotaImageKey = "[]";
 let accountQuotaRuntime: ReturnType<typeof registerAccountQuotaIpc> | undefined;
 let pendingExpirySweepTimer: ReturnType<typeof setInterval> | null = null;
 let sessionWatchers: ReturnType<typeof startSessionWatchers> | null = null;
@@ -238,14 +238,18 @@ function wireActionResponseIpc(
   });
   accountQuotaRuntime = registerAccountQuotaIpc({
     preferencesPath: path.join(app.getPath("userData"), "quota-menu-pins.json"),
-    onMenuQuotaChange: ({ title, tooltip, hasCursorPins }) => {
+    onMenuQuotaChange: (display) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("codepal:quota-menu-display", display);
+      }
       if (!tray || tray.isDestroyed()) return;
+      const { groups, tooltip } = display;
       if (process.platform === "darwin") {
-        if (hasCursorPins !== trayHasCursorMark) {
-          tray.setImage(createQuotaTrayIcon(hasCursorPins));
-          trayHasCursorMark = hasCursorPins;
+        const key = JSON.stringify(groups);
+        if (key !== trayQuotaImageKey) {
+          tray.setImage(createQuotaTrayIcon(groups));
+          trayQuotaImageKey = key;
         }
-        tray.setTitle(title, { fontType: "monospacedDigit" });
       }
       tray.setToolTip(tooltip);
     },
@@ -1177,7 +1181,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
           next.webContents.send("codepal:open-settings");
         },
       });
-      if (process.platform === "darwin") accountQuotaRuntime?.startMenu();
+      accountQuotaRuntime?.startMenu();
 
       pendingExpirySweepTimer = setInterval(sweepExpiredPendingActions, 1_000);
 

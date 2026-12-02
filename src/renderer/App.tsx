@@ -624,7 +624,7 @@ export function App() {
         {activeView === "sessions" ? (
           <SessionWorkspace rows={rows} historyVersion={historyStoreVersion} usageOverview={usageOverview}
             settings={appSettings.display} onRespond={handleRespond} jumpToSessionId={jumpToSessionId}
-            onJump={setJumpToSessionId} />
+            onJump={setJumpToSessionId} onOpenQuotas={() => setActiveView("quotas")} />
         ) : activeView === "quotas" ? (
           <div className="workspace-quota-page"><AccountQuotaDashboard standalone /></div>
         ) : activeView === "analytics" ? (

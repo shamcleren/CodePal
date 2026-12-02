@@ -6,6 +6,7 @@ import { attentionCount, deriveWorkItems } from "../../shared/workItems";
 import { useI18n } from "../i18n";
 import { AttentionBanner } from "./AttentionBanner";
 import { SessionList } from "./SessionList";
+import { PinnedQuotaStrip } from "./PinnedQuotaStrip";
 import { StatusBar } from "./StatusBar";
 import { UsageStatusStrip } from "./UsageStatusStrip";
 import type { ComponentProps } from "react";
@@ -14,7 +15,7 @@ type Filter = "all" | "running" | "attention";
 const needsAttention = (row: MonitorSessionRow) => row.status === "waiting" || row.status === "error" || row.pendingCount > 0;
 
 export function SessionWorkspace({
-  rows, historyVersion, usageOverview, settings, onRespond, jumpToSessionId, onJump,
+  rows, historyVersion, usageOverview, settings, onRespond, jumpToSessionId, onJump, onOpenQuotas,
 }: {
   rows: MonitorSessionRow[];
   historyVersion: number;
@@ -23,6 +24,7 @@ export function SessionWorkspace({
   onRespond: ComponentProps<typeof SessionList>["onRespond"];
   jumpToSessionId?: string;
   onJump: (id: string) => void;
+  onOpenQuotas: () => void;
 }) {
   const i18n = useI18n();
   const zh = i18n.locale.startsWith("zh");
@@ -58,10 +60,11 @@ export function SessionWorkspace({
 
   return (
     <>
-      <header className="workspace-page-heading">
+      <header className="workspace-page-heading workspace-session-heading">
         <div><p className="workspace-kicker">{zh ? "实时活动" : "Live activity"}</p>
         <h2>{i18n.t("nav.sessions")}</h2>
         <p>{zh ? "查看项目进展，找到需要你的会话。" : "See what is running and what needs you."}</p></div>
+        <PinnedQuotaStrip onOpenQuotas={onOpenQuotas} />
       </header>
       <div className="workspace-session-tools">
         <div className="workspace-segmented" role="group" aria-label={zh ? "按状态筛选" : "Filter by status"}>

@@ -22,7 +22,7 @@
 
 ## 查看订阅额度
 
-在 CodePal 工作台的「订阅额度」查看 Codex、Cursor、Antigravity 的剩余额度和重置时间。点击「固定」可把额度窗口放到 macOS 菜单栏，单行显示剩余百分比，悬停查看完整名称。「分析」单独展示基于本地记录的 Token 和估算成本。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
+在 CodePal 工作台的「订阅额度」查看 Codex、Cursor、Antigravity 的剩余额度和重置时间。点击「固定」可在会话页顶部和 macOS 菜单栏同时显示该额度，只显示供应商图标与剩余百分比，5 小时在上、7 天在下，悬停查看完整名称。「分析」单独展示基于本地记录的 Token 和估算成本。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
 
 - Codex：使用已登录的官方 Codex CLI 的本地 App Server。
 - Cursor：可在额度卡授权复用官方 CLI 登录，直读 Cursor 客户端的原生账期额度（非公开接口）。CodePal 不存令牌、不发模型请求，不依赖 Magpie。

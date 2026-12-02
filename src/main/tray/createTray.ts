@@ -1,5 +1,6 @@
 import { Menu, Tray, nativeImage } from "electron";
-import { cursorQuotaTrayBitmap } from "./quotaTrayImage";
+import { quotaTrayBitmap } from "./quotaTrayImage";
+import type { QuotaMenuGroup } from "../../shared/accountQuotaTypes";
 
 /** 38px @2x 黑色模板图，适合 macOS Tray 自动跟随明暗主题 */
 const TRAY_TEMPLATE_PNG = Buffer.from(
@@ -18,11 +19,9 @@ function createTrayIcon() {
   return icon;
 }
 
-export function createQuotaTrayIcon(hasCursorPins: boolean) {
-  const base = createTrayIcon();
-  if (!hasCursorPins) return base;
-  const result = cursorQuotaTrayBitmap(base.toBitmap({ scaleFactor: 2 }));
-  if (!result) return base;
+export function createQuotaTrayIcon(groups: QuotaMenuGroup[]) {
+  const result = quotaTrayBitmap(groups);
+  if (!result) return createTrayIcon();
   const icon = nativeImage.createFromBitmap(result.pixels, {
     width: result.width, height: result.height, scaleFactor: 2,
   });

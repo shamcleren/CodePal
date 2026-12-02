@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeQuotaMenuItems } from "../../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem } from "../../shared/accountQuotaTypes";
 import { formatQuotaMenu } from "./accountQuotaMenu";
 
 describe("quota menu pins", () => {
@@ -7,44 +8,46 @@ describe("quota menu pins", () => {
     const item = { provider: "codex", windowId: "codex:primary", label: "Five hour" };
     expect(normalizeQuotaMenuItems([item, item, { ...item, provider: "unknown" }, { ...item, windowId: "../../../a" }, ...Array.from({ length: 8 }, (_, i) => ({ ...item, windowId: `window:${i}` }))])).toHaveLength(4);
   });
-  it("distinguishes zero from unavailable readings and expired windows", () => {
-    const pins = normalizeQuotaMenuItems([
-      { provider: "codex", windowId: "codex:primary", label: "Codex · 5h" },
-      { provider: "cursor", windowId: "included", label: "Included" },
-      { provider: "antigravity", windowId: "gemini-weekly", label: "Gemini weekly" },
-    ]);
+
+  it("puts a pool's 5h above 7d even when pinned in reverse, without merging different pools", () => {
+    const pins: AccountQuotaMenuItem[] = [
+      { provider: "antigravity", windowId: "gemini-weekly", label: "Gemini Models · Weekly Limit Remaining" },
+      { provider: "antigravity", windowId: "3p-5h", label: "Claude and GPT · Five Hour Limit Remaining" },
+      { provider: "antigravity", windowId: "gemini-5h", label: "Gemini Models · Five Hour Limit Remaining" },
+      { provider: "cursor", windowId: "other-models", label: "Other Models" },
+    ];
     const display = formatQuotaMenu(pins, {
-      codex: { status: "ready", windows: [{ id: "codex:primary", label: "Codex · 5h", remainingPercent: 0 }] },
+      antigravity: { status: "ready", windows: [
+        { ...pins[0], id: "gemini-weekly", remainingPercent: 49 },
+        { ...pins[1], id: "3p-5h", remainingPercent: 90, resetAt: 99 },
+        { ...pins[2], id: "gemini-5h", remainingPercent: 0 },
+      ] },
       cursor: { status: "official-dashboard", windows: [] },
-      antigravity: { status: "ready", windows: [{ id: "gemini-weekly", label: "Gemini weekly", remainingPercent: 90, resetAt: 99 }] },
     }, 100);
-    expect(display.title).toBe("—   CX5h 0%   AGG7d —");
-    expect(display.hasCursorPins).toBe(true);
+    expect(display.groups).toEqual([
+      { provider: "antigravity", columns: [{ top: "0%", bottom: "49%" }, { top: "—" }] },
+      { provider: "cursor", columns: [{ center: "—" }] },
+    ]);
+    expect(display.tooltip.split("\n").slice(1)).toEqual([
+      "Antigravity · Gemini Models · Five Hour Limit Remaining: 0%",
+      "Antigravity · Gemini Models · Weekly Limit Remaining: 49%",
+      "Antigravity · Claude and GPT · Five Hour Limit Remaining: —",
+      "Cursor · Other Models: —",
+    ]);
   });
 
-  it("puts Cursor percentages inline before the other windows, with their full labels in the tooltip", () => {
-    const pins = normalizeQuotaMenuItems([
-      { provider: "codex", windowId: "weekly", label: "Weekly" },
-      { provider: "cursor", windowId: "included", label: "Cursor Models" },
-      { provider: "cursor", windowId: "other", label: "Other Models" },
-    ]);
-    const display = formatQuotaMenu(pins, {
-      cursor: { status: "ready", windows: [
-        { id: "included", label: "Cursor Models", remainingPercent: 100 },
-        { id: "other", label: "Other Models", remainingPercent: 61 },
-      ] },
-      codex: { status: "ready", windows: [{ id: "weekly", label: "Weekly", remainingPercent: 15 }] },
-    }, 100);
-    expect(display.title).toBe("100% / 61%   CX7d 15%");
-    expect(display.tooltip.split("\n").slice(1)).toEqual([
-      "cursor · Cursor Models: 100%",
-      "cursor · Other Models: 61%",
-      "codex · Weekly: 15%",
-    ]);
+  it("stacks distinct Cursor model allowances without treating them as time windows", () => {
+    const pins: AccountQuotaMenuItem[] = [
+      { provider: "cursor", windowId: "other-models", label: "Other Models" },
+      { provider: "cursor", windowId: "cursor-models", label: "Cursor Models" },
+    ];
+    expect(formatQuotaMenu(pins, { cursor: { status: "ready", windows: [
+      { id: "other-models", label: "Other Models", remainingPercent: 61 },
+      { id: "cursor-models", label: "Cursor Models", remainingPercent: 100 },
+    ] } }, 100).groups).toEqual([{ provider: "cursor", columns: [{ top: "100%", bottom: "61%" }] }]);
   });
 
   it("falls back to the app icon alone when nothing is pinned", () => {
-    expect(formatQuotaMenu([], {}, 100)).toEqual({ title: "", tooltip: "CodePal", hasCursorPins: false });
+    expect(formatQuotaMenu([], {}, 100)).toEqual({ groups: [], tooltip: "CodePal" });
   });
-
 });

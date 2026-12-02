@@ -1,29 +1,71 @@
-import type { AccountQuotaMenuItem, AccountQuotaReading } from "../../shared/accountQuotaTypes";
+import type {
+  AccountQuotaMenuItem, AccountQuotaProvider, AccountQuotaReading, QuotaMenuColumn, QuotaMenuDisplay,
+} from "../../shared/accountQuotaTypes";
+const providerNames = { codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" } as const;
 
-const providerLabels = { codex: "CX", cursor: "CU", antigravity: "AG" } as const;
+function placement({ provider, windowId, label }: AccountQuotaMenuItem) {
+  if (provider === "cursor" && (windowId === "cursor-models" || windowId === "other-models")) {
+    return { pool: "model-breakdown", slot: windowId === "cursor-models" ? "top" : "bottom" } as const;
+  }
+  const separator = label.lastIndexOf(" · ");
+  const period = (separator < 0 ? label : label.slice(separator + 3)).toLowerCase();
+  const pool = provider === "codex" ? windowId.replace(/:(?:primary|secondary)$/, "")
+    : separator >= 0 ? label.slice(0, separator) : windowId;
+  if (/\b(?:5h|five[ -]hour)\b/.test(period)) return { pool, slot: "top" } as const;
+  if (/\b(?:7d|weekly|seven[ -]day)\b/.test(period)) return { pool, slot: "bottom" } as const;
+  return { pool: windowId, slot: "center" } as const;
+}
+
+type PinDisplay = { value: string; detail: string };
+type PinColumn = Partial<Record<keyof QuotaMenuColumn, PinDisplay>>;
 
 export function formatQuotaMenu(
   items: AccountQuotaMenuItem[],
-  readings: Partial<Record<AccountQuotaMenuItem["provider"], AccountQuotaReading>>,
+  readings: Partial<Record<AccountQuotaProvider, AccountQuotaReading>>,
   now: number,
-): { title: string; tooltip: string; hasCursorPins: boolean } {
-  const parts = items.map(({ provider, windowId, label }) => {
+): QuotaMenuDisplay {
+  const providers = new Map<AccountQuotaProvider, Map<string, PinColumn[]>>();
+  for (const item of items) {
+    const { provider, windowId, label } = item;
     const reading = readings[provider];
     const row = reading?.status === "ready" ? reading.windows.find((entry) => entry.id === windowId) : undefined;
-    const number = row && (row.resetAt === undefined || row.resetAt > now) && Number.isFinite(row.remainingPercent)
+    const value = row && (row.resetAt === undefined || row.resetAt > now)
+        && Number.isFinite(row.remainingPercent) && row.remainingPercent >= 0 && row.remainingPercent <= 100
       ? `${Math.round(row.remainingPercent)}%` : "—";
-    const id = `${windowId} ${label}`.toLowerCase();
-    const pool = provider === "antigravity" ? (/gemini/.test(id) ? "G" : /3p|claude/.test(id) ? "C" : "") : "";
-    const period = /weekly|\b7d\b/.test(id) ? "7d" : /five[ -]?hour|\b5h\b/.test(id) ? "5h" : "";
-    return { provider, number, short: `${providerLabels[provider]}${pool}${period} ${number}`, long: `${provider} · ${label}: ${number}` };
-  });
-  // The Cursor mark is part of the leading image, so its readings come first.
-  const cursor = parts.filter((part) => part.provider === "cursor");
-  const others = parts.filter((part) => part.provider !== "cursor");
-  const cursorTitle = cursor.map((part) => part.number).join(" / ");
-  return {
-    title: [...(cursorTitle ? [cursorTitle] : []), ...others.map((part) => part.short)].join("   "),
-    hasCursorPins: cursor.length > 0,
-    tooltip: ["CodePal", ...[...cursor, ...others].map((part) => part.long)].join("\n"),
-  };
+    const activeLabel = row?.label ?? label;
+    const { pool, slot } = placement({ ...item, label: activeLabel });
+    const pools = providers.get(provider) ?? new Map<string, PinColumn[]>();
+    providers.set(provider, pools);
+    const columns = pools.get(pool) ?? [];
+    pools.set(pool, columns);
+    let column = columns.find((candidate) => !candidate[slot] && !candidate.center && slot !== "center");
+    if (!column) {
+      column = {};
+      columns.push(column);
+    }
+    column[slot] = { value, detail: `${providerNames[provider]} · ${activeLabel}: ${value}` };
+  }
+
+  const details: string[] = [];
+  const groups: QuotaMenuDisplay["groups"] = [];
+  for (const [provider, pools] of providers) {
+    const breakdown = provider === "cursor" ? pools.get("model-breakdown")?.[0] : undefined;
+    if (breakdown && !(breakdown.top && breakdown.bottom)) {
+      breakdown.center = breakdown.top ?? breakdown.bottom;
+      delete breakdown.top;
+      delete breakdown.bottom;
+    }
+    const columns = [...pools.values()].flat().map((entries) => {
+      const column: QuotaMenuColumn = {};
+      for (const slot of ["top", "bottom", "center"] as const) {
+        const reading = entries[slot];
+        if (!reading) continue;
+        column[slot] = reading.value;
+        details.push(reading.detail);
+      }
+      return column;
+    });
+    groups.push({ provider, columns });
+  }
+  return { groups, tooltip: ["CodePal", ...details].join("\n") };
 }
