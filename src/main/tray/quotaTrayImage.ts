@@ -2,12 +2,12 @@ import type { AccountQuotaProvider, QuotaMenuGroup } from "../../shared/accountQ
 import { quotaGlyphAtlas } from "./quotaGlyphAtlas";
 import { quotaProviderMarks } from "./quotaProviderMarks";
 
-const height = 38;
-const glyphHeight = 17;
-const markWidth = 28;
-const markGap = 5;
-const columnGap = 6;
-const groupGap = 16;
+const height = 46;
+const markWidth = 32;
+const markGap = 7;
+const columnGap = 9;
+const groupGap = 21;
+const glyphHeight = { stacked: 21, single: 28 } as const;
 
 const marks = {
   codex: Buffer.from(quotaProviderMarks.codex, "base64"),
@@ -15,21 +15,29 @@ const marks = {
   antigravity: Buffer.from(quotaProviderMarks.antigravity, "base64"),
 } satisfies Record<AccountQuotaProvider, Buffer>;
 
-const glyphs = new Map(Object.entries(quotaGlyphAtlas).map(([char, [width, data]]) =>
-  [char, { width: Number(width), alpha: Buffer.from(data, "base64") }]));
+function decodeAtlas(atlas: typeof quotaGlyphAtlas.stacked | typeof quotaGlyphAtlas.single) {
+  return new Map(Object.entries(atlas).map(([char, [width, data]]) =>
+    [char, { width: Number(width), alpha: Buffer.from(data, "base64") }]));
+}
+
+const glyphs = {
+  stacked: decodeAtlas(quotaGlyphAtlas.stacked),
+  single: decodeAtlas(quotaGlyphAtlas.single),
+};
 
 export function quotaTrayBitmap(groups: QuotaMenuGroup[]) {
   if (!groups.length) return null;
   const runs = groups.map(({ provider, columns }) => ({
     mark: marks[provider],
     columns: columns.map((column) => {
-      const rows = (["top", "bottom", "center"] as const).flatMap((slot) => {
-        const text = column[slot];
-        if (!text) return [];
-        const letters = [...text].flatMap((char) => glyphs.get(char) ?? []);
+      const values = [column.top, column.bottom, column.center].filter((value): value is string => Boolean(value));
+      const style = values.length > 1 ? "stacked" : "single";
+      const rowHeight = glyphHeight[style];
+      const rows = values.map((text, i) => {
+        const letters = [...text].flatMap((char) => glyphs[style].get(char) ?? []);
         const width = letters.reduce((sum, letter) => sum + letter.width, 0);
-        const y = slot === "center" ? 10 : slot === "top" ? 1 : 19;
-        return [{ letters, width, y }];
+        const y = style === "single" ? (height - rowHeight) / 2 : 1 + i * 23;
+        return { letters, width, y, height: rowHeight };
       });
       return { rows, width: Math.max(0, ...rows.map((row) => row.width)) };
     }),
@@ -55,7 +63,7 @@ export function quotaTrayBitmap(groups: QuotaMenuGroup[]) {
       for (const row of column.rows) {
         let start = x;
         for (const glyph of row.letters) {
-          blit(glyph.alpha, glyph.width, glyphHeight, start, row.y);
+          blit(glyph.alpha, glyph.width, row.height, start, row.y);
           start += glyph.width;
         }
       }
