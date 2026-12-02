@@ -1,3 +1,4 @@
+import type { AccountQuotaOverview } from "../shared/accountQuotaTypes";
 import type { AppSettings, AppSettingsPatch, ProviderGatewayConfig } from "../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../shared/analyticsTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
@@ -35,6 +36,9 @@ export type CodePalApi = {
   getSessions: () => Promise<SessionRecord[]>;
   clearSessionHistory: () => Promise<SessionRecord[]>;
   onSessions: (handler: (sessions: SessionRecord[]) => void) => () => void;
+  getAccountQuotas: (refresh?: boolean) => Promise<AccountQuotaOverview>;
+  openCursorQuotaLogin: () => Promise<void>;
+  openAntigravityCliDocs: () => Promise<void>;
   getUsageOverview: () => Promise<UsageOverview>;
   getTokenStats: (startMs: number, endMs: number, agent?: string) => Promise<TokenStatsResult>;
   getTokenTrend: (

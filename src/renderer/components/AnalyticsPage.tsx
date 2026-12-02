@@ -10,6 +10,7 @@ import { AnalyticsLineChart } from "./AnalyticsLineChart";
 import type { TrendGroupMode } from "./AnalyticsLineChart";
 import { ModelPricingTrendChart } from "./ModelPricingTrendChart";
 import { UsageStatusStrip } from "./UsageStatusStrip";
+import { AccountQuotaDashboard } from "./AccountQuotaDashboard";
 import { formatPricingChangeNotice } from "../pricingNotice";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 
@@ -583,6 +584,8 @@ export function AnalyticsPage({
           <UsageStatusStrip overview={usageOverview ?? null} settings={usageDisplaySettings} />
         </div>
       ) : null}
+
+      <AccountQuotaDashboard />
 
       <div className="analytics-page__toolbar">
         <div className="analytics-page__range-group">

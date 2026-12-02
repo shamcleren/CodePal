@@ -1,0 +1,9 @@
+.account-quotas { display: grid; gap: 12px; margin-block: 10px 18px; }
+.account-quotas__header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.account-quotas h3, .account-quotas h4, .account-quotas p { margin: 0; }
+.account-quotas p, .account-quotas small { opacity: .77; }
+.account-quotas__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 8px; }
+.account-quotas__card { min-width: 0; border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 10px; padding: 10px; display: grid; align-content: start; gap: 6px; }
+.account-quotas__window { display: grid; gap: 2px; margin-top: 4px; overflow-wrap: anywhere; }
+.account-quotas meter { width: 100%; height: 9px; }
+.account-quotas button { white-space: normal; }

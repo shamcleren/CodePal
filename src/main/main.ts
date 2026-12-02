@@ -62,6 +62,7 @@ import { createUsageSnapshotCache, hydrateUsageStoreFromCache } from "./usage/us
 import { tokenUsageWriteFromUsageSnapshot } from "./usage/usageSnapshotTokenUsage";
 import { createCodeBuddyQuotaRuntime } from "./usage/codebuddyQuotaRuntime";
 import { createUsageStore } from "./usage/usageStore";
+import { registerAccountQuotaIpc } from "./usage/accountQuotaRuntime";
 import {
   scheduleMacShipItKickstart,
   schedulePendingMacShipItKickstart,
@@ -348,6 +349,7 @@ function wireActionResponseIpc(
     sessionBroadcastScheduler.request();
     return sessions;
   });
+  registerAccountQuotaIpc();
   ipcMain.handle("codepal:get-usage-overview", () => {
     return usageOverviewForRenderer(currentHistoryStore);
   });

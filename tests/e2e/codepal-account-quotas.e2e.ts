@@ -1,0 +1,63 @@
+import { expect, test } from "@playwright/test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { startActionResponseCollector } from "./helpers/actionResponseServer";
+import { launchCodePal } from "./helpers/launchCodePal";
+import { canListen } from "./helpers/probeNetwork";
+
+test("reads quota through Electron and keeps it separate from token analytics", async () => {
+  test.skip(!(await canListen()));
+  const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "codepal-quota-home-"));
+  const bin = path.join(homeDir, "bin");
+  const reset = new Date(Date.now() + 60_000).toISOString();
+  const fixture = JSON.stringify({
+    status: "SUCCESS", num_turns: 0,
+    command: { name: "usage", data: { groups: [
+      { name: "Gemini Models", buckets: [{ id: "gemini", name: "Weekly", remaining_fraction: 0.75, reset_time: reset }] },
+      { name: "Claude and GPT", buckets: [{ id: "3p", name: "Weekly", remaining_fraction: 0, reset_time: reset }] },
+    ] } },
+  });
+  await fs.mkdir(bin);
+  await fs.writeFile(path.join(bin, "agy"), `#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = --version ]; then printf '1.5.12\\n'; exit 0; fi
+if [ "$#" = 4 ] && [ "$1" = -p ] && [ "$2" = /usage ] && [ "$3" = --output-format ] && [ "$4" = json ]; then
+  printf '%s\\n' '${fixture}'
+  exit 0
+fi
+exit 1
+`, { mode: 0o755 });
+  await fs.writeFile(path.join(bin, "codex"), `#!/bin/sh
+[ "$*" = "app-server --listen stdio://" ] || exit 1
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"initialize"'*) printf '%s\\n' '{"id":1,"result":{}}' ;;
+    *'"method":"account/rateLimits/read"'*) printf '%s\\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300}}}}' ;;
+  esac
+done
+`, { mode: 0o755 });
+  const collector = await startActionResponseCollector();
+  let codepal: Awaited<ReturnType<typeof launchCodePal>> | undefined;
+  try {
+    codepal = await launchCodePal({
+      actionResponseTarget: collector.responseTarget,
+      homeDir,
+      extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` },
+    });
+    const page = await codepal.app.firstWindow();
+    await page.getByRole("button", { name: /Analytics|分析/ }).click();
+    const section = page.getByRole("region", { name: /Subscription quotas|订阅额度/ });
+    const codex = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Codex", exact: true }) });
+    const cursor = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Cursor", exact: true }) });
+    const antigravity = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Antigravity", exact: true }) });
+    await expect(codex).toContainText(/80% left|剩余 80%/);
+    await expect(cursor.getByRole("button", { name: /Sign in to Cursor|登录 Cursor/ })).toBeVisible();
+    await expect(antigravity).toContainText(/75% left|剩余 75%/);
+    await expect(antigravity).toContainText(/(?:^|\D)0% left|剩余 0%/);
+    await expect(page.locator(".analytics-page__toolbar")).toBeVisible();
+  } finally {
+    await codepal?.close();
+    await collector.close();
+    await fs.rm(homeDir, { recursive: true, force: true });
+  }
+});

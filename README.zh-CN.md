@@ -20,6 +20,14 @@
 
 ---
 
+## 查看订阅额度
+
+在 CodePal 的「分析」页查看 Codex、Cursor、Antigravity 的订阅额度。额度与下方基于本地记录的 Token／估算成本统计分开。打开页面会查询一次，也可以手动刷新；额度读取不走 Provider Gateway。
+
+- Codex：使用已登录的官方 Codex CLI 的本地 App Server。
+- Cursor：点击「登录 Cursor」进入官网，在 CodePal 的独立浏览窗口里登录；关闭窗口后刷新。不导入其他浏览器或 Cursor 客户端的凭据。当前用量来源是官网接口，不是 Cursor 的公开 API；接口不返回额度时，面板不会估算。
+- Antigravity：安装新版[官方 CLI](https://antigravity.google/docs/cli-getting-started)，运行 `agy` 登录与桌面应用相同的 Google 账号，再刷新。CodePal 调用官方只读 `/usage`，不发模型请求，不读取或转交 Google 凭据。
+
 ## 为什么是 CodePal
 
 同时跑多个 AI 编码代理，注意力就会开始割裂：

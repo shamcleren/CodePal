@@ -1,3 +1,4 @@
+import type { AccountQuotaOverview } from "../../shared/accountQuotaTypes";
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppSettings, AppSettingsPatch, ProviderGatewayConfig } from "../../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../../shared/analyticsTypes";
@@ -51,6 +52,15 @@ contextBridge.exposeInMainWorld("codepal", {
     return () => {
       ipcRenderer.removeListener(channel, listener);
     };
+  },
+  getAccountQuotas(refresh = false) {
+    return ipcRenderer.invoke("codepal:get-account-quotas", refresh) as Promise<AccountQuotaOverview>;
+  },
+  openCursorQuotaLogin() {
+    return ipcRenderer.invoke("codepal:open-cursor-quota-login") as Promise<void>;
+  },
+  openAntigravityCliDocs() {
+    return ipcRenderer.invoke("codepal:open-antigravity-cli-docs") as Promise<void>;
   },
   getUsageOverview() {
     return ipcRenderer.invoke("codepal:get-usage-overview") as Promise<UsageOverview>;
