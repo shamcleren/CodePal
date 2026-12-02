@@ -28,12 +28,11 @@ describe("quota menu pins", () => {
       { provider: "antigravity", columns: [{ top: "0%", bottom: "49%" }, { top: "—" }] },
       { provider: "cursor", columns: [{ center: "—" }] },
     ]);
-    expect(display.tooltip.split("\n").slice(1)).toEqual([
-      "Antigravity · Gemini Models · Five Hour Limit Remaining: 0%",
-      "Antigravity · Gemini Models · Weekly Limit Remaining: 49%",
-      "Antigravity · Claude and GPT · Five Hour Limit Remaining: —",
-      "Cursor · Other Models: —",
-    ]);
+    expect(display.providerDetails.antigravity).toMatch(
+      /Antigravity\nGemini Models · Five Hour Limit Remaining: 0% remaining\nGemini Models · Weekly Limit Remaining: 49% remaining\nClaude and GPT · Five Hour Limit Remaining: Reset passed.* · Resets /,
+    );
+    expect(display.providerDetails.cursor).toBe("Cursor\nOther Models: See the official usage dashboard");
+    expect(display.tooltip).toBe(`${display.providerDetails.antigravity}\n\n${display.providerDetails.cursor}`);
   });
 
   it("stacks distinct Cursor model allowances without treating them as time windows", () => {
@@ -47,7 +46,16 @@ describe("quota menu pins", () => {
     ] } }, 100).groups).toEqual([{ provider: "cursor", columns: [{ top: "100%", bottom: "61%" }] }]);
   });
 
+  it("shows renewal and when the reading was last checked without substituting missing timestamps", () => {
+    const reading = { status: "ready" as const, checkedAt: 100, windows: [
+      { id: "codex:primary", label: "Codex · 7d", remainingPercent: 15, resetAt: 200 },
+    ] };
+    const display = formatQuotaMenu([{ provider: "codex", windowId: "codex:primary", label: "Codex · 7d" }],
+      { codex: reading }, 150, "zh-CN");
+    expect(display.tooltip).toMatch(/^Codex\n7d: 剩余 15% · 重置 .+\n最近读取 .+$/);
+  });
+
   it("falls back to the app icon alone when nothing is pinned", () => {
-    expect(formatQuotaMenu([], {}, 100)).toEqual({ groups: [], tooltip: "CodePal" });
+    expect(formatQuotaMenu([], {}, 100)).toEqual({ groups: [], providerDetails: {}, tooltip: "CodePal" });
   });
 });

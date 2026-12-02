@@ -11,6 +11,7 @@ const refreshInterval = 5 * 60_000;
 
 export function registerAccountQuotaIpc(options: {
   preferencesPath: string;
+  locale: () => "zh-CN" | "en";
   onMenuQuotaChange: (display: ReturnType<typeof formatQuotaMenu>) => void;
 }) {
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -40,7 +41,7 @@ export function registerAccountQuotaIpc(options: {
 
   function menuDisplay() {
     const readings = Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((provider) => [provider, cached[provider]?.data]));
-    return formatQuotaMenu(selections, readings, Date.now());
+    return formatQuotaMenu(selections, readings, Date.now(), options.locale());
   }
 
   function publishMenu() {

@@ -1,7 +1,25 @@
 import type {
   AccountQuotaMenuItem, AccountQuotaProvider, AccountQuotaReading, QuotaMenuColumn, QuotaMenuDisplay,
 } from "../../shared/accountQuotaTypes";
-const providerNames = { codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" } as const;
+import { QUOTA_PROVIDER_NAMES } from "../../shared/accountQuotaTypes";
+
+const dates = {
+  "zh-CN": new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" }),
+  en: new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }),
+};
+
+function unavailableReason(status: AccountQuotaReading["status"] | undefined, zh: boolean) {
+  if (status === "install") return zh ? "未检测到官方工具" : "Official tool not found";
+  if (status === "upgrade") return zh ? "官方工具需更新" : "Official tool needs an update";
+  if (status === "sign-in" || status === "cursor-auth-required") return zh ? "需要登录或授权" : "Sign-in or permission required";
+  if (status === "official-dashboard") return zh ? "请到官方用量页查看" : "See the official usage dashboard";
+  return zh ? "暂未读到额度" : "Quota unavailable";
+}
+
+function localTime(value: number | undefined, locale: keyof typeof dates) {
+  return value !== undefined && Number.isFinite(new Date(value).getTime()) ? dates[locale].format(value) : undefined;
+}
+
 
 function placement({ provider, windowId, label }: AccountQuotaMenuItem) {
   if (provider === "cursor" && (windowId === "cursor-models" || windowId === "other-models")) {
@@ -23,7 +41,9 @@ export function formatQuotaMenu(
   items: AccountQuotaMenuItem[],
   readings: Partial<Record<AccountQuotaProvider, AccountQuotaReading>>,
   now: number,
+  locale: keyof typeof dates = "en",
 ): QuotaMenuDisplay {
+  const zh = locale === "zh-CN";
   const providers = new Map<AccountQuotaProvider, Map<string, PinColumn[]>>();
   for (const item of items) {
     const { provider, windowId, label } = item;
@@ -43,10 +63,18 @@ export function formatQuotaMenu(
       column = {};
       columns.push(column);
     }
-    column[slot] = { value, detail: `${providerNames[provider]} · ${activeLabel}: ${value}` };
+    const providerName = QUOTA_PROVIDER_NAMES[provider];
+    const windowName = activeLabel.startsWith(`${providerName} · `) ? activeLabel.slice(providerName.length + 3) : activeLabel;
+    const reset = localTime(row?.resetAt, locale);
+    const expired = row?.resetAt !== undefined && row.resetAt <= now;
+    const remaining = value === "—"
+      ? expired ? (zh ? "已到重置时间，等待刷新" : "Reset passed; waiting for a fresh reading") : unavailableReason(reading?.status, zh)
+      : zh ? `剩余 ${value}` : `${value} remaining`;
+    const detail = `${windowName}: ${remaining}${reset ? (zh ? ` · 重置 ${reset}` : ` · Resets ${reset}`) : ""}`;
+    column[slot] = { value, detail };
   }
 
-  const details: string[] = [];
+  const providerDetails: QuotaMenuDisplay["providerDetails"] = {};
   const groups: QuotaMenuDisplay["groups"] = [];
   for (const [provider, pools] of providers) {
     const breakdown = provider === "cursor" ? pools.get("model-breakdown")?.[0] : undefined;
@@ -55,6 +83,7 @@ export function formatQuotaMenu(
       delete breakdown.top;
       delete breakdown.bottom;
     }
+    const details: string[] = [];
     const columns = [...pools.values()].flat().map((entries) => {
       const column: QuotaMenuColumn = {};
       for (const slot of ["top", "bottom", "center"] as const) {
@@ -65,7 +94,10 @@ export function formatQuotaMenu(
       }
       return column;
     });
+    const checked = localTime(readings[provider]?.checkedAt, locale);
+    providerDetails[provider] = [QUOTA_PROVIDER_NAMES[provider], ...details,
+      ...(checked ? [zh ? `最近读取 ${checked}` : `Last checked ${checked}`] : [])].join("\n");
     groups.push({ provider, columns });
   }
-  return { groups, tooltip: ["CodePal", ...details].join("\n") };
+  return { groups, providerDetails, tooltip: groups.map(({ provider }) => providerDetails[provider]).join("\n\n") || "CodePal" };
 }

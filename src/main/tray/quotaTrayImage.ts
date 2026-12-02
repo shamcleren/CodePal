@@ -1,52 +1,19 @@
 import type { AccountQuotaProvider, QuotaMenuGroup } from "../../shared/accountQuotaTypes";
 import { quotaGlyphAtlas } from "./quotaGlyphAtlas";
+import { quotaProviderMarks } from "./quotaProviderMarks";
 
 const height = 38;
 const glyphHeight = 17;
 const markWidth = 28;
 const markGap = 5;
 const columnGap = 6;
-const groupGap = 11;
+const groupGap = 16;
 
-type Point = readonly [number, number];
-type Face = { vertices: readonly Point[]; alpha: number };
-const cube: Face[] = [
-  { vertices: [[14, 5], [27, 12], [14, 19], [1, 12]], alpha: 255 },
-  { vertices: [[1, 12], [14, 19], [14, 33], [1, 26]], alpha: 192 },
-  { vertices: [[14, 19], [27, 12], [27, 26], [14, 33]], alpha: 124 },
-];
-
-function inside({ vertices }: Face, x: number, y: number) {
-  return vertices.every(([x0, y0], i) => {
-    const [x1, y1] = vertices[(i + 1) % vertices.length];
-    return (x1 - x0) * (y - y0) >= (y1 - y0) * (x - x0);
-  });
-}
-
-function nearLine(x: number, y: number, a: Point, b: Point, radius: number) {
-  const dx = b[0] - a[0], dy = b[1] - a[1];
-  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
-  return (x - a[0] - t * dx) ** 2 + (y - a[1] - t * dy) ** 2 <= radius ** 2;
-}
-
-function markAlpha(provider: AccountQuotaProvider, x: number, y: number) {
-  if (provider === "cursor") return cube.find((face) => inside(face, x, y))?.alpha ?? 0;
-  if (provider === "antigravity") {
-    const center = 9 + 0.13 * (x - 14) ** 2;
-    return x >= 2 && x <= 26 && Math.abs(y - center) <= 2.2 * Math.hypot(1, 0.26 * (x - 14)) ? 255 : 0;
-  }
-  const outer = Math.hypot(Math.max(0, Math.abs(x - 14) - 9), Math.max(0, Math.abs(y - 19) - 6));
-  const outline = outer <= 4 && outer >= 1.8;
-  return (outline || nearLine(x, y, [7, 15], [12, 19], 1.3)
-    || nearLine(x, y, [12, 19], [7, 23], 1.3) || nearLine(x, y, [15, 24], [21, 24], 1.3)) ? 255 : 0;
-}
-
-const marks = Object.fromEntries((["codex", "cursor", "antigravity"] as const).map((provider) =>
-  [provider, Buffer.from(Array.from({ length: markWidth * height }, (_, index) => {
-    const x = index % markWidth, y = Math.floor(index / markWidth);
-    return Math.round(([0.25, 0.75].flatMap((dx) => [0.25, 0.75].map((dy) => markAlpha(provider, x + dx, y + dy)))
-      .reduce((sum, alpha) => sum + alpha, 0)) / 4);
-  }))])) as Record<AccountQuotaProvider, Buffer>;
+const marks = {
+  codex: Buffer.from(quotaProviderMarks.codex, "base64"),
+  cursor: Buffer.from(quotaProviderMarks.cursor, "base64"),
+  antigravity: Buffer.from(quotaProviderMarks.antigravity, "base64"),
+} satisfies Record<AccountQuotaProvider, Buffer>;
 
 const glyphs = new Map(Object.entries(quotaGlyphAtlas).map(([char, [width, data]]) =>
   [char, { width: Number(width), alpha: Buffer.from(data, "base64") }]));
@@ -86,7 +53,7 @@ export function quotaTrayBitmap(groups: QuotaMenuGroup[]) {
     x += markWidth + markGap;
     for (const [i, column] of columns.entries()) {
       for (const row of column.rows) {
-        let start = x + column.width - row.width;
+        let start = x;
         for (const glyph of row.letters) {
           blit(glyph.alpha, glyph.width, glyphHeight, start, row.y);
           start += glyph.width;

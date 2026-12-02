@@ -70,10 +70,21 @@ done
       const strip = page.getByRole("button", { name: /View pinned subscription quotas|查看已固定的订阅额度/ });
       await expect(strip).toBeVisible();
       await expect(strip.locator(".pinned-quota-strip__column > span")).toHaveText(["80%", "40%"]);
-      await expect(strip).toHaveAttribute("title", /5h: 80%[\s\S]+7d: 40%/);
+      await expect(strip).toHaveAttribute("title", /5h: (剩余 )?80%[\s\S]+7d: (剩余 )?40%[\s\S]+(?:Last checked|最近读取)/);
+      await expect(strip.locator("img")).toHaveJSProperty("complete", true);
       if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {
         await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, "CodePal-session-quota-strip.png") });
       }
+      await strip.click();
+      await expect(section).toBeVisible();
+      const gemini = antigravity.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*Gemini/ });
+      await gemini.click();
+      await expect(gemini).toHaveAttribute("aria-pressed", "true");
+      await section.getByRole("button", { name: /Move Antigravity left|左移 Antigravity/ }).click();
+      await expect(section.getByRole("button", { name: /Move Antigravity left|左移 Antigravity/ })).toBeDisabled();
+      await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
+      await expect(strip.locator(".pinned-quota-strip__group").first()).toHaveAttribute("title", /^Antigravity\n.*75%.*(?:Resets|重置)/);
+      await expect(strip.locator(".pinned-quota-strip__group").last()).toHaveAttribute("title", /^Codex\n/);
       await strip.click();
       await expect(section).toBeVisible();
     }

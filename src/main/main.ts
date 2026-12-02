@@ -238,6 +238,7 @@ function wireActionResponseIpc(
   });
   accountQuotaRuntime = registerAccountQuotaIpc({
     preferencesPath: path.join(app.getPath("userData"), "quota-menu-pins.json"),
+    locale: () => resolveReportLocale(settingsService.getSettings().locale, app.getLocale()),
     onMenuQuotaChange: (display) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("codepal:quota-menu-display", display);

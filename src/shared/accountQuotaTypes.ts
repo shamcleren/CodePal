@@ -20,7 +20,12 @@ export const MAX_QUOTA_MENU_ITEMS = 4;
 
 export type QuotaMenuColumn = { top?: string; bottom?: string; center?: string };
 export type QuotaMenuGroup = { provider: AccountQuotaProvider; columns: QuotaMenuColumn[] };
-export type QuotaMenuDisplay = { groups: QuotaMenuGroup[]; tooltip: string };
+export const QUOTA_PROVIDER_NAMES = { codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" } as const;
+export type QuotaMenuDisplay = {
+  groups: QuotaMenuGroup[];
+  tooltip: string;
+  providerDetails: Partial<Record<AccountQuotaProvider, string>>;
+};
 
 export interface AccountQuotaMenuItem {
   provider: AccountQuotaProvider;

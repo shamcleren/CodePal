@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MAX_QUOTA_MENU_ITEMS, type AccountQuotaMenuItem, type AccountQuotaOverview, type AccountQuotaProvider } from "../../shared/accountQuotaTypes";
+import { MAX_QUOTA_MENU_ITEMS, QUOTA_PROVIDER_NAMES, type AccountQuotaMenuItem, type AccountQuotaOverview, type AccountQuotaProvider } from "../../shared/accountQuotaTypes";
 import { useI18n } from "../i18n";
 import "./AccountQuotaDashboard.css";
 
@@ -71,15 +71,27 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
       .catch(() => setFailed(true)).finally(() => setCursorBusy(false));
   }
 
-  function setPin(item: AccountQuotaMenuItem) {
+  const pinnedProviders = [...new Set(pins.map(({ provider }) => provider))];
+
+  function savePins(next: AccountQuotaMenuItem[]) {
     if (!api || pinBusy) return;
-    const same = (pin: AccountQuotaMenuItem) => pin.provider === item.provider && pin.windowId === item.windowId;
-    const exists = pins.some(same);
-    if (!exists && pins.length >= MAX_QUOTA_MENU_ITEMS) return;
     setPinBusy(true);
     setPinError(false);
-    void api.setQuotaMenuPins(exists ? pins.filter((pin) => !same(pin)) : [...pins, item])
-      .then(setPins).catch(() => setPinError(true)).finally(() => setPinBusy(false));
+    void api.setQuotaMenuPins(next).then(setPins).catch(() => setPinError(true)).finally(() => setPinBusy(false));
+  }
+
+  function setPin(item: AccountQuotaMenuItem) {
+    const same = (pin: AccountQuotaMenuItem) => pin.provider === item.provider && pin.windowId === item.windowId;
+    if (pins.some(same)) savePins(pins.filter((pin) => !same(pin)));
+    else if (pins.length < MAX_QUOTA_MENU_ITEMS) savePins([...pins, item]);
+  }
+
+  function moveProvider(index: number, offset: -1 | 1) {
+    const order = [...pinnedProviders];
+    const target = index + offset;
+    if (target < 0 || target >= order.length) return;
+    [order[index], order[target]] = [order[target], order[index]];
+    savePins(order.flatMap((provider) => pins.filter((pin) => pin.provider === provider)));
   }
 
   // Existing renderer tests and browser-only previews may supply a reduced bridge.
@@ -102,12 +114,24 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
       {canPin ? (
         <div className="account-quotas__pin-settings" aria-label={zh ? "菜单栏显示" : "Menu bar display"}>
           <strong>{zh ? "菜单栏显示" : "Menu bar display"}</strong>
-          <small>{zh ? `固定最多 ${MAX_QUOTA_MENU_ITEMS} 项。会话页和菜单栏同步显示，5 小时在上、7 天在下。悬停看完整名称。` : `Pin up to ${MAX_QUOTA_MENU_ITEMS} windows in Sessions and the menu bar. The 5-hour limit is above the 7-day limit; hover for full names.`}</small>
-          {pins.length ? <div className="account-quotas__pins">
-            {pins.map((pin) => <button key={`${pin.provider}:${pin.windowId}`} type="button"
-              disabled={pinBusy} onClick={() => setPin(pin)} aria-label={`${zh ? "取消固定" : "Unpin"} ${pin.label}`}>
-              {pin.label} ×
-            </button>)}
+          <small>{zh ? `固定最多 ${MAX_QUOTA_MENU_ITEMS} 项。会话页和菜单栏共用从左到右的顺序。用箭头调整；5 小时在上、7 天在下。` : `Pin up to ${MAX_QUOTA_MENU_ITEMS} windows in Sessions and the menu bar. Use the arrows to reorder both displays. The 5-hour limit is above the 7-day limit.`}</small>
+          {pinnedProviders.length ? <div className="account-quotas__pins">
+            {pinnedProviders.map((provider, index) => {
+              const name = QUOTA_PROVIDER_NAMES[provider];
+              return (
+                <div key={provider} className="account-quotas__pin-group" role="group" aria-label={name}>
+                  <strong>{name}</strong>
+                  <button type="button" disabled={pinBusy || index === 0} onClick={() => moveProvider(index, -1)}
+                    aria-label={zh ? `左移 ${name}` : `Move ${name} left`}>←</button>
+                  <button type="button" disabled={pinBusy || index === pinnedProviders.length - 1} onClick={() => moveProvider(index, 1)}
+                    aria-label={zh ? `右移 ${name}` : `Move ${name} right`}>→</button>
+                  {pins.filter((pin) => pin.provider === provider).map((pin) => (
+                    <button key={pin.windowId} type="button" disabled={pinBusy} onClick={() => setPin(pin)}
+                      aria-label={`${zh ? "取消固定" : "Unpin"} ${pin.label}`}>{pin.label} ×</button>
+                  ))}
+                </div>
+              );
+            })}
           </div> : null}
           {pinError ? <small role="status">{zh ? "未能保存菜单栏显示配置。" : "Could not save menu bar preferences."}</small> : null}
         </div>
