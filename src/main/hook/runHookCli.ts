@@ -1,6 +1,6 @@
 import { buildAntigravityEvent } from "./antigravityHook";
 import { runBlockingHookFromRaw } from "./blockingHookBridge";
-import { isClaudeAuxiliaryLifecyclePayload, isClaudePreToolUsePayload, runClaudeHookPipeline } from "./claudeHook";
+import { isClaudePreToolUsePayload, runClaudeHookPipeline } from "./claudeHook";
 import { buildClaudeStatusLineUsageLine } from "./claudeStatusLine";
 import { runCodexHookPipeline } from "./codexHook";
 import { buildCursorLifecycleEventLine } from "./cursorLifecycleHook";
@@ -131,8 +131,12 @@ export async function runHookCli(
     return 1;
   }
 
-  if ((parsed.kind === "cursor" || parsed.kind === "cursor-lifecycle") && env.CODEPAL_CURSOR_QUOTA_LOOKUP === "1") {
-    return 0; // Opening the CLI account screen is not a coding session.
+  if (
+    env.CODEPAL_CURSOR_QUOTA_LOOKUP === "1" &&
+    (parsed.kind === "cursor" || parsed.kind === "cursor-lifecycle" ||
+      parsed.kind === "claude" || parsed.kind === "claude-statusline")
+  ) {
+    return 0; // Cursor can also run Claude-compatible hooks during a quota lookup.
   }
 
   let rawText: string;
@@ -199,11 +203,11 @@ export async function runHookCli(
       // approval flow — the hook is no longer registered, and even if it
       // is (stale config, manual edit), we short-circuit here so Claude's
       // native allow/deny prompt stays authoritative.
-      if (isClaudePreToolUsePayload(rawText) || isClaudeAuxiliaryLifecyclePayload(rawText)) {
+      if (isClaudePreToolUsePayload(rawText)) {
         return 0;
       }
       const line = await runClaudeHookPipeline(rawText, env);
-      await sendEventLine(line, env);
+      if (line) await sendEventLine(line, env);
       return 0;
     }
 
@@ -251,7 +255,7 @@ export async function runHookCli(
         return 0;
       }
       const line = await runClaudeHookPipeline(rawText, env, parsed.kind);
-      await sendEventLine(line, env);
+      if (line) await sendEventLine(line, env);
       return 0;
     }
 

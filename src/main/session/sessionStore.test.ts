@@ -540,6 +540,31 @@ describe("createSessionStore", () => {
     expect(store.getSessions()).toEqual([]);
   });
 
+  it("keeps a Claude startup hidden until a real user prompt arrives", () => {
+    const store = createSessionStore();
+    store.applyEvent({
+      sessionId: "claude-startup",
+      tool: "claude",
+      status: "running",
+      task: "Claude session started",
+      timestamp: 100,
+      meta: { hook_event_name: "SessionStart", cwd: "/repo" },
+    });
+    expect(store.getSessions()).toEqual([]);
+
+    store.applyEvent({
+      sessionId: "claude-startup",
+      tool: "claude",
+      status: "running",
+      task: "Fix project grouping",
+      timestamp: 110,
+      meta: { hook_event_name: "UserPromptSubmit" },
+    });
+    expect(store.getSessions()).toEqual([expect.objectContaining({
+      id: "claude-startup", status: "running", title: "Fix project grouping", projectPath: "/repo",
+    })]);
+  });
+
   it("hides Claude sessions that only contain lifecycle placeholders", () => {
     const store = createSessionStore();
 

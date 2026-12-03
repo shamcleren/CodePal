@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sendEventLine = vi.hoisted(() => vi.fn<[], Promise<void>>());
 const runBlockingHookFromRaw = vi.hoisted(() => vi.fn<[], Promise<string | undefined>>());
-const runClaudeHookPipeline = vi.hoisted(() => vi.fn<[], Promise<string>>());
+const runClaudeHookPipeline = vi.hoisted(() => vi.fn<typeof import("./claudeHook").runClaudeHookPipeline>());
 const isClaudePreToolUsePayload = vi.hoisted(() => vi.fn<[], boolean>());
 const buildClaudeStatusLineUsageLine = vi.hoisted(() => vi.fn<[], string | null>());
 const runCodexHookPipeline = vi.hoisted(() => vi.fn<[], Promise<string | undefined>>());
@@ -17,8 +17,7 @@ vi.mock("./blockingHookBridge", () => ({
   runBlockingHookFromRaw,
 }));
 
-vi.mock("./claudeHook", async (importOriginal) => ({
-  ...await importOriginal<typeof import("./claudeHook")>(),
+vi.mock("./claudeHook", () => ({
   runClaudeHookPipeline,
   isClaudePreToolUsePayload,
 }));
@@ -67,14 +66,11 @@ function createMockWritable(): { stream: NodeJS.WritableStream; text: () => stri
 }
 
 describe("runHookCli", () => {
-  it.each(["Notification", "SubagentStop"])("ignores the Claude %s auxiliary event", async (hook) => {
+  it("skips forwarding an ignored Claude hook", async () => {
+    runClaudeHookPipeline.mockResolvedValueOnce(undefined);
     const code = await runHookCli(
       argvWithHook("--codepal-hook", "claude"),
-      stdinFromString(JSON.stringify({
-        session_id: "claude-1",
-        hook_event_name: hook,
-        notification_type: "idle_prompt",
-      })),
+      stdinFromString(JSON.stringify({ session_id: "claude-1", hook_event_name: "sessionStart" })),
       createMockWritable().stream,
       createMockWritable().stream,
       {},
@@ -223,12 +219,15 @@ describe("runHookCli", () => {
   });
 
   it("keeps CodePal's own Cursor quota lookups out of session history", async () => {
-    for (const args of [["cursor"], ["cursor-lifecycle", "sessionStart"]]) {
-      const exit = await runHookCli(argvWithHook("--codepal-hook", ...args), stdinFromString("{}"),
+    const payload = JSON.stringify({ session_id: "quota-session", hook_event_name: "sessionStart" });
+    for (const args of [["cursor"], ["cursor-lifecycle", "sessionStart"], ["claude"], ["claude-statusline"]]) {
+      const exit = await runHookCli(argvWithHook("--codepal-hook", ...args), stdinFromString(payload),
         createMockWritable().stream, createMockWritable().stream, { CODEPAL_CURSOR_QUOTA_LOOKUP: "1" });
       expect(exit).toBe(0);
     }
     expect(runCursorHookPipeline).not.toHaveBeenCalled();
+    expect(runClaudeHookPipeline).not.toHaveBeenCalled();
+    expect(buildClaudeStatusLineUsageLine).not.toHaveBeenCalled();
     expect(sendEventLine).not.toHaveBeenCalled();
   });
 

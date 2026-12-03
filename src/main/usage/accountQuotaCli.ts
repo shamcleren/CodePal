@@ -38,7 +38,12 @@ export async function readCursorQuota(workspace: string, signal?: AbortSignal, l
   if (process.platform !== "darwin") return { status: "official-dashboard", windows: [] };
   const binary = await locate("cursor-agent") ?? await locate("agent");
   if (!binary) return { status: "install", windows: [] };
-  const options = { ...processOptions, timeout: 20_000, signal };
+  const options = {
+    ...processOptions,
+    env: { ...env, CODEPAL_CURSOR_QUOTA_LOOKUP: "1" },
+    timeout: 20_000,
+    signal,
+  };
   let accountKey: string | undefined;
   try {
     const { stdout: help } = await run(binary, ["--help"], options);

@@ -477,6 +477,9 @@ export function lineToSessionEvent(line: string): SessionEvent | null {
   if (!normalized) return null;
   if (!normalized.sessionId.trim()) return null;
   if (!isSessionStatus(normalized.status)) return null;
+  if (normalized.tool === "claude" && normalized.meta?.hook_event_name === "sessionStart") {
+    return null; // Older Claude wrappers forwarded this Cursor hook as an active Claude session.
+  }
 
   let pendingPart: PendingAction | null | undefined;
   if (isStatusChangeUpstreamEvent(parsed)) {

@@ -530,7 +530,7 @@ export function buildClaudeEventLine(
   rawStdin: string,
   env: NodeJS.ProcessEnv,
   toolTag: ClaudeHookToolTag = "claude",
-): string {
+): string | undefined {
   const payload = parseClaudeHookPayload(rawStdin.trim());
   const sessionId = firstString(payload, ["session_id", "sessionId"]);
   if (!sessionId) {
@@ -552,10 +552,12 @@ export function buildClaudeEventLine(
       return buildSessionStartEvent(sessionId, timestamp, cwd, hookEventName, toolTag);
     case "Stop":
     case "SubagentStop":
+      if (toolTag === "claude" && hookEventName === "SubagentStop") return undefined;
       return buildStopEvent(payload, sessionId, timestamp, cwd, hookEventName, toolTag);
     case "SessionEnd":
       return buildSessionEndEvent(sessionId, timestamp, cwd, hookEventName, toolTag);
     case "Notification":
+      if (toolTag === "claude" && payload.notification_type === "idle_prompt") return undefined;
       return buildNotificationEvent(payload, sessionId, timestamp, cwd, hookEventName, env, toolTag);
     case "PermissionRequest":
       return buildPermissionRequestEvent(payload, sessionId, timestamp, cwd, hookEventName, env, toolTag);
@@ -564,6 +566,7 @@ export function buildClaudeEventLine(
     case "PostToolUseFailure":
       return buildToolFinishedEvent(payload, sessionId, timestamp, cwd, hookEventName, toolTag);
     default:
+      if (toolTag === "claude") return undefined;
       return JSON.stringify({
         type: "status_change",
         sessionId,
@@ -583,15 +586,8 @@ export async function runClaudeHookPipeline(
   rawStdin: string,
   env: NodeJS.ProcessEnv,
   toolTag: ClaudeHookToolTag = "claude",
-): Promise<string> {
+): Promise<string | undefined> {
   return buildClaudeEventLine(rawStdin, env, toolTag);
-}
-
-export function isClaudeAuxiliaryLifecyclePayload(rawStdin: string): boolean {
-  const payload = parseClaudeHookPayload(rawStdin.trim());
-  const hookName = firstString(payload, ["hook_event_name", "event_name"]);
-  return hookName === "SubagentStop" ||
-    (hookName === "Notification" && payload.notification_type === "idle_prompt");
 }
 
 export function isClaudePreToolUsePayload(rawStdin: string): boolean {

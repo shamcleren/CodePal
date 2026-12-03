@@ -96,6 +96,7 @@ describe("Cursor CLI account usage", () => {
       const binary = join(dir, "cursor-agent");
       await writeFile(binary, [
         "#!/bin/sh",
+        'test "$CODEPAL_CURSOR_QUOTA_LOOKUP" = 1 || exit 92',
         'case "$*" in',
         '  --help) printf "Start the Cursor Agent\\n  status|whoami [options]\\n" ;;',
         '  "status --format json") echo \'{"isAuthenticated":false}\'; exit 1 ;;',

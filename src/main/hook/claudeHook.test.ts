@@ -6,6 +6,17 @@ import {
 } from "./claudeHook";
 
 describe("claudeHook", () => {
+  it.each([
+    { hook_event_name: "sessionStart", cursor_version: "test" },
+    { hook_event_name: "SubagentStop" },
+    { hook_event_name: "Notification", notification_type: "idle_prompt" },
+  ])("ignores a non-session Claude hook reported as $hook_event_name", (payload) => {
+    expect(buildClaudeEventLine(JSON.stringify({
+      session_id: "fixture-session",
+      ...payload,
+    }), {})).toBeUndefined();
+  });
+
   it("normalizes UserPromptSubmit into a running user-message event", () => {
     const line = buildClaudeEventLine(
       JSON.stringify({
@@ -17,7 +28,7 @@ describe("claudeHook", () => {
       { CLAUDE_PROJECT_DIR: "/fallback" },
     );
 
-    expect(JSON.parse(line)).toMatchObject({
+    expect(JSON.parse(line ?? "")).toMatchObject({
       type: "status_change",
       sessionId: "claude-1",
       tool: "claude",
@@ -48,7 +59,7 @@ describe("claudeHook", () => {
       {},
     );
 
-    expect(JSON.parse(line)).toMatchObject({
+    expect(JSON.parse(line ?? "")).toMatchObject({
       type: "status_change",
       sessionId: "claude-1",
       tool: "claude",
@@ -80,7 +91,7 @@ describe("claudeHook", () => {
       {},
     );
 
-    expect(JSON.parse(line)).toMatchObject({
+    expect(JSON.parse(line ?? "")).toMatchObject({
       sessionId: "claude-approval-1",
       status: "waiting",
       externalApproval: {
@@ -110,7 +121,7 @@ describe("claudeHook", () => {
       {},
     );
 
-    expect(JSON.parse(line)).toMatchObject({
+    expect(JSON.parse(line ?? "")).toMatchObject({
       sessionId: "claude-approval-zh",
       status: "waiting",
       externalApproval: {
@@ -133,7 +144,7 @@ describe("claudeHook", () => {
       {},
     );
 
-    expect(JSON.parse(line)).toMatchObject({
+    expect(JSON.parse(line ?? "")).toMatchObject({
       sessionId: "claude-permission-request",
       status: "waiting",
       task: "Claude needs your permission to use Bash",
@@ -171,7 +182,7 @@ describe("claudeHook", () => {
       {},
     );
 
-    expect(JSON.parse(line)).toMatchObject({
+    expect(JSON.parse(line ?? "")).toMatchObject({
       sessionId: "claude-post-tool",
       status: "running",
       task: "Bash",
@@ -203,7 +214,7 @@ describe("claudeHook", () => {
       {},
     );
 
-    expect(JSON.parse(line)).toMatchObject({
+    expect(JSON.parse(line ?? "")).toMatchObject({
       sessionId: "claude-post-tool-failed",
       status: "running",
       task: "Bash failed",

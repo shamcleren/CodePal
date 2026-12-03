@@ -8,6 +8,18 @@ afterEach(() => {
 });
 
 describe("lineToSessionEvent", () => {
+  it("discards a legacy Claude envelope produced by Cursor's startup hook", () => {
+    expect(lineToSessionEvent(JSON.stringify({
+      type: "status_change",
+      sessionId: "quota-startup",
+      tool: "claude",
+      status: "running",
+      task: "sessionStart",
+      timestamp: 1,
+      meta: { cwd: "/Users/demo", hook_event_name: "sessionStart" },
+    }))).toBeNull();
+  });
+
   it("accepts canonical status_change envelope", () => {
     const ev = lineToSessionEvent(
       JSON.stringify({

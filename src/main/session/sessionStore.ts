@@ -891,7 +891,9 @@ function shouldHideNoiseSession(session: InternalSessionRecord): boolean {
   if (isClaude) {
     return (
       session.pendingById.size === 0 &&
-      statusPriority(session.status) >= statusPriority("idle") &&
+      !session.externalApproval &&
+      session.lastUserMessageAt === undefined &&
+      !session.firstUserPrompt &&
       !hasUserMessage &&
       !hasAssistantContent &&
       !hasToolResult &&
