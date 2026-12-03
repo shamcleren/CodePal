@@ -479,7 +479,8 @@ function wireActionResponseIpc(
       agentId !== "codex" &&
       agentId !== "qoder" &&
       agentId !== "qwen" &&
-      agentId !== "factory"
+      agentId !== "factory" &&
+      agentId !== "antigravity"
     ) {
       throw new Error("unsupported integration agent");
     }
@@ -499,7 +500,8 @@ function wireActionResponseIpc(
       agentId !== "codex" &&
       agentId !== "qoder" &&
       agentId !== "qwen" &&
-      agentId !== "factory"
+      agentId !== "factory" &&
+      agentId !== "antigravity"
     ) {
       throw new Error("unsupported integration agent");
     }

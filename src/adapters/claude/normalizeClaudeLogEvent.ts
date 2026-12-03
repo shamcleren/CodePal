@@ -287,7 +287,7 @@ export function normalizeClaudeLogEvent(
   if (entryType === "progress" && progress?.type === "hook_progress") {
     const hookEvent =
       typeof progress.hookEvent === "string" ? progress.hookEvent.trim() : "";
-    if (hookEvent === "Stop" || hookEvent === "SubagentStop") {
+    if (hookEvent === "Stop") {
       const title = "Claude request finished";
       return {
         type: "status_change",
@@ -316,7 +316,7 @@ export function normalizeClaudeLogEvent(
         type: "status_change",
         sessionId,
         tool: "claude",
-        status: "idle",
+        status: "offline",
         task: title,
         timestamp,
         meta,

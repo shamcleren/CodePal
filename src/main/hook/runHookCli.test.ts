@@ -17,7 +17,8 @@ vi.mock("./blockingHookBridge", () => ({
   runBlockingHookFromRaw,
 }));
 
-vi.mock("./claudeHook", () => ({
+vi.mock("./claudeHook", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./claudeHook")>(),
   runClaudeHookPipeline,
   isClaudePreToolUsePayload,
 }));
@@ -66,6 +67,71 @@ function createMockWritable(): { stream: NodeJS.WritableStream; text: () => stri
 }
 
 describe("runHookCli", () => {
+  it.each(["Notification", "SubagentStop"])("ignores the Claude %s auxiliary event", async (hook) => {
+    const code = await runHookCli(
+      argvWithHook("--codepal-hook", "claude"),
+      stdinFromString(JSON.stringify({
+        session_id: "claude-1",
+        hook_event_name: hook,
+        notification_type: "idle_prompt",
+      })),
+      createMockWritable().stream,
+      createMockWritable().stream,
+      {},
+    );
+    expect(code).toBe(0);
+    expect(sendEventLine).not.toHaveBeenCalled();
+  });
+
+  it("forwards only Antigravity session metadata and returns empty hook output", async () => {
+    const stdout = createMockWritable();
+    const code = await runHookCli(
+      argvWithHook("--codepal-hook", "antigravity"),
+      stdinFromString(JSON.stringify({
+        hookEventName: "PreInvocation",
+        conversationId: "conversation-1",
+        workspacePaths: ["/workspace/CodePal"],
+        modelName: "gemini",
+        lastUserInput: "private prompt",
+        transcriptPath: "/private/transcript.jsonl",
+      })),
+      stdout.stream,
+      createMockWritable().stream,
+      { CODEPAL_SOCKET_PATH: "/tmp/codepal.sock", CODEPAL_TERM_TTY: "ttys001" },
+    );
+    expect(code).toBe(0);
+    expect(stdout.text()).toBe("{}\n");
+    const [line, env] = sendEventLine.mock.calls[0] as unknown as [string, NodeJS.ProcessEnv];
+    expect(JSON.parse(line)).toEqual({
+      type: "status_change",
+      sessionId: "antigravity:conversation-1",
+      tool: "antigravity",
+      status: "running",
+      timestamp: expect.any(Number),
+      meta: { hook_event_name: "PreInvocation", workspacePath: "/workspace/CodePal", model: "gemini" },
+    });
+    expect(env.CODEPAL_SOCKET_PATH).toBe("/tmp/codepal.sock");
+    expect(env.CODEPAL_TERM_TTY).toBeUndefined();
+  });
+
+  it("allows Antigravity to continue when CodePal is unavailable", async () => {
+    sendEventLine.mockRejectedValueOnce(new Error("connection refused"));
+    const stdout = createMockWritable();
+    const code = await runHookCli(
+      argvWithHook("--codepal-hook", "antigravity"),
+      stdinFromString(JSON.stringify({
+        hookEventName: "Stop", conversationId: "conversation-1",
+        fullyIdle: true, terminationReason: "USER_CANCELED",
+      })),
+      stdout.stream,
+      createMockWritable().stream,
+      {},
+    );
+    expect(code).toBe(0);
+    expect(stdout.text()).toBe("{}\n");
+    expect(JSON.parse(sendEventLine.mock.calls[0][0] as string)).toMatchObject({ status: "idle" });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     sendEventLine.mockResolvedValue(undefined);

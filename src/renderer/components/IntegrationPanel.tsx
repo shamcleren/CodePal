@@ -96,8 +96,11 @@ export function IntegrationPanel({
 }: IntegrationPanelProps) {
   const i18n = useI18n();
   const runtime = diagnostics?.runtime;
-  const attentionAgents = (diagnostics?.agents ?? []).filter(shouldShowAction);
-  const healthyAgents = (diagnostics?.agents ?? []).filter((agent) => !shouldShowAction(agent));
+  const trackedAgents = (diagnostics?.agents ?? []).filter(
+    (agent) => agent.id !== "antigravity" || agent.health !== "not_configured",
+  );
+  const attentionAgents = trackedAgents.filter(shouldShowAction);
+  const healthyAgents = trackedAgents.filter((agent) => !shouldShowAction(agent));
   const configuredAgents = (diagnostics?.agents ?? []).filter((agent) => agent.health !== "not_configured");
   const unconfiguredAgents = (diagnostics?.agents ?? []).filter((agent) => agent.health === "not_configured");
   const allHealthy = diagnostics !== null && attentionAgents.length === 0;

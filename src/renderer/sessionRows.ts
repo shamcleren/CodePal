@@ -277,6 +277,7 @@ const LOW_SIGNAL_SYSTEM_BODIES = new Set([
   "error",
   "Working",
   "working",
+  "task complete",
 ]);
 
 function isLowInformationLoadingState(record: SessionRecord, timelineItems: TimelineItem[]): boolean {

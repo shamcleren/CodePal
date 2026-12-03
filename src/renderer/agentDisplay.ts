@@ -6,6 +6,7 @@ const KNOWN_TOOLS: Record<string, { label: string }> = {
   jetbrains: { label: "JetBrains" },
   pycharm: { label: "PyCharm" },
   codebuddy: { label: "CodeBuddy" },
+  antigravity: { label: "Antigravity" },
 };
 
 export function toolDisplay(tool: string): { key: string; label: string } {

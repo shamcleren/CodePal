@@ -1,3 +1,4 @@
+import os from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import { lineToSessionEvent } from "../ingress/hookIngress";
 import type { SessionStatus } from "./sessionTypes";
@@ -139,32 +140,36 @@ describe("createSessionStore", () => {
     });
   });
 
-  it("fills project attribution later when the restored session only had unknown attribution", () => {
-    const store = createSessionStore();
+  it.each(["unknown", os.homedir()])(
+    "corrects restored sessions with %s as the previous project",
+    (projectPath) => {
+      const store = createSessionStore();
 
-    store.seedFromHistory({
-      id: "s1",
-      tool: "codex",
-      status: "completed",
-      updatedAt: 1,
-      projectPath: "unknown",
-      projectName: "unknown",
-    });
-    store.applyEvent({
-      type: "status_change",
-      sessionId: "s1",
-      tool: "codex",
-      status: "running",
-      timestamp: 2,
-      projectPath: "/repo/found-project",
-      projectName: "found-project",
-    });
+      store.seedFromHistory({
+        id: "s1",
+        tool: "codex",
+        status: "completed",
+        updatedAt: 1,
+        projectPath,
+        projectName: "unknown",
+      });
+      expect(store.getSession("s1")?.projectPath).toBeUndefined();
+      store.applyEvent({
+        type: "status_change",
+        sessionId: "s1",
+        tool: "codex",
+        status: "running",
+        timestamp: 2,
+        projectPath: "/repo/found-project",
+        projectName: "found-project",
+      });
 
-    expect(store.getSession("s1")).toMatchObject({
-      projectPath: "/repo/found-project",
-      projectName: "found-project",
-    });
-  });
+      expect(store.getSession("s1")).toMatchObject({
+        projectPath: "/repo/found-project",
+        projectName: "found-project",
+      });
+    },
+  );
 
   it("keeps the first tool owner for an existing session id", () => {
     const store = createSessionStore();
@@ -1159,6 +1164,32 @@ describe("createSessionStore", () => {
     });
   });
 
+  it("uses a Codex child's reported parent even with a newer unrelated session in the same cwd", () => {
+    const store = createSessionStore();
+    const meta = { cwd: "/tmp/codepal", codex_thread_source: "user" };
+    store.applyEvent({
+      sessionId: "parent", tool: "codex", status: "running", timestamp: 100, meta,
+    });
+    store.applyEvent({
+      sessionId: "unrelated", tool: "codex", status: "running", timestamp: 200, meta,
+    });
+    store.applyEvent({
+      sessionId: "child", tool: "codex", status: "completed", timestamp: 201,
+      task: "Child completed", meta: { ...meta, codex_thread_source: "subagent", codex_parent_session_id: "parent" },
+    });
+    store.applyEvent({
+      sessionId: "orphan", tool: "codex", status: "completed", timestamp: 202,
+      task: "Child completed", meta: { ...meta, codex_thread_source: "subagent", codex_parent_session_id: "absent" },
+    });
+
+    expect(store.getSessions().map(({ id, status }) => ({ id, status }))).toEqual([
+      { id: "parent", status: "running" },
+      { id: "unrelated", status: "running" },
+    ]);
+    expect(store.getSession("parent")?.activityItems?.[0].body).toBe("Child completed");
+    expect(store.getSession("unrelated")?.activityItems?.[0].body).toBe("Running");
+  });
+
   it("does not merge Codex subexecution sessions from a different cwd or outside the 30 minute window", () => {
     const store = createSessionStore();
 
@@ -1495,7 +1526,6 @@ describe("createSessionStore", () => {
     expect(session?.status).toBe("completed");
     expect(session?.activityItems?.map((item) => item.id)).toEqual([
       expect.stringContaining(":outcome:"),
-      "idle",
       "stop",
     ]);
   });
@@ -1757,7 +1787,7 @@ describe("createSessionStore", () => {
     expect(store.getSessions()).toEqual([]);
   });
 
-  it("demotes stale running sessions to idle before retention cleanup", () => {
+  it("demotes stale running Claude sessions to offline before retention cleanup", () => {
     const store = createSessionStore();
 
     store.applyEvent({
@@ -1774,7 +1804,7 @@ describe("createSessionStore", () => {
     expect(store.demoteStaleActiveSessions(10 + ACTIVE_SESSION_IDLE_TIMEOUT_MS + 1)).toBe(true);
     expect(store.getSessions()[0]).toMatchObject({
       id: "stale-running",
-      status: "idle",
+      status: "offline",
       updatedAt: 10,
     });
   });
@@ -2812,7 +2842,7 @@ describe("createSessionStore", () => {
       expect(session!.modelSource).toBe("history");
     });
 
-    it("normalizes running status to idle on restore", () => {
+    it("restores Claude running history as offline until fresh activity arrives", () => {
       const store = createSessionStore();
       store.seedFromHistory({
         id: "s1",
@@ -2824,7 +2854,7 @@ describe("createSessionStore", () => {
         lastUserMessageAt: null,
       });
 
-      expect(store.getSession("s1")!.status).toBe("idle");
+      expect(store.getSession("s1")!.status).toBe("offline");
     });
 
     it("normalizes waiting status to idle on restore", () => {

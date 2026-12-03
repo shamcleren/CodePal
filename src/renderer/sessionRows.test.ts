@@ -2,6 +2,19 @@ import { describe, expect, it } from "vitest";
 import { sessionRecordToRow } from "./sessionRows";
 
 describe("sessionRecordToRow", () => {
+  it("uses a readable fallback for a historical Codex completion placeholder", () => {
+    const row = sessionRecordToRow({
+      id: "codex-legacy",
+      tool: "codex",
+      status: "completed",
+      task: "Task complete",
+      updatedAt: 1_700_000_000_000,
+    });
+
+    expect(row.titleLabel).not.toContain("Task complete");
+    expect(row.collapsedSummary).not.toContain("Task complete");
+  });
+
   it("uses the last meaningful sentence from a dialog-like activity line", () => {
     const row = sessionRecordToRow({
       id: "codex-1",

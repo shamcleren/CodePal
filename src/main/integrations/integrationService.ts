@@ -14,6 +14,7 @@ import {
   detectLegacyHookCommand,
   type HookCommandContext,
 } from "../hook/commandBuilder";
+import { ANTIGRAVITY_HOOK_EVENTS } from "../hook/antigravityHook";
 import type { SessionStatus } from "../../shared/sessionTypes";
 import {
   buildWrapperCommand,
@@ -53,6 +54,7 @@ const AGENT_LABELS: Record<IntegrationAgentId, string> = {
   qoder: "Qoder",
   qwen: "Qwen",
   factory: "Factory",
+  antigravity: "Antigravity",
 };
 
 // Claude Code and its forks (Qoder / Qwen / Factory) share the hook schema.
@@ -1762,6 +1764,98 @@ function installCodexHooksFile(
   return { changed: next.changed || wrapperResult.changed, backupPath };
 }
 
+const ANTIGRAVITY_HOOK_GROUP = "codepal-session-monitor";
+
+function antigravityConfigPath(homeDir: string): string {
+  return path.join(homeDir, ".gemini", "config", "hooks.json");
+}
+
+function antigravityHookGroup(command: string) {
+  const handler = { type: "command", command, timeout: 2 };
+  return {
+    PreInvocation: [handler],
+    Stop: [handler],
+  };
+}
+
+function antigravityHookGroupIsOwned(group: unknown, command: string): boolean {
+  if (!group || typeof group !== "object") return false;
+  const record = group as Record<string, unknown>;
+  const events = Object.keys(record).filter((key) => key !== "enabled");
+  return events.length > 0 && events.every((event) => {
+    if (event !== "PreInvocation" && event !== "Stop") return false;
+    const handlers = record[event];
+    return Array.isArray(handlers) && handlers.length > 0 &&
+      handlers.every((handler) => handler?.command === command);
+  });
+}
+
+function inspectAntigravityConfig(homeDir: string, lastEvent?: LastEvent): IntegrationAgentDiagnostics {
+  const configPath = antigravityConfigPath(homeDir);
+  const config = readOptionalJson(configPath);
+  const command = buildWrapperCommand(homeDir, "antigravity");
+  const group = config.parsed?.[ANTIGRAVITY_HOOK_GROUP] as Record<string, unknown> | undefined;
+  const hookInstalled = group?.enabled !== false && ANTIGRAVITY_HOOK_EVENTS.every((event) => {
+    const handlers = group?.[event];
+    return Array.isArray(handlers) && handlers.some((handler) =>
+      handler?.command === command && handler.type === "command" && handler.timeout === 2,
+    );
+  });
+  const hookScriptExists = wrapperFilesExist(homeDir, ["antigravity"]);
+  const health = hookInstalled && hookScriptExists
+    ? "active"
+    : config.error || group !== undefined
+      ? "repair_needed"
+      : "not_configured";
+  return {
+    id: "antigravity",
+    label: AGENT_LABELS.antigravity,
+    supported: true,
+    configPath,
+    configExists: config.exists,
+    hookScriptPath: wrapperScriptPath(homeDir, "antigravity"),
+    hookScriptExists,
+    hookInstalled,
+    health,
+    ...labelsForHealth(health),
+    statusMessage: config.error ?? "通过官方 Hook 在本机记录会话状态、项目路径和模型。",
+    statusMessageKey: config.error ? undefined : "integration.message.antigravity.hooks",
+    canRestore: antigravityHookGroupIsOwned(group, command),
+    ...(lastEvent ? { lastEventAt: lastEvent.at, lastEventStatus: lastEvent.status } : {}),
+  };
+}
+
+function updateAntigravityHooks(
+  homeDir: string,
+  now: () => number,
+  hookCtx?: HookCommandContext,
+): { changed: boolean; backupPath?: string } {
+  const configPath = antigravityConfigPath(homeDir);
+  const config = readOptionalJson(configPath);
+  if (config.error) throw new Error(config.error);
+  const next = { ...config.parsed };
+  const ownedGroup = next[ANTIGRAVITY_HOOK_GROUP];
+  const command = buildWrapperCommand(homeDir, "antigravity");
+  if (ownedGroup !== undefined && !antigravityHookGroupIsOwned(ownedGroup, command)) {
+    throw new Error(`Antigravity hooks.json already contains a custom ${ANTIGRAVITY_HOOK_GROUP} group`);
+  }
+  if (!hookCtx && ownedGroup === undefined) return { changed: false };
+
+  if (hookCtx) {
+    const { changed: wrapperChanged } = ensureAgentWrapperFiles(homeDir, hookCtx);
+    const group = antigravityHookGroup(command);
+    if (JSON.stringify(ownedGroup) === JSON.stringify(group)) return { changed: wrapperChanged };
+    next[ANTIGRAVITY_HOOK_GROUP] = group;
+  } else {
+    delete next[ANTIGRAVITY_HOOK_GROUP];
+  }
+
+  ensureParentDir(configPath);
+  const backupPath = config.exists ? backupFile(configPath, now) : undefined;
+  fs.writeFileSync(configPath, formatJson(next), { mode: 0o600 });
+  return { changed: true, backupPath };
+}
+
 function formatExecutableLabel(packaged: boolean, execPath: string): string {
   const base = path.basename(execPath);
   return packaged ? `CodePal 已打包构建 · ${base}` : "CodePal 开发构建";
@@ -1794,6 +1888,9 @@ export function createIntegrationService(options: IntegrationServiceOptions) {
         compatDef,
       );
     }
+    if (agentId === "antigravity") {
+      return inspectAntigravityConfig(options.homeDir, lastEvents.get(agentId));
+    }
     if (agentId === "codex") {
       return inspectCodexConfig(options.homeDir, hookCtx, lastEvents.get(agentId));
     }
@@ -1825,7 +1922,8 @@ export function createIntegrationService(options: IntegrationServiceOptions) {
         tool === "codex" ||
         tool === "qoder" ||
         tool === "qwen" ||
-        tool === "factory"
+        tool === "factory" ||
+        tool === "antigravity"
       ) {
         lastEvents.set(tool, { at: timestamp, status });
       }
@@ -1847,6 +1945,7 @@ export function createIntegrationService(options: IntegrationServiceOptions) {
           getAgentDiagnostics("qoder"),
           getAgentDiagnostics("qwen"),
           getAgentDiagnostics("factory"),
+          getAgentDiagnostics("antigravity"),
         ],
       };
     },
@@ -1854,8 +1953,12 @@ export function createIntegrationService(options: IntegrationServiceOptions) {
       const hookCtx = integrationHookContext();
       const compatDef = claudeCompatAgentDef(agentId);
       const beforeDiagnostics = getAgentDiagnostics(agentId);
-      writeRestoreSnapshotIfMissing(options.homeDir, agentId, beforeDiagnostics.configPath, now);
-      const result = compatDef
+      if (agentId !== "antigravity") {
+        writeRestoreSnapshotIfMissing(options.homeDir, agentId, beforeDiagnostics.configPath, now);
+      }
+      const result = agentId === "antigravity"
+        ? updateAntigravityHooks(options.homeDir, now, hookCtx)
+        : compatDef
         ? installClaudeHooksFile(options.homeDir, hookCtx, now, compatDef)
         : agentId === "cursor"
           ? installCursorHooksFile(options.homeDir, hookCtx, now)
@@ -1886,7 +1989,9 @@ export function createIntegrationService(options: IntegrationServiceOptions) {
       };
     },
     restoreHooks(agentId: IntegrationAgentId): IntegrationInstallResult {
-      const changed = restoreConfigSnapshot(options.homeDir, agentId);
+      const changed = agentId === "antigravity"
+        ? updateAntigravityHooks(options.homeDir, now).changed
+        : restoreConfigSnapshot(options.homeDir, agentId);
       const diagnostics = getAgentDiagnostics(agentId);
       return {
         agentId,

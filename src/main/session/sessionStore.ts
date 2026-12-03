@@ -16,8 +16,8 @@ import {
   isSessionStatus,
   isTerminalContext,
 } from "./sessionTypes";
-import { normalizeProjectAttribution, type ProjectAttribution } from "../../shared/projectAttribution";
-import { resolveProjectAttribution } from "../history/projectAttribution";
+import type { ProjectAttribution } from "../../shared/projectAttribution";
+import { normalizeSessionProject, resolveProjectAttribution } from "../history/projectAttribution";
 
 /**
  * 无 event.pendingLifetimeMs 时用于计算 pending 过期时间。与 hook 端
@@ -152,7 +152,7 @@ function firstProjectMetaString(record: Record<string, unknown> | undefined, key
 }
 
 function previousProject(prev: InternalSessionRecord | undefined): ProjectAttribution | null {
-  return normalizeProjectAttribution(prev?.projectPath, prev?.projectName);
+  return normalizeSessionProject(prev?.projectPath, prev?.projectName);
 }
 
 function resolveSessionProject(
@@ -163,7 +163,7 @@ function resolveSessionProject(
 ): ProjectAttribution | null {
   return (
     previousProject(prev) ??
-    normalizeProjectAttribution(event.projectPath, event.projectName) ??
+    normalizeSessionProject(event.projectPath, event.projectName) ??
     resolveProjectAttribution({
       workspacePath:
         externalApproval?.jumpTarget?.workspacePath ??
@@ -766,6 +766,7 @@ function isLowSignalSystemItem(item: ActivityItem): boolean {
     body === "Offline" ||
     body === "Error" ||
     body === "Working" ||
+    body === "Task complete" ||
     body === "CodeBuddy request started" ||
     body === "CodeBuddy request finished" ||
     body === "Claude session started" ||
@@ -779,7 +780,7 @@ function isMeaningfulAssistantBody(body: string): boolean {
   if (!trimmed) {
     return false;
   }
-  return trimmed !== "正在整理回复" && trimmed !== "正在整理回复...";
+  return trimmed !== "正在整理回复" && trimmed !== "正在整理回复..." && trimmed !== "Task complete";
 }
 
 function isTransientJetBrainsConnectionErrorItem(item: ActivityItem): boolean {
@@ -842,8 +843,24 @@ function shouldHideNoiseSession(session: InternalSessionRecord): boolean {
   const isCodexAutoReview =
     session.tool === "codex" &&
     firstMetaString(session.meta, "model")?.toLowerCase() === CODEX_AUTO_REVIEW_MODEL;
-  if (isCodexAutoReview) {
+  if (
+    isCodexAutoReview ||
+    (session.tool === "codex" && (
+      session.meta?.codex_thread_source === "guardian_review" ||
+      Boolean(firstMetaString(session.meta, "codex_parent_session_id"))
+    ))
+  ) {
     return true;
+  }
+
+  if (
+    session.tool === "codex" &&
+    session.status === "completed" &&
+    session.meta?.codex_event_type === "task_complete" &&
+    !session.firstUserPrompt &&
+    !session.title
+  ) {
+    return hasOnlyLifecycleOrPlaceholderContent(session);
   }
 
   const isJetBrains = isJetBrainsTool(session.tool);
@@ -928,19 +945,20 @@ function isCodexSubexecutionMeta(meta: Record<string, unknown> | undefined): boo
   return (
     threadSource === "subagent" ||
     Boolean(subagentKind) ||
+    Boolean(firstMetaString(meta, "codex_parent_session_id")) ||
     source?.startsWith("subagent:") === true
   );
 }
 
 function codexSessionCwd(session: InternalSessionRecord | undefined): string | undefined {
-  return firstMetaString(session?.meta, "cwd");
+  return normalizeSessionProject(firstMetaString(session?.meta, "cwd"))?.projectPath;
 }
 
 function codexEventCwd(
   event: SessionEvent,
   existing: InternalSessionRecord | undefined,
 ): string | undefined {
-  return firstMetaString(event.meta, "cwd") ?? codexSessionCwd(existing);
+  return normalizeSessionProject(firstMetaString(event.meta, "cwd"))?.projectPath ?? codexSessionCwd(existing);
 }
 
 function codexEventIsSubexecution(
@@ -1016,6 +1034,14 @@ function resolveSessionTarget(
     }
 
     const existing = sessions.get(event.sessionId);
+    const parentId = firstMetaString(event.meta, "codex_parent_session_id") ??
+      firstMetaString(existing?.meta, "codex_parent_session_id");
+    if (parentId) {
+      const parent = sessions.get(codexSubexecutionParents?.get(parentId) ?? parentId);
+      return parent && parent.tool === "codex" && parent.id !== event.sessionId
+        ? { sessionId: parent.id, seed: parent, aliasSessionId: event.sessionId }
+        : { sessionId: event.sessionId };
+    }
     const isSubexecution = codexEventIsSubexecution(event, existing);
     const cwd = codexEventCwd(event, existing);
     if (isSubexecution && cwd) {
@@ -1049,6 +1075,7 @@ function resolveSessionTarget(
             session.id !== event.sessionId &&
             codexSessionCwd(session) === cwd &&
             isCodexSubexecutionMeta(session.meta) &&
+            !firstMetaString(session.meta, "codex_parent_session_id") &&
             Math.abs(session.updatedAt - event.timestamp) <= CODEX_SUBAGENT_MERGE_WINDOW_MS,
         )
         .sort(sortCodexMergeCandidates(event.timestamp))[0];
@@ -1149,6 +1176,8 @@ const CODEX_IDENTITY_META_KEYS = [
   "cwd",
   "codex_thread_source",
   "codex_subagent_kind",
+  "codex_parent_session_id",
+  "workspacePath",
   "source",
   "model_provider",
 ] as const;
@@ -1358,7 +1387,7 @@ export function createSessionStore(options?: SessionStoreOptions) {
       }
       sessions.set(sessionId, {
         ...internal,
-        status: "idle",
+        status: internal.tool === "claude" ? "offline" : "idle",
       });
       changed = true;
     }
@@ -1437,7 +1466,10 @@ export function createSessionStore(options?: SessionStoreOptions) {
 
   return {
     applyEvent(event: SessionEvent) {
-      if (!isSessionStatus(event.status)) {
+      if (
+        !isSessionStatus(event.status) ||
+        (event.tool === "claude" && event.meta?.notification_type === "idle_prompt")
+      ) {
         return;
       }
       const resolvedTarget = resolveSessionTarget(sessions, event, codexSubexecutionParents);
@@ -1563,8 +1595,17 @@ export function createSessionStore(options?: SessionStoreOptions) {
         preserveCodexParentIdentity: mergingCodexSubexecutionIntoParent,
         promoteCodexUserFromSubexecution: promotingCodexUserFromSubexecution,
       });
-      const nextProject = resolveSessionProject(prev, event, nextExternalApproval, nextMeta);
+      const nextProject = mergingCodexSubexecutionIntoParent
+        ? previousProject(prev)
+        : resolveSessionProject(prev, event, nextExternalApproval, nextMeta);
       const nextTool = prev?.tool ?? event.tool;
+      const codexCompletionWithoutReply =
+        nextTool === "codex" && event.meta?.codex_event_type === "task_complete" && !event.task;
+      const nextTask = preservePreviousStatus
+        ? prev?.task
+        : codexCompletionWithoutReply && prev?.task !== "Working"
+          ? prev?.task
+          : event.task;
       const internal: InternalSessionRecord = {
         id: sessionId,
         tool: nextTool,
@@ -1574,7 +1615,7 @@ export function createSessionStore(options?: SessionStoreOptions) {
             ? prev.title
             : (event.title ?? prev?.title)),
         ...(nextFirstUserPrompt ? { firstUserPrompt: nextFirstUserPrompt } : {}),
-        task: preservePreviousStatus ? prev?.task : event.task,
+        task: nextTask,
         ...(nextProject
           ? { projectPath: nextProject.projectPath, projectName: nextProject.projectName }
           : {}),
@@ -1711,12 +1752,15 @@ export function createSessionStore(options?: SessionStoreOptions) {
       if (sessions.has(record.id)) {
         return;
       }
+      const statusNeedsLiveEvidence = record.status === "running" || record.status === "waiting";
       const restoredStatus: SessionStatus =
-        record.status === "running" || record.status === "waiting"
-          ? "idle"
-          : isSessionStatus(record.status)
-            ? record.status
-            : "completed";
+        record.tool === "claude" && (statusNeedsLiveEvidence || record.status === "idle")
+          ? "offline"
+          : statusNeedsLiveEvidence
+            ? "idle"
+            : isSessionStatus(record.status)
+              ? record.status
+              : "completed";
       const firstUserPrompt = firstMeaningfulUserPrompt(
         record.userPrompts?.map((prompt) => ({
           kind: "message" as const,
@@ -1725,6 +1769,7 @@ export function createSessionStore(options?: SessionStoreOptions) {
           timestamp: prompt.timestamp,
         })),
       );
+      const project = normalizeSessionProject(record.projectPath, record.projectName);
       const internal: InternalSessionRecord = {
         id: record.id,
         tool: record.tool,
@@ -1732,8 +1777,7 @@ export function createSessionStore(options?: SessionStoreOptions) {
         title: firstUserPrompt ?? record.title ?? undefined,
         ...(firstUserPrompt ? { firstUserPrompt } : {}),
         task: record.latestTask ?? undefined,
-        ...(record.projectPath ? { projectPath: record.projectPath } : {}),
-        ...(record.projectName ? { projectName: record.projectName } : {}),
+        ...(project ? { projectPath: project.projectPath, projectName: project.projectName } : {}),
         meta: record.model
           ? { model: record.model, model_source: record.modelSource ?? "history" }
           : undefined,

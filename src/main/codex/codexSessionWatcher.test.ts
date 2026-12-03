@@ -6,6 +6,7 @@ import {
   CODEX_FIXTURES,
   CODEX_FIXTURE_SOURCE_PATH,
 } from "../../../tests/fixtures/codex";
+import { createSessionStore } from "../session/sessionStore";
 import { createCodexSessionWatcher } from "./codexSessionWatcher";
 
 describe("createCodexSessionWatcher", () => {
@@ -16,6 +17,40 @@ describe("createCodexSessionWatcher", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
       tmpDir = null;
     }
+  });
+
+  it("uses a modern Codex user item as the title across an empty completion", async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-codex-"));
+    const id = "019d4c15-8d42-78f1-955e-d57f67061b9e";
+    const file = path.join(tmpDir, `rollout-${id}.jsonl`);
+    const now = Date.now();
+    const project = path.join(tmpDir, "CodePal");
+    const lines = [
+      { type: "session_meta", timestamp: now - 10_000, payload: {
+        id, cwd: os.homedir(), runtime_workspace_roots: [project], thread_source: "user",
+      } },
+      { type: "event_msg", timestamp: now - 200, payload: { type: "item_completed",
+        item: { id: "prompt", type: "UserMessage", content: [{ type: "text", text: "Fix project grouping" }] },
+      } },
+      { type: "event_msg", timestamp: now - 100, payload: { type: "item_completed",
+        item: { id: "answer", type: "AgentMessage", phase: "final_answer",
+          content: [{ type: "text", text: "Project grouping is fixed." }] },
+      } },
+      { type: "event_msg", timestamp: now, payload: { type: "task_complete", last_agent_message: null } },
+    ];
+    fs.writeFileSync(file, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+
+    const store = createSessionStore();
+    const watcher = createCodexSessionWatcher({
+      sessionsRoot: tmpDir, onEvent: store.applyEvent, initialBootstrapLookbackMs: 5_000,
+    });
+    await watcher.pollOnce();
+
+    expect(store.getSessions()).toEqual([expect.objectContaining({
+      id, title: "Fix project grouping", task: "Project grouping is fixed.",
+      status: "completed", projectPath: project, projectName: "CodePal",
+    })]);
+    expect(store.getSession(id)?.activityItems?.map((item) => item.body)).not.toContain("Task complete");
   });
 
   it("reads new Codex log lines incrementally without replaying old ones", async () => {

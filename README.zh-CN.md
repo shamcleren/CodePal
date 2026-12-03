@@ -82,10 +82,13 @@ CodePal 是一个 dashboard，不是"中间层"。你原本用的 agent 仍然�
 | **Cursor** | ✅ | ✅ |
 | **Claude Code** | ✅ | ✅ |
 | **Codex** | ✅ | ✅ |
+| **Antigravity** | 手动启用 | — |
 | **CodeBuddy** | ✅ | ✅ |
 | **GoLand / PyCharm*** | ✅ | ✅ |
 
 \* GoLand 和 PyCharm 走共享的 CodeBuddy JetBrains 插件路径。
+
+在 CodePal 的「集成」设置中启用 Antigravity。启用后，官方 Hook 会在本机记录会话 ID、工作区路径、模型和运行状态。提示词和对话记录留在 Antigravity。 [Google Antigravity Hooks](https://antigravity.google/docs/hooks)
 
 ## 隐私边界
 

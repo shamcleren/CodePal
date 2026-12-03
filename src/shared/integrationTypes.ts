@@ -8,7 +8,8 @@ export type IntegrationAgentId =
   | "codex"
   | "qoder"
   | "qwen"
-  | "factory";
+  | "factory"
+  | "antigravity";
 
 export type IntegrationHealth =
   | "active"

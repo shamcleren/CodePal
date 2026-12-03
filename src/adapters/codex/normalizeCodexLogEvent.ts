@@ -137,8 +137,17 @@ function metaForEntry(
     if (typeof payload.model_provider === "string" && payload.model_provider.trim()) {
       meta.model_provider = payload.model_provider.trim();
     }
+    if (entryType === "session_meta" && Array.isArray(payload.runtime_workspace_roots) &&
+        payload.runtime_workspace_roots.length === 1 && typeof payload.runtime_workspace_roots[0] === "string") {
+      meta.workspacePath = payload.runtime_workspace_roots[0];
+    }
     if (entryType === "session_meta" && typeof payload.thread_source === "string" && payload.thread_source.trim()) {
       meta.codex_thread_source = payload.thread_source.trim();
+    }
+    if (entryType === "session_meta" && payload.thread_source === "subagent" &&
+        typeof payload.parent_thread_id === "string" && payload.parent_thread_id.trim() &&
+        payload.parent_thread_id.trim() !== payload.id) {
+      meta.codex_parent_session_id = payload.parent_thread_id.trim();
     }
     if (entryType === "session_meta" && typeof payload.source === "string" && payload.source.trim()) {
       meta.source = payload.source.trim();
@@ -239,14 +248,11 @@ export function normalizeCodexLogEvent(
         break;
       case "task_complete": {
         status = "completed";
-        task = firstLine(
-          typeof payload.last_agent_message === "string" ? payload.last_agent_message : undefined,
-          "Task complete",
-        );
         const fullLastAgentMessage = fullText(
           typeof payload.last_agent_message === "string" ? payload.last_agent_message : undefined,
-          "Task complete",
         );
+        task = firstLine(fullLastAgentMessage);
+        activityItems = [];
         if (fullLastAgentMessage) {
           activityItems = [
             {
@@ -291,6 +297,30 @@ export function normalizeCodexLogEvent(
           },
         ];
         break;
+      case "item_completed": {
+        const rawItem = payload.item;
+        if (!rawItem || typeof rawItem !== "object") return null;
+        const item = rawItem as Record<string, unknown>;
+        const isUser = item.type === "UserMessage";
+        const isFinalAnswer = item.type === "AgentMessage" && item.phase === "final_answer";
+        if (!isUser && !isFinalAnswer) return null;
+        const body = responseItemMessageText(item);
+        if (!body?.trim()) return null;
+        const source = isUser ? "user" : "assistant";
+        status = isUser ? "running" : "completed";
+        task = firstLine(body);
+        activityItems = [{
+          id: typeof item.id === "string" && item.id
+            ? `codex:${source}-item:${item.id}`
+            : `codex:${timestamp}:${source}-message`,
+          kind: "message",
+          source,
+          title: isUser ? "User" : "Assistant",
+          body,
+          timestamp,
+        }];
+        break;
+      }
       case "agent_message": {
         if (phase !== "final_answer") return null;
         status = "completed";

@@ -21,7 +21,7 @@ type CodexSessionWatcherOptions = {
 
 type FileCursor = {
   offset: number;
-  remainder: string;
+  sessionMeta?: Record<string, unknown>;
 };
 
 function attachModelToMessageItems(
@@ -310,27 +310,37 @@ export function createCodexSessionWatcher(options: CodexSessionWatcherOptions) {
 
   async function pollFile(filePath: string, initialCutoffMs: number | null): Promise<boolean> {
     const stat = fs.statSync(filePath);
-    const existing = cursors.get(filePath) ?? { offset: 0, remainder: "" };
-    const offset = stat.size < existing.offset ? 0 : existing.offset;
-    const content = fs.readFileSync(filePath).subarray(offset).toString("utf8");
-
-    let nextOffset = stat.size;
-    const text = `${existing.remainder}${content}`;
-    const lines = text.split("\n");
-    const remainder = lines.pop() ?? "";
+    const existing = cursors.get(filePath) ?? { offset: 0 };
+    const truncated = stat.size < existing.offset;
+    const offset = truncated ? 0 : existing.offset;
+    if (stat.size === offset && !truncated) return false;
+    const content = fs.readFileSync(filePath).subarray(offset);
+    const lastNewline = content.lastIndexOf(0x0a);
+    if (lastNewline < 0) {
+      if (truncated) cursors.delete(filePath);
+      return false;
+    }
+    const lines = content.subarray(0, lastNewline).toString("utf8").split("\n");
+    const sessionId = sessionIdFromPath(filePath);
+    let sessionMeta = truncated ? undefined : existing.sessionMeta;
 
     for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed) continue;
-      if (initialCutoffMs !== null) {
-        const entry = parseLine(trimmed);
-        const parsedTimestamp =
-          typeof entry?.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
-        if (Number.isFinite(parsedTimestamp) && parsedTimestamp < initialCutoffMs) {
-          continue;
-        }
-      }
       const entry = parseLine(trimmed);
+      if (entry?.type === "session_meta") {
+        sessionMeta = normalizeCodexLogEvent(trimmed, filePath)?.meta;
+        const project = resolveProjectAttribution({
+          workspacePath: stringValue(sessionMeta?.workspacePath),
+          cwd: stringValue(sessionMeta?.cwd),
+        });
+        if (sessionId && project) sessionProjectMap.set(sessionId, project);
+      }
+      if (initialCutoffMs !== null) {
+        const rawTimestamp = entry?.timestamp;
+        const timestamp = typeof rawTimestamp === "string" ? Date.parse(rawTimestamp) : rawTimestamp;
+        if (typeof timestamp === "number" && timestamp < initialCutoffMs) continue;
+      }
       if (entry?.type === "turn_context") {
         const payload =
           entry.payload && typeof entry.payload === "object"
@@ -341,12 +351,14 @@ export function createCodexSessionWatcher(options: CodexSessionWatcherOptions) {
         if (model && sid) {
           sessionModelMap.set(sid, model);
         }
-        const project = resolveProjectAttribution({ cwd: stringValue(payload?.cwd) });
+        const project = resolveProjectAttribution({
+          workspacePath: stringValue(sessionMeta?.workspacePath),
+          cwd: stringValue(payload?.cwd),
+        });
         if (project && sid) {
           sessionProjectMap.set(sid, project);
         }
       }
-      const sessionId = sessionIdFromPath(filePath);
       const usageResult = usageSnapshotFromLine(
         trimmed,
         filePath,
@@ -365,6 +377,12 @@ export function createCodexSessionWatcher(options: CodexSessionWatcherOptions) {
       }
       const normalized = normalizeCodexLogEvent(trimmed, filePath);
       if (!normalized || !isSessionStatus(normalized.status)) continue;
+      if (sessionMeta?.codex_thread_source === "guardian_review") continue;
+      if (
+        (sessionMeta?.codex_thread_source === "subagent" || sessionMeta?.codex_parent_session_id) &&
+        normalized.meta?.codex_event_type === "item_completed" &&
+        normalized.activityItems?.some((item) => item.source === "user")
+      ) continue;
       if (debug) {
         console.log(
           "[CodePal Codex] event",
@@ -388,16 +406,13 @@ export function createCodexSessionWatcher(options: CodexSessionWatcherOptions) {
         status: normalized.status,
         task: normalized.task,
         timestamp: normalized.timestamp,
-        ...(normalized.meta !== undefined ? { meta: normalized.meta } : {}),
+        meta: { ...sessionMeta, ...normalized.meta },
         ...(activityItems !== undefined ? { activityItems } : {}),
       });
     }
 
-    if (remainder) {
-      nextOffset -= Buffer.byteLength(remainder, "utf8");
-    }
-    cursors.set(filePath, { offset: nextOffset, remainder });
-    return offset !== nextOffset || remainder !== existing.remainder;
+    cursors.set(filePath, { offset: offset + lastNewline + 1, sessionMeta });
+    return true;
   }
 
   const api = {

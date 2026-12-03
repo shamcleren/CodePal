@@ -45,7 +45,7 @@ describe("normalizeClaudeLogEvent", () => {
     });
   });
 
-  it("keeps SubagentStop on the parent Claude session id instead of creating a new session", () => {
+  it("ignores SubagentStop because the parent turn may still be running", () => {
     const event = normalizeClaudeLogEvent(
       JSON.stringify({
         type: "progress",
@@ -61,15 +61,7 @@ describe("normalizeClaudeLogEvent", () => {
       sourcePath,
     );
 
-    expect(event).toMatchObject({
-      sessionId: "cc438eb3-af18-4eab-b69f-76925a94655b",
-      tool: "claude",
-      status: "completed",
-      task: "Claude request finished",
-      meta: {
-        hook_event: "SubagentStop",
-      },
-    });
+    expect(event).toBeNull();
   });
 
   it("maps user messages into running session activity", () => {

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   normalizeProjectAttribution,
@@ -12,7 +13,11 @@ type ProjectAttributionInput = {
 
 function cleanPath(value: string | null | undefined): string | null {
   const trimmed = typeof value === "string" ? value.trim() : "";
-  return trimmed ? path.resolve(trimmed) : null;
+  if (!path.isAbsolute(trimmed)) return null;
+  const resolved = path.resolve(trimmed);
+  return resolved === path.resolve(os.homedir()) || path.parse(resolved).root === resolved
+    ? null
+    : resolved;
 }
 
 function directoryForLookup(value: string): string {
@@ -38,10 +43,17 @@ function findGitRoot(startPath: string): string | null {
   }
 }
 
+export function normalizeSessionProject(
+  projectPath: string | null | undefined,
+  projectName?: string | null,
+): ProjectAttribution | null {
+  return cleanPath(projectPath) ? normalizeProjectAttribution(projectPath, projectName) : null;
+}
+
 function attributionForPath(value: string | null | undefined): ProjectAttribution | null {
   const cleaned = cleanPath(value);
   if (!cleaned) return null;
-  return normalizeProjectAttribution(findGitRoot(cleaned) ?? cleaned);
+  return normalizeSessionProject(findGitRoot(cleaned)) ?? normalizeSessionProject(cleaned);
 }
 
 export function resolveProjectAttribution(

@@ -1,4 +1,5 @@
 import { forwardRef, memo, useState } from "react";
+import antigravityAppIcon from "../assets/antigravity-app-icon.png";
 import claudeAppIcon from "../assets/claude-app-icon.png";
 import codebuddyAppIcon from "../assets/codebuddy-app-icon.png";
 import codexAppIcon from "../assets/codex-app-icon.png";
@@ -13,6 +14,10 @@ import { toolDisplay } from "../agentDisplay";
 import { SessionHistoryTimeline } from "./SessionHistoryTimeline";
 
 function ToolGlyph({ tool }: { tool: string }) {
+  if (tool === "antigravity") {
+    return <img src={antigravityAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />;
+  }
+
   if (tool === "codex") {
     return (
       <img src={codexAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />

@@ -1,5 +1,6 @@
+import { buildAntigravityEvent } from "./antigravityHook";
 import { runBlockingHookFromRaw } from "./blockingHookBridge";
-import { isClaudePreToolUsePayload, runClaudeHookPipeline } from "./claudeHook";
+import { isClaudeAuxiliaryLifecyclePayload, isClaudePreToolUsePayload, runClaudeHookPipeline } from "./claudeHook";
 import { buildClaudeStatusLineUsageLine } from "./claudeStatusLine";
 import { runCodexHookPipeline } from "./codexHook";
 import { buildCursorLifecycleEventLine } from "./cursorLifecycleHook";
@@ -30,6 +31,7 @@ function formatHookError(error: unknown): string {
 type ParsedArgv =
   | { kind: "none" }
   | { kind: "invalid"; message: string }
+  | { kind: "antigravity" }
   | { kind: "claude" }
   | { kind: "claude-statusline" }
   | { kind: "codebuddy" }
@@ -57,6 +59,9 @@ function parseArgv(argv: string[]): ParsedArgv {
   }
   if (subcommand === "codebuddy") {
     return { kind: "codebuddy" };
+  }
+  if (subcommand === "antigravity") {
+    return { kind: "antigravity" };
   }
   if (subcommand === "claude") {
     return { kind: "claude" };
@@ -138,6 +143,23 @@ export async function runHookCli(
     return 1;
   }
 
+  if (parsed.kind === "antigravity") {
+    try {
+      const event = buildAntigravityEvent(JSON.parse(rawText));
+      if (event) {
+        await sendEventLine(JSON.stringify(event), {
+          CODEPAL_SOCKET_PATH: env.CODEPAL_SOCKET_PATH,
+          CODEPAL_IPC_HOST: env.CODEPAL_IPC_HOST,
+          CODEPAL_IPC_PORT: env.CODEPAL_IPC_PORT,
+        });
+      }
+    } catch {
+      // Monitoring is optional, including when CodePal is closed.
+    }
+    stdout.write("{}\n");
+    return 0;
+  }
+
   try {
     if (parsed.kind === "send-event") {
       if (!rawText) {
@@ -177,7 +199,7 @@ export async function runHookCli(
       // approval flow — the hook is no longer registered, and even if it
       // is (stale config, manual edit), we short-circuit here so Claude's
       // native allow/deny prompt stays authoritative.
-      if (isClaudePreToolUsePayload(rawText)) {
+      if (isClaudePreToolUsePayload(rawText) || isClaudeAuxiliaryLifecyclePayload(rawText)) {
         return 0;
       }
       const line = await runClaudeHookPipeline(rawText, env);

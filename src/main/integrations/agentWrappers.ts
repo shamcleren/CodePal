@@ -10,7 +10,8 @@ export type WrappedAgentKind =
   | "claude-statusline"
   | "qoder"
   | "qwen"
-  | "factory";
+  | "factory"
+  | "antigravity";
 
 function shellSingleQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
@@ -43,6 +44,8 @@ export function wrapperScriptPath(homeDir: string, kind: WrappedAgentKind): stri
       return path.join(binDir, "qoder-hook");
     case "qwen":
       return path.join(binDir, "qwen-hook");
+    case "antigravity":
+      return path.join(binDir, "antigravity-hook");
     case "factory":
       return path.join(binDir, "factory-hook");
   }
@@ -53,6 +56,7 @@ export function buildWrapperCommand(homeDir: string, kind: WrappedAgentKind): st
 }
 
 function wrapperScriptBody(kind: WrappedAgentKind, runtimeEnvPath: string): string {
+  const exitWithoutRuntime = kind === "antigravity" ? "echo '{}'; exit 0" : "exit 0";
   return [
     "#!/bin/sh",
     `RUNTIME_ENV=${shellSingleQuote(runtimeEnvPath)}`,
@@ -93,14 +97,14 @@ function wrapperScriptBody(kind: WrappedAgentKind, runtimeEnvPath: string): stri
     "fi",
     'if [ "$CODEPAL_PACKAGED" != "1" ]; then',
     '  if [ -z "$CODEPAL_APP_PATH" ] || [ ! -f "$CODEPAL_APP_PATH/package.json" ] || [ ! -f "$CODEPAL_HOOK_CLI_PATH" ]; then',
-    "    exit 0",
+    `    ${exitWithoutRuntime}`,
     "  fi",
     "fi",
     'if [ -n "$CODEPAL_EXEC_PATH" ] && [ -x "$CODEPAL_EXEC_PATH" ] && [ -n "$CODEPAL_HOOK_CLI_PATH" ]; then',
     `  exec /usr/bin/env ELECTRON_RUN_AS_NODE=1 NODE_NO_WARNINGS=1 "$CODEPAL_EXEC_PATH" "$CODEPAL_HOOK_CLI_PATH" --codepal-hook ${kind}`,
     "fi",
     // No valid path found — exit silently so the agent falls back to its native flow.
-    "exit 0",
+    exitWithoutRuntime,
     "",
   ].join("\n");
 }
@@ -145,6 +149,7 @@ const ALL_WRAPPED_AGENTS: WrappedAgentKind[] = [
   "qoder",
   "qwen",
   "factory",
+  "antigravity",
 ];
 
 export function ensureAgentWrapperFiles(

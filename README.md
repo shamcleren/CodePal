@@ -73,10 +73,13 @@ CodePal is a dashboard, not a middleman. The agents you already use stay in char
 | **Cursor** | ✅ | ✅ |
 | **Claude Code** | ✅ | ✅ |
 | **Codex** | ✅ | ✅ |
+| **Antigravity** | Opt-in | — |
 | **CodeBuddy** | ✅ | ✅ |
 | **GoLand / PyCharm*** | ✅ | ✅ |
 
 \* GoLand and PyCharm flow through the shared CodeBuddy JetBrains plugin path.
+
+Enable Antigravity in CodePal’s Integrations settings. Its official hooks report session IDs, workspace paths, model names, and turn status for activity after setup. CodePal skips prompts and transcripts for this integration. [Google Antigravity Hooks](https://antigravity.google/docs/hooks)
 
 ## Privacy Boundary
 

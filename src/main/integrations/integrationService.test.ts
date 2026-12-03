@@ -35,6 +35,35 @@ describe("createIntegrationService", () => {
     // temp dirs are unique per test run
   });
 
+  it("installs Antigravity monitoring only on request and preserves other hooks on removal", () => {
+    const { homeDir, hookScriptsRoot, execPath, appPath } = createFixtureLayout();
+    const service = createIntegrationService({ homeDir, hookScriptsRoot, execPath, appPath, packaged: false });
+    const configPath = join(homeDir, ".gemini", "config", "hooks.json");
+    const existingGroup = { Stop: [{ command: "custom-hook" }] };
+    mkdirSync(dirname(configPath), { recursive: true });
+    writeFileSync(configPath, JSON.stringify({ custom: existingGroup }));
+
+    expect(service.autoInstallMissingSupportedHooks().map((result) => result.agentId))
+      .not.toContain("antigravity");
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({ custom: existingGroup });
+
+    expect(service.installHooks("antigravity")).toMatchObject({ changed: true, hookInstalled: true });
+    const installed = JSON.parse(readFileSync(configPath, "utf8"));
+    const handler = { type: "command", command: `"${join(homeDir, ".codepal", "bin", "antigravity-hook")}"`, timeout: 2 };
+    expect(installed).toEqual({
+      custom: existingGroup,
+      "codepal-session-monitor": { PreInvocation: [handler], Stop: [handler] },
+    });
+    expect(service.installHooks("antigravity")).toMatchObject({ changed: false, hookInstalled: true });
+
+    installed.addedAfterInstall = existingGroup;
+    writeFileSync(configPath, JSON.stringify(installed));
+    expect(service.restoreHooks("antigravity")).toMatchObject({ changed: true, hookInstalled: false });
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      custom: existingGroup, addedAfterInstall: existingGroup,
+    });
+  });
+
   it("reports listener diagnostics and unconfigured agents by default", () => {
     const { homeDir, hookScriptsRoot, execPath, appPath } = createFixtureLayout();
     const service = createIntegrationService({

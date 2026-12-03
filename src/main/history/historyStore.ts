@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { HistoryRetentionPreset } from "../../shared/appSettings";
@@ -38,8 +39,8 @@ import type {
 import {
   UNKNOWN_PROJECT_NAME,
   UNKNOWN_PROJECT_PATH,
-  normalizeProjectAttribution,
 } from "../../shared/projectAttribution";
+import { normalizeSessionProject } from "./projectAttribution";
 
 const DEFAULT_PAGE_LIMIT = 100;
 const MAX_PAGE_LIMIT = 200;
@@ -164,7 +165,7 @@ function normalizedProjectFields(input: {
   projectPath?: string;
   projectName?: string;
 }): { projectPath: string | null; projectName: string | null } {
-  const project = normalizeProjectAttribution(input.projectPath, input.projectName);
+  const project = normalizeSessionProject(input.projectPath, input.projectName);
   return {
     projectPath: project?.projectPath ?? null,
     projectName: project?.projectName ?? null,
@@ -379,6 +380,10 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       }
     }
   }
+  db.prepare(`
+    UPDATE sessions SET project_path = NULL, project_name = NULL
+    WHERE rtrim(trim(project_path), '/') IN (?, '', 'unknown')
+  `).run(path.resolve(os.homedir()));
   // Keep column migrations before indexes that depend on the migrated columns.
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_token_usage_project_ts
@@ -817,7 +822,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     SELECT id, tool, status, title, latest_task, model, model_source, project_path, project_name, updated_at, last_user_message_at
     FROM sessions
     WHERE updated_at >= ?
-      AND last_user_message_at IS NOT NULL
+      AND (last_user_message_at IS NOT NULL OR tool = 'antigravity')
       AND NOT (
         tool = 'codex'
         AND lower(COALESCE(model, '')) = '${CODEX_AUTO_REVIEW_MODEL}'
@@ -1420,8 +1425,10 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
         latestTask: row.latest_task,
         model: row.model,
         modelSource: row.model_source,
-        projectPath: row.project_path,
-        projectName: row.project_name,
+        ...normalizedProjectFields({
+          projectPath: row.project_path ?? undefined,
+          projectName: row.project_name ?? undefined,
+        }),
         updatedAt: row.updated_at,
         lastUserMessageAt: row.last_user_message_at,
         ...(timing.startedAt !== undefined ? { startedAt: timing.startedAt } : {}),

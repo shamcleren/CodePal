@@ -505,7 +505,7 @@ function buildSessionEndEvent(
     type: "status_change",
     sessionId,
     tool: toolTag,
-    status: "idle",
+    status: toolTag === "claude" ? "offline" : "idle",
     task: "session ended",
     timestamp,
     meta: {
@@ -587,11 +587,13 @@ export async function runClaudeHookPipeline(
   return buildClaudeEventLine(rawStdin, env, toolTag);
 }
 
-/**
- * Detect whether the incoming Claude hook payload is a PreToolUse event.
- * PreToolUse needs the blocking round-trip so CodePal can prompt the user
- * and respond with an allow/deny decision on stdout before Claude proceeds.
- */
+export function isClaudeAuxiliaryLifecyclePayload(rawStdin: string): boolean {
+  const payload = parseClaudeHookPayload(rawStdin.trim());
+  const hookName = firstString(payload, ["hook_event_name", "event_name"]);
+  return hookName === "SubagentStop" ||
+    (hookName === "Notification" && payload.notification_type === "idle_prompt");
+}
+
 export function isClaudePreToolUsePayload(rawStdin: string): boolean {
   try {
     const parsed = JSON.parse(rawStdin.trim()) as Record<string, unknown>;

@@ -27,6 +27,15 @@ describe("resolveProjectAttribution", () => {
     });
   });
 
+  it("ignores the home directory while still accepting a real work directory", () => {
+    expect(resolveProjectAttribution({ cwd: os.homedir() })).toBeNull();
+    const project = path.join(os.homedir(), "my-project");
+    expect(resolveProjectAttribution({ workspacePath: os.homedir(), cwd: project })).toEqual({
+      projectPath: project,
+      projectName: "my-project",
+    });
+  });
+
   it("falls back from workspace path to cwd and then unknown", () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-project-"));
     const cwd = path.join(tmpDir, "standalone");
