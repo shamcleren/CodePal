@@ -21,31 +21,44 @@ if (args === "--help") {
   }, 350);
   let input = "";
   let dropSlash = process.env.CODEPAL_TEST_CURSOR_COLD === "1";
-  process.stdin.on("data", (chunk) => {
-    if (!promptReady) return;
-    if (dropSlash && chunk === "/") { dropSlash = false; return; }
-    if (chunk === "\x7f") { input = input.slice(0, -1); return; }
-    input += chunk;
-    if (input === "/") {
+  const description = process.env.CODEPAL_TEST_CURSOR_ACTIVITY === "1"
+    ? "Show activity streaks" : "Show plan and on-demand usage";
+  const direct = process.env.CODEPAL_TEST_CURSOR_DIRECT === "1";
+  function showPicker() {
+    if (input === "/" && direct) {
+      console.log("→ /usage                    " + description);
+    } else if (input === "/") {
       console.log("→ /model [filter]       Select model (Tab to edit)");
     } else if (input === "/usage") {
-      const description = process.env.CODEPAL_TEST_CURSOR_ACTIVITY === "1" ? "Show activity streaks" : "Show plan and on-demand usage";
-      console.log("→ \x1b[1m/usage\x1b[0m       " + description);
-    } else if (input === "/usage\r") {
+      console.log("→ /usage                    " + description);
+    }
+  }
+  process.stdin.on("data", (chunk) => {
+    if (!promptReady) return;
+    if (dropSlash && chunk === "/" && input === "") { dropSlash = false; return; }
+    if (chunk === "\x7f") { input = input.slice(0, -1); return; }
+    input += chunk;
+    if (input === "/usage\r" || (direct && input === "/\r")) {
       fs.appendFileSync(new URL("cursor-reads", import.meta.url), "usage\n");
       console.log("Usage • Team\nLoading usage…\nEsc to close");
+      const layout = process.env.CODEPAL_TEST_CURSOR_LAYOUT;
+      const columns = layout === "split" ? ["Category", "Current", "Usage"]
+        : layout === "compact" ? [] : ["Category          Current        Usage"];
+      const rows = layout === "split" ? ["Included", "10%", "used", "Auto", "0% used", "API", "100% used"]
+        : layout === "compact" ? ["Included: 10% used", "Auto: 0% used", "API: 100% used"]
+          : ["Included          10% used       ░░", "  Auto             0% used       ░░", "  API            100% used       ██"];
       setTimeout(() => console.log([
         "Usage • Team                  Resets Jan 16",
         "Monthly plan and on-demand usage",
-        "Category          Current        Usage",
-        "Included          10% used       ░░",
-        "  Auto             0% used       ░░",
-        "  API            100% used       ██",
+        ...columns,
+        ...rows,
         "On-Demand         $0 / $30       ░░",
         "View in dashboard: cursor.com/dashboard?tab=usage",
         "Esc to close",
       ].join("\n")), 60);
-    } else if (!"/usage\r".startsWith(input)) process.exit(1);
+    } else if ("/usage\r".startsWith(input)) {
+      showPicker();
+    } else process.exit(1);
   });
 } else {
   process.exitCode = 1;

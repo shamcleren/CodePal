@@ -32,6 +32,50 @@ describe("Cursor CLI account usage", () => {
     expect(partial.windows).toEqual([{ id: "other-models", label: "Other Models", remainingPercent: 84.5, resetDay: undefined }]);
   });
 
+  it("reads the current CLI layout when its columns and reset date are separate", () => {
+    const screen = [
+      "Usage", "•", "Team", "Resets Dec 30",
+      "Monthly plan and on-demand usage",
+      "Category", "Current", "Usage",
+      "Included", "10% used", "████", "Auto", "0% used", "API", "100% used",
+      "On-Demand", "$0 / $1,200", "Esc to close",
+    ].join("\n");
+    const result = parseCursorUsageScreen(screen, 100);
+    expect(result.windows.map((row) => [row.id, row.remainingPercent])).toEqual([
+      ["cursor-models", 100], ["other-models", 0], ["included-total", 90],
+    ]);
+    expect(result.plan).toBe("Team");
+    expect(formatQuotaResetDay(result.windows[0].resetDay!, "zh-CN")).toBe("12月30日");
+  });
+
+  it("reads the official CLI usage table with its new pager header and footer", () => {
+    const screen = [
+      "────────────────────────────────────────",
+      " Usage • Team                                      Resets Dec 30",
+      " Monthly plan and on-demand usage",
+      " Category        Current             Usage",
+      " Included        23% used            █████░░░░",
+      "   Auto          2% used             █░░░░░░░",
+      "   API           73% used            ████████░░",
+      " On-Demand       $0 / $50         ░░░░░░░░░",
+      " $50 remaining",
+      " View in dashboard: cursor.com/dashboard?tab=usage",
+      " Esc to close",
+    ].join("\n");
+    const result = parseCursorUsageScreen(screen, 100);
+    expect(result.windows.map((row) => [row.id, row.remainingPercent])).toEqual([
+      ["cursor-models", 98], ["other-models", 27], ["included-total", 77],
+    ]);
+    expect(result.plan).toBe("Team");
+    expect(formatQuotaResetDay(result.windows[0].resetDay!, "zh-CN")).toBe("12月30日");
+  });
+
+  it("reads the compact usage lines used in a narrow terminal", () => {
+    const screen = ["Usage", "•", "Pro", "Monthly plan and on-demand usage",
+      "Included: 10% used", "Auto: 0% used", "API: 100% used", "On-Demand: $0 / $25", "Esc to close"].join("\n");
+    expect(parseCursorUsageScreen(screen).windows.map((row) => row.remainingPercent)).toEqual([100, 0, 90]);
+  });
+
   it("does not turn activity, money, missing values or an unfinished redraw into allowances", () => {
     const screens = ["Activity streak 90%\nEsc to close", report(["Included  —", "On-Demand  $1 / $25"]),
       report(["API 5% used"]).replace("Esc to close", ""), report(["Included  10% used"]) + "\nUsage • Team\nLoading…"];
@@ -78,13 +122,17 @@ describe("Cursor CLI account usage", () => {
     }
   });
 
-  it.skipIf(process.platform !== "darwin")("reopens the built-in picker if a cold CLI drops the first slash", async () => {
+  it.skipIf(process.platform !== "darwin").each([
+    ["cold start with the first slash lost", { CODEPAL_TEST_CURSOR_COLD: "1" }],
+    ["new picker and split quota table", { CODEPAL_TEST_CURSOR_DIRECT: "1", CODEPAL_TEST_CURSOR_LAYOUT: "split" }],
+    ["new picker and compact quota report", { CODEPAL_TEST_CURSOR_DIRECT: "1", CODEPAL_TEST_CURSOR_LAYOUT: "compact" }],
+  ] as const)("reads /usage after %s", async (_description, fixtureEnv) => {
     const dir = await mkdtemp(join(tmpdir(), "codepal-cursor-cold-"));
     try {
       const binary = join(dir, "cursor-agent");
       await copyFile("tests/fixtures/cursor/quota-cli.mjs", binary);
       await chmod(binary, 0o700);
-      const reading = await readCursorUsageScreen(binary, dir, { ...process.env, CODEPAL_TEST_CURSOR_COLD: "1" });
+      const reading = await readCursorUsageScreen(binary, dir, { ...process.env, ...fixtureEnv });
       expect(reading.windows.map((row) => row.remainingPercent)).toEqual([100, 0, 90]);
     } finally {
       await rm(dir, { recursive: true, force: true });
