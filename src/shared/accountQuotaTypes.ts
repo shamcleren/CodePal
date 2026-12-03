@@ -19,7 +19,22 @@ export interface AccountQuotaReading {
 export type AccountQuotaOverview = Record<AccountQuotaProvider, AccountQuotaReading>;
 
 export const ACCOUNT_QUOTA_PROVIDERS = ["codex", "cursor", "antigravity"] as const;
-export const MAX_QUOTA_MENU_ITEMS = 4;
+export const MAX_QUOTA_MENU_ITEMS = 12;
+
+export const QUOTA_REFRESH_OPTIONS = {
+  codex: [1, 5, 10, 15, 30, 60],
+  cursor: [15, 30, 60],
+  antigravity: [1, 5, 10, 15, 30, 60],
+} satisfies Record<AccountQuotaProvider, readonly number[]>;
+
+export type QuotaRefreshIntervals = Record<AccountQuotaProvider, number>; // minutes
+export const DEFAULT_QUOTA_REFRESH_INTERVALS: Readonly<QuotaRefreshIntervals> = {
+  codex: 5, cursor: 30, antigravity: 5,
+};
+
+export function isQuotaRefreshInterval(provider: AccountQuotaProvider, value: unknown): value is number {
+  return typeof value === "number" && QUOTA_REFRESH_OPTIONS[provider].includes(value);
+}
 
 export const CURSOR_QUOTA_LABELS = {
   "cursor-models": "Cursor Models", "other-models": "Other Models", "included-total": "Total", weekly: "Weekly",

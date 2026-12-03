@@ -6,7 +6,7 @@ import { formatQuotaMenu } from "./accountQuotaMenu";
 describe("quota menu pins", () => {
   it("validates, deduplicates and bounds persisted selections", () => {
     const item = { provider: "codex", windowId: "codex:primary", label: "Five hour" };
-    expect(normalizeQuotaMenuItems([item, item, { ...item, provider: "unknown" }, { ...item, windowId: "../../../a" }, ...Array.from({ length: 8 }, (_, i) => ({ ...item, windowId: `window:${i}` }))])).toHaveLength(4);
+    expect(normalizeQuotaMenuItems([item, item, { ...item, provider: "unknown" }, { ...item, windowId: "../../../a" }, ...Array.from({ length: 14 }, (_, i) => ({ ...item, windowId: `window:${i}` }))])).toHaveLength(12);
   });
 
   it("puts a pool's 5h above 7d even when pinned in reverse, without merging different pools", () => {

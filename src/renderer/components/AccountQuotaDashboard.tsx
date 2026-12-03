@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { formatQuotaResetDay, MAX_QUOTA_MENU_ITEMS, QUOTA_PROVIDER_NAMES, type AccountQuotaMenuItem, type AccountQuotaOverview, type AccountQuotaProvider } from "../../shared/accountQuotaTypes";
+import {
+  DEFAULT_QUOTA_REFRESH_INTERVALS, formatQuotaResetDay, MAX_QUOTA_MENU_ITEMS, QUOTA_PROVIDER_NAMES, QUOTA_REFRESH_OPTIONS,
+  type AccountQuotaMenuItem, type AccountQuotaOverview, type AccountQuotaProvider, type QuotaRefreshIntervals,
+} from "../../shared/accountQuotaTypes";
 import { useI18n } from "../i18n";
 import { quotaProviderIcons } from "../quotaProviderIcons";
 import "./AccountQuotaDashboard.css";
@@ -18,6 +21,9 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   const [pins, setPins] = useState<AccountQuotaMenuItem[]>([]);
   const [pinBusy, setPinBusy] = useState(false);
   const [pinError, setPinError] = useState(false);
+  const [intervals, setIntervals] = useState<QuotaRefreshIntervals>();
+  const [intervalBusy, setIntervalBusy] = useState(false);
+  const [intervalError, setIntervalError] = useState(false);
   const canPin = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent) && Boolean(api?.setQuotaMenuPins);
   const [request, setRequest] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -61,6 +67,25 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
     return () => { active = false; };
   }, [api, canPin]);
 
+  useEffect(() => {
+    if (!api?.getQuotaRefreshIntervals) return;
+    let active = true;
+    void api.getQuotaRefreshIntervals().then((saved) => { if (active) setIntervals(saved); })
+      .catch(() => { if (active) setIntervalError(true); });
+    return () => { active = false; };
+  }, [api]);
+
+  function saveInterval(provider: AccountQuotaProvider, minutes: number) {
+    if (!api?.setQuotaRefreshInterval || intervalBusy) return;
+    setIntervalBusy(true);
+    setIntervalError(false);
+    void api.setQuotaRefreshInterval(provider, minutes).then(setIntervals)
+      .catch(() => setIntervalError(true)).finally(() => setIntervalBusy(false));
+  }
+
+  const atPinLimit = pins.length >= MAX_QUOTA_MENU_ITEMS;
+  const pinLimitMessage = zh ? `最多固定 ${MAX_QUOTA_MENU_ITEMS} 项。先取消一项，再添加新额度。`
+    : `Up to ${MAX_QUOTA_MENU_ITEMS} pins. Unpin one before adding another.`;
   const pinnedProviders = [...new Set(pins.map(({ provider }) => provider))];
 
   function savePins(next: AccountQuotaMenuItem[]) {
@@ -73,7 +98,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   function setPin(item: AccountQuotaMenuItem) {
     const same = (pin: AccountQuotaMenuItem) => pin.provider === item.provider && pin.windowId === item.windowId;
     if (pins.some(same)) savePins(pins.filter((pin) => !same(pin)));
-    else if (pins.length < MAX_QUOTA_MENU_ITEMS) savePins([...pins, item]);
+    else if (!atPinLimit) savePins([...pins, item]);
   }
 
   function moveProvider(index: number, offset: -1 | 1) {
@@ -127,7 +152,28 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
           </div> : null}
         </details>
       ) : null}
+      {canPin && atPinLimit && <small role="status">{pinLimitMessage}</small>}
       {pinError && <small role="status">{zh ? "未能保存菜单栏显示配置。" : "Could not save menu bar preferences."}</small>}
+      {intervals && api.setQuotaRefreshInterval ? (
+        <fieldset className="account-quotas__refresh-settings" disabled={intervalBusy}>
+          <legend>{zh ? "自动刷新间隔" : "Auto-refresh interval"}</legend>
+          <small>{zh ? "仅后台刷新已固定额度。Cursor 最短 15 分钟。" : "Only pinned quotas refresh in the background. Cursor has a 15-minute minimum."}</small>
+          <div className="account-quotas__refresh-options">
+            {providers.map(([id, name]) => (
+              <label key={id}>
+                {name}
+                <select value={intervals[id]} aria-label={zh ? `${name} 刷新间隔` : `${name} refresh interval`}
+                  onChange={(event) => saveInterval(id, Number(event.currentTarget.value))}>
+                  {QUOTA_REFRESH_OPTIONS[id].map((minutes) => (
+                    <option key={minutes} value={minutes}>{zh ? `${minutes} 分钟` : `${minutes} min`}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
+      {intervalError && <small role="status">{zh ? "未能读取或保存刷新间隔。" : "Could not load or save refresh intervals."}</small>}
       <div className="account-quotas__grid">
         {providers.map(([id, name, sourceZh, sourceEn]) => {
           const reading = data[id];
@@ -149,7 +195,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                       <span>{row.label}</span>
                       {canPin ? <button type="button" className="account-quotas__pin" aria-pressed={pinned}
                         aria-label={`${zh ? "固定到菜单栏" : "Pin to menu bar"}: ${row.label}`}
-                        disabled={pinBusy || (!pinned && pins.length >= MAX_QUOTA_MENU_ITEMS)}
+                        disabled={pinBusy || (!pinned && atPinLimit)}
                         onClick={() => setPin({ provider: id, windowId: row.id, label: row.label })}>
                         {pinned ? (zh ? "已固定" : "Pinned") : (zh ? "固定" : "Pin")}
                       </button> : null}
@@ -171,7 +217,9 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                 );
               })}
               {reading?.checkedAt ? <small className="account-quotas__checked">{zh ? "查询于 " : "Checked "}{formatDateTime(reading.checkedAt, { hour: "2-digit", minute: "2-digit" })}
-                {id === "cursor" && reading.status === "ready" && (zh ? " · 缓存 30 分钟" : " · Cached for 30 min")}</small> : null}
+                {id === "cursor" && reading.status === "ready" && (zh
+                  ? ` · 缓存 ${intervals?.cursor ?? DEFAULT_QUOTA_REFRESH_INTERVALS.cursor} 分钟`
+                  : ` · Cached for ${intervals?.cursor ?? DEFAULT_QUOTA_REFRESH_INTERVALS.cursor} min`)}</small> : null}
               {id === "cursor" ? (
                 <>
                   {reading?.status === "install" && <p>{zh ? "安装官方 Cursor CLI 可在这里查看额度。" : "Install the Cursor CLI to see your quota here."}</p>}

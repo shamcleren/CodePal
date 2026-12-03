@@ -112,14 +112,21 @@ done
       await strip.click();
       await apiPin.click();
       await expect(apiPin).toHaveAttribute("aria-pressed", "true");
+      // A fifth pin used to be silently disabled even when the provider returned a reading.
+      const thirdParty = antigravity.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*Claude and GPT/ });
+      await expect(thirdParty).toBeEnabled({ timeout: 2_000 });
+      await thirdParty.click();
+      await expect(thirdParty).toHaveAttribute("aria-pressed", "true");
+      const saved = JSON.parse(await fs.readFile(path.join(prefsDir, "quota-menu-pins.json"), "utf8"));
+      expect(saved.pins).toHaveLength(5);
       await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
       const icons = strip.locator("img");
       await expect(icons).toHaveCount(3);
       await expect.poll(() => icons.evaluateAll((images) =>
         images.every((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0),
       )).toBe(true);
-      await expect(strip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "80%", "40%", "0%"]);
-      await expect(strip.locator(".pinned-quota-strip__window > span")).toHaveText(["Gemini 7d", "5h", "7d", "Other"]);
+      await expect(strip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "0%", "80%", "40%", "0%"]);
+      await expect(strip.locator(".pinned-quota-strip__window > span")).toHaveText(["Gemini 7d", "Claude/GPT 7d", "5h", "7d", "Other"]);
       await strip.click();
       await expect(section).toBeVisible();
     }
@@ -134,13 +141,20 @@ done
       const analyticsStrip = page.getByRole("button", { name: /View pinned subscription quotas|查看已固定的订阅额度/ });
       await expect(analyticsStrip).toHaveCount(1);
       await expect(page.locator(".analytics-page__header + .pinned-quota-strip")).toHaveCount(1);
-      await expect(analyticsStrip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "80%", "40%", "0%"]);
-      await expect(analyticsStrip.locator(".pinned-quota-strip__window > span")).toHaveText(["Gemini 7d", "5h", "7d", "Other"]);
+      await expect(analyticsStrip.locator(".pinned-quota-strip__window b")).toHaveText(["75%", "0%", "80%", "40%", "0%"]);
+      await expect(analyticsStrip.locator(".pinned-quota-strip__window > span")).toHaveText(["Gemini 7d", "Claude/GPT 7d", "5h", "7d", "Other"]);
       await expect(page.locator(".usage-strip")).toHaveCount(0);
     }
     await expect(section).toHaveCount(0);
     await page.getByRole("button", { name: /View quotas|查看订阅额度/ }).click();
     await expect(section).toBeVisible();
+    const interval = section.getByRole("combobox", { name: /Cursor refresh interval|Cursor 刷新间隔/ });
+    await expect(interval).toHaveValue("30");
+    await interval.selectOption("15");
+    await expect(interval).toHaveValue("15");
+    await page.getByRole("button", { name: /Analytics|分析/ }).click();
+    await page.getByRole("button", { name: /View quotas|查看订阅额度/ }).click();
+    await expect(interval).toHaveValue("15");
   } finally {
     await codepal?.close();
     await collector.close();

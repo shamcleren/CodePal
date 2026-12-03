@@ -11,7 +11,7 @@ vi.mock("./accountQuotaCli", () => ({
   readCursorQuota: vi.fn(), readCodexQuota: vi.fn(), readAntigravityQuota: vi.fn(),
 }));
 
-describe("background Cursor quota lookup", () => {
+describe("background quota lookup", () => {
   let dir: string;
   let runtime: ReturnType<typeof registerAccountQuotaIpc> | undefined;
   const pin = { provider: "cursor", windowId: "other-models", label: "Other Models" };
@@ -30,6 +30,11 @@ describe("background Cursor quota lookup", () => {
     vi.useRealTimers();
     rmSync(dir, { recursive: true, force: true });
   });
+
+  function invoke(channel: string, ...args: unknown[]) {
+    const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel)![1];
+    return handler({} as Electron.IpcMainInvokeEvent, ...args);
+  }
 
   function start(cursorAllowed: boolean) {
     const file = join(dir, "quota-menu-pins.json");
@@ -53,6 +58,26 @@ describe("background Cursor quota lookup", () => {
     expect(readCursorQuota).toHaveBeenCalledTimes(2);
     expect(readCodexQuota).not.toHaveBeenCalled();
     expect(readAntigravityQuota).not.toHaveBeenCalled();
+  });
+
+  it("persists provider-specific intervals, keeps existing pins, and reschedules pinned lookups", async () => {
+    start(true);
+    await readPage();
+    expect(invoke("codepal:get-quota-refresh-intervals")).toEqual({ codex: 5, cursor: 30, antigravity: 5 });
+    expect(invoke("codepal:set-quota-refresh-interval", "cursor", 15)).toEqual({ codex: 5, cursor: 15, antigravity: 5 });
+    expect(() => invoke("codepal:set-quota-refresh-interval", "cursor", 1)).toThrow();
+    await vi.advanceTimersByTimeAsync(14 * 60_000);
+    expect(readCursorQuota).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(readCursorQuota).toHaveBeenCalledTimes(2);
+    expect(readCodexQuota).not.toHaveBeenCalled();
+    expect(readAntigravityQuota).not.toHaveBeenCalled();
+    const file = join(dir, "quota-menu-pins.json");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ pins: [pin], refreshIntervals: { codex: 5, cursor: 15, antigravity: 5 } });
+    runtime?.stopMenu();
+    vi.mocked(ipcMain.handle).mockClear();
+    runtime = registerAccountQuotaIpc({ preferencesPath: file, locale: () => "en", onMenuQuotaChange: vi.fn() });
+    expect(invoke("codepal:get-quota-refresh-intervals")).toEqual({ codex: 5, cursor: 15, antigravity: 5 });
   });
 
   it("honours a disabled legacy pin without starting a background CLI", async () => {
