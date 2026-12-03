@@ -123,6 +123,7 @@ describe("Cursor CLI account usage", () => {
   });
 
   it.skipIf(process.platform !== "darwin").each([
+    ["continuing without approving MCP servers", { CODEPAL_TEST_CURSOR_MCP_GATE: "1" }],
     ["cold start with the first slash lost", { CODEPAL_TEST_CURSOR_COLD: "1" }],
     ["new picker and split quota table", { CODEPAL_TEST_CURSOR_DIRECT: "1", CODEPAL_TEST_CURSOR_LAYOUT: "split" }],
     ["new picker and compact quota report", { CODEPAL_TEST_CURSOR_DIRECT: "1", CODEPAL_TEST_CURSOR_LAYOUT: "compact" }],

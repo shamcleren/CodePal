@@ -13,12 +13,24 @@ if (args === "--help") {
 } else if (args === "--mode ask --trust" && process.stdin.isTTY) {
   process.stdin.setRawMode(true);
   process.stdin.setEncoding("utf8");
-  console.log("Cursor Agent\x1b[?2004h");
+  let awaitingMcpDecision = process.env.CODEPAL_TEST_CURSOR_MCP_GATE === "1";
   let promptReady = false;
-  setTimeout(() => {
-    promptReady = true;
-    console.log("→ Ask anything");
-  }, 350);
+  function showPrompt() {
+    console.log("Cursor Agent\x1b[?2004h");
+    setTimeout(() => {
+      promptReady = true;
+      console.log("→ Ask anything");
+    }, 350);
+  }
+  if (awaitingMcpDecision) {
+    console.log("⚠ MCP Server Approval Required\n"
+      + "▶ [a] Approve all servers\n"
+      + "  [c] Continue without approval\n"
+      + "  [q] Quit");
+    setTimeout(() => { if (awaitingMcpDecision) process.exit(5); }, 4000).unref();
+  } else {
+    showPrompt();
+  }
   let input = "";
   let dropSlash = process.env.CODEPAL_TEST_CURSOR_COLD === "1";
   const description = process.env.CODEPAL_TEST_CURSOR_ACTIVITY === "1"
@@ -34,6 +46,12 @@ if (args === "--help") {
     }
   }
   process.stdin.on("data", (chunk) => {
+    if (awaitingMcpDecision) {
+      if (chunk !== "c") process.exit(6);
+      awaitingMcpDecision = false;
+      showPrompt();
+      return;
+    }
     if (!promptReady) return;
     if (dropSlash && chunk === "/" && input === "") { dropSlash = false; return; }
     if (chunk === "\x7f") { input = input.slice(0, -1); return; }

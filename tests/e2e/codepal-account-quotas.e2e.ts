@@ -48,7 +48,8 @@ done
     codepal = await launchCodePal({
       actionResponseTarget: collector.responseTarget,
       homeDir,
-      extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` },
+      packagedExecutable: process.env.CODEPAL_TEST_PACKAGED_EXECUTABLE,
+      extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, CODEPAL_TEST_CURSOR_MCP_GATE: "1" },
     });
     const page = await codepal.app.firstWindow();
     await page.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();

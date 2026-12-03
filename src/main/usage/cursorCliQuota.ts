@@ -70,7 +70,7 @@ proc finish {code} {
 }
 trap {finish 1} {SIGTERM SIGINT SIGHUP}
 match_max 131072
-proc screen_until {pattern {need_input_mode 0}} {
+proc screen_until {pattern {need_input_mode 0} {modal ""}} {
   global timeout spawn_id
   set buffer ""
   expect {
@@ -78,6 +78,7 @@ proc screen_until {pattern {need_input_mode 0}} {
       append buffer $expect_out(0,string)
       if {[string length $buffer] > 131072} {return ""}
       regsub -all {\033\[[0-?]*[ -/]*[@-~]} $buffer "" screen
+      if {$modal ne "" && [regexp -- $modal $screen]} {return $screen}
       if {[regexp -- $pattern $screen] && (!$need_input_mode || [string first "\033\[?2004h" $buffer] >= 0)} {return $screen}
       exp_continue -continue_timer
     }
@@ -85,8 +86,16 @@ proc screen_until {pattern {need_input_mode 0}} {
     eof {return ""}
   }
 }
-# The CLI enables bracketed paste before its prompt can receive input on a cold start.
-set welcome [screen_until {(?i)Plan, search, build anything|[→›❯>] +(?:Ask|Type|Describe|Send) +[^\r\n]+|(?:sign|log) in to cursor} 1]
+# Only the known non-approval action is allowed. This modal precedes the
+# normal input mode. Never approve servers or retry on an unknown prompt.
+set mcpDecline {(?s)MCP Server Approval Required.*\[c\][ \t]+Continue without approval.*\[q\][ \t]+Quit}
+set readyPrompt {(?i)Plan, search, build anything|[→›❯>] +(?:Ask|Type|Describe|Send) +[^\r\n]+|(?:sign|log) in to cursor}
+set welcome [screen_until $readyPrompt 1 $mcpDecline]
+if {[regexp -- $mcpDecline $welcome]} {
+  send -- "c"
+  set welcome [screen_until $readyPrompt 1 $mcpDecline]
+  if {[regexp -- $mcpDecline $welcome]} {finish 1}
+}
 if {$welcome eq ""} {finish 1}
 if {[regexp -nocase {(sign|log) in to cursor} $welcome]} {finish 3}
 # The prompt paints before its input handler is ready. Send one slash to open
