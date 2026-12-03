@@ -1,8 +1,8 @@
 import { ipcMain, shell } from "electron";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ACCOUNT_QUOTA_PROVIDERS, DEFAULT_QUOTA_REFRESH_INTERVALS, isQuotaRefreshInterval, normalizeQuotaMenuItems } from "../../shared/accountQuotaTypes";
-import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaRefreshIntervals } from "../../shared/accountQuotaTypes";
+import { ACCOUNT_QUOTA_PROVIDERS, DEFAULT_QUOTA_REFRESH_MINUTES, isQuotaRefreshInterval, normalizeQuotaMenuItems } from "../../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading } from "../../shared/accountQuotaTypes";
 import { readAntigravityQuota, readCodexQuota, readCursorQuota, type CursorQuotaResult } from "./accountQuotaCli";
 import { formatQuotaMenu } from "./accountQuotaMenu";
 
@@ -45,23 +45,20 @@ export function registerAccountQuotaIpc(options: {
   const cached: Partial<Record<AccountQuotaProvider, CachedQuota>> = {};
   const pending: Partial<Record<AccountQuotaProvider, Promise<AccountQuotaReading>>> = {};
   let selections: AccountQuotaMenuItem[] = [];
-  let refreshIntervals: QuotaRefreshIntervals = { ...DEFAULT_QUOTA_REFRESH_INTERVALS };
+  let refreshMinutes = DEFAULT_QUOTA_REFRESH_MINUTES;
   const cursorWorkspace = join(dirname(options.preferencesPath), "cursor-quota-workspace");
   const cursorController = new AbortController();
-  function savePreferences(pins: AccountQuotaMenuItem[], intervals = refreshIntervals) {
-    const customIntervals = ACCOUNT_QUOTA_PROVIDERS.some((provider) => intervals[provider] !== DEFAULT_QUOTA_REFRESH_INTERVALS[provider]);
+  function savePreferences(pins: AccountQuotaMenuItem[], minutes = refreshMinutes) {
     const temporary = `${options.preferencesPath}.tmp`;
-    writeFileSync(temporary, JSON.stringify({ pins, ...(customIntervals && { refreshIntervals: intervals }) }), { mode: 0o600 });
+    writeFileSync(temporary, JSON.stringify({ pins, ...(minutes !== DEFAULT_QUOTA_REFRESH_MINUTES && { refreshMinutes: minutes }) }), { mode: 0o600 });
     renameSync(temporary, options.preferencesPath);
   }
 
   try {
     const saved = JSON.parse(readFileSync(options.preferencesPath, "utf8"));
     selections = normalizeQuotaMenuItems(Array.isArray(saved) ? saved : saved.pins);
-    for (const provider of ACCOUNT_QUOTA_PROVIDERS) {
-      const value: unknown = saved?.refreshIntervals?.[provider];
-      if (isQuotaRefreshInterval(provider, value)) refreshIntervals[provider] = value;
-    }
+    // v1.3.22 per-provider settings have no common value; keep the pins and use the unified default.
+    if (isQuotaRefreshInterval(saved?.refreshMinutes)) refreshMinutes = saved.refreshMinutes;
     if (saved && Object.hasOwn(saved, "cursorAllowed")) {
       if (saved.cursorAllowed === false) selections = selections.filter((item) => item.provider !== "cursor");
       savePreferences(selections);
@@ -82,14 +79,14 @@ export function registerAccountQuotaIpc(options: {
     if (menuStarted) options.onMenuQuotaChange(menuDisplay());
   }
 
-  function refreshMs(provider: AccountQuotaProvider) {
-    return refreshIntervals[provider] * 60_000;
+  function refreshMs() {
+    return refreshMinutes * 60_000;
   }
 
   async function getReading(provider: AccountQuotaProvider, maxAge: number) {
     if (pending[provider]) return pending[provider];
     const previous = cached[provider];
-    const cursorAge = previous?.data.status === "ready" ? refreshMs("cursor") : Math.min(maxAge, 60_000);
+    const cursorAge = previous?.data.status === "ready" ? refreshMs() : Math.min(maxAge, 60_000);
     const cacheAge = provider === "cursor" ? cursorAge : maxAge;
     if (previous && Date.now() - previous.receivedAt < cacheAge) return visibleReading(previous)!;
     const task = readers[provider]()
@@ -128,7 +125,7 @@ export function registerAccountQuotaIpc(options: {
     clearTimeout(timers[provider]);
     delete timers[provider];
     if (!menuStarted || pending[provider] || !selections.some((pin) => pin.provider === provider)) return;
-    const interval = refreshMs(provider);
+    const interval = refreshMs();
     const previous = cached[provider];
     // Measure from the last completed read, including manual refreshes, not from when settings were changed.
     const delay = previous ? previous.receivedAt + interval - Date.now() : 0;
@@ -166,16 +163,13 @@ export function registerAccountQuotaIpc(options: {
     return selections;
   });
 
-  ipcMain.handle("codepal:get-quota-refresh-intervals", () => refreshIntervals);
-  ipcMain.handle("codepal:set-quota-refresh-interval", (_event, provider: AccountQuotaProvider, minutes: unknown) => {
-    if (!ACCOUNT_QUOTA_PROVIDERS.includes(provider) || !isQuotaRefreshInterval(provider, minutes)) {
-      throw new Error("Invalid quota refresh interval");
-    }
-    const next = { ...refreshIntervals, [provider]: minutes };
-    savePreferences(selections, next);
-    refreshIntervals = next;
-    scheduleProvider(provider);
-    return refreshIntervals;
+  ipcMain.handle("codepal:get-quota-refresh-interval", () => refreshMinutes);
+  ipcMain.handle("codepal:set-quota-refresh-interval", (_event, minutes: unknown) => {
+    if (!isQuotaRefreshInterval(minutes)) throw new Error("Invalid quota refresh interval");
+    savePreferences(selections, minutes);
+    refreshMinutes = minutes;
+    scheduleMenu();
+    return refreshMinutes;
   });
 
   ipcMain.handle("codepal:open-cursor-usage-dashboard", () => shell.openExternal(cursorDashboard));

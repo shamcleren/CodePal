@@ -1,4 +1,4 @@
-import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay, QuotaRefreshIntervals } from "../../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import type { SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../../shared/sessionAnalysisTypes";
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppSettings, AppSettingsPatch } from "../../shared/appSettings";
@@ -56,11 +56,11 @@ contextBridge.exposeInMainWorld("codepal", {
   setQuotaMenuPins(pins: AccountQuotaMenuItem[]) {
     return ipcRenderer.invoke("codepal:set-quota-menu-pins", pins) as Promise<AccountQuotaMenuItem[]>;
   },
-  getQuotaRefreshIntervals() {
-    return ipcRenderer.invoke("codepal:get-quota-refresh-intervals") as Promise<QuotaRefreshIntervals>;
+  getQuotaRefreshInterval() {
+    return ipcRenderer.invoke("codepal:get-quota-refresh-interval") as Promise<number>;
   },
-  setQuotaRefreshInterval(provider: AccountQuotaProvider, minutes: number) {
-    return ipcRenderer.invoke("codepal:set-quota-refresh-interval", provider, minutes) as Promise<QuotaRefreshIntervals>;
+  setQuotaRefreshInterval(minutes: number) {
+    return ipcRenderer.invoke("codepal:set-quota-refresh-interval", minutes) as Promise<number>;
   },
   getAccountQuotas(refresh = false) {
     return ipcRenderer.invoke("codepal:get-account-quotas", refresh) as Promise<AccountQuotaOverview>;

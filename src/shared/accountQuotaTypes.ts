@@ -21,19 +21,11 @@ export type AccountQuotaOverview = Record<AccountQuotaProvider, AccountQuotaRead
 export const ACCOUNT_QUOTA_PROVIDERS = ["codex", "cursor", "antigravity"] as const;
 export const MAX_QUOTA_MENU_ITEMS = 12;
 
-export const QUOTA_REFRESH_OPTIONS = {
-  codex: [1, 5, 10, 15, 30, 60],
-  cursor: [15, 30, 60],
-  antigravity: [1, 5, 10, 15, 30, 60],
-} satisfies Record<AccountQuotaProvider, readonly number[]>;
+export const QUOTA_REFRESH_OPTIONS: readonly number[] = [5, 10, 15, 30, 60];
+export const DEFAULT_QUOTA_REFRESH_MINUTES = 5;
 
-export type QuotaRefreshIntervals = Record<AccountQuotaProvider, number>; // minutes
-export const DEFAULT_QUOTA_REFRESH_INTERVALS: Readonly<QuotaRefreshIntervals> = {
-  codex: 5, cursor: 30, antigravity: 5,
-};
-
-export function isQuotaRefreshInterval(provider: AccountQuotaProvider, value: unknown): value is number {
-  return typeof value === "number" && QUOTA_REFRESH_OPTIONS[provider].includes(value);
+export function isQuotaRefreshInterval(value: unknown): value is number {
+  return typeof value === "number" && QUOTA_REFRESH_OPTIONS.includes(value);
 }
 
 export const CURSOR_QUOTA_LABELS = {

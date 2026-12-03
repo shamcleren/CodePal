@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../shared/sessionAnalysisTypes";
-import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay, QuotaRefreshIntervals } from "../shared/accountQuotaTypes";
+import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
 import type { AppSettings, AppSettingsPatch } from "../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../shared/analyticsTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
@@ -30,8 +30,8 @@ export type CodePalApi = {
   onQuotaMenuDisplay: (handler: (display: QuotaMenuDisplay) => void) => () => void;
   getQuotaMenuPins: () => Promise<AccountQuotaMenuItem[]>;
   setQuotaMenuPins: (pins: AccountQuotaMenuItem[]) => Promise<AccountQuotaMenuItem[]>;
-  getQuotaRefreshIntervals: () => Promise<QuotaRefreshIntervals>;
-  setQuotaRefreshInterval: (provider: AccountQuotaProvider, minutes: number) => Promise<QuotaRefreshIntervals>;
+  getQuotaRefreshInterval: () => Promise<number>;
+  setQuotaRefreshInterval: (minutes: number) => Promise<number>;
   getAccountQuotas: (refresh?: boolean) => Promise<AccountQuotaOverview>;
   getAccountQuota: (provider: AccountQuotaProvider, refresh?: boolean) => Promise<AccountQuotaReading>;
   openCursorUsageDashboard: () => Promise<void>;

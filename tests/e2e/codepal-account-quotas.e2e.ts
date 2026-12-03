@@ -148,13 +148,14 @@ done
     await expect(section).toHaveCount(0);
     await page.getByRole("button", { name: /View quotas|查看订阅额度/ }).click();
     await expect(section).toBeVisible();
-    const interval = section.getByRole("combobox", { name: /Cursor refresh interval|Cursor 刷新间隔/ });
-    await expect(interval).toHaveValue("30");
-    await interval.selectOption("15");
-    await expect(interval).toHaveValue("15");
+    const interval = section.getByRole("combobox", { name: /Auto-refresh interval|自动刷新间隔/ });
+    await expect(section.getByRole("combobox")).toHaveCount(1);
+    await expect(interval).toHaveValue("5");
+    await interval.selectOption("10");
+    await expect(interval).toHaveValue("10");
     await page.getByRole("button", { name: /Analytics|分析/ }).click();
     await page.getByRole("button", { name: /View quotas|查看订阅额度/ }).click();
-    await expect(interval).toHaveValue("15");
+    await expect(interval).toHaveValue("10");
   } finally {
     await codepal?.close();
     await collector.close();

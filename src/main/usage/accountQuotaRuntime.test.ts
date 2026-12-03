@@ -49,10 +49,10 @@ describe("background quota lookup", () => {
     return handler({} as Electron.IpcMainInvokeEvent, "cursor", refresh);
   }
 
-  it("restores a previous pin and shares a single reading between the menu and page for half an hour", async () => {
+  it("restores a previous pin and shares a single reading between the menu and page for five minutes", async () => {
     expect(start(true)).toEqual({ pins: [pin] });
     expect(await readPage(true)).toEqual({ status: "ready", checkedAt, windows });
-    await vi.advanceTimersByTimeAsync(29 * 60_000);
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
     expect(readCursorQuota).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(readCursorQuota).toHaveBeenCalledTimes(2);
@@ -60,24 +60,34 @@ describe("background quota lookup", () => {
     expect(readAntigravityQuota).not.toHaveBeenCalled();
   });
 
-  it("persists provider-specific intervals, keeps existing pins, and reschedules pinned lookups", async () => {
-    start(true);
-    await readPage();
-    expect(invoke("codepal:get-quota-refresh-intervals")).toEqual({ codex: 5, cursor: 30, antigravity: 5 });
-    expect(invoke("codepal:set-quota-refresh-interval", "cursor", 15)).toEqual({ codex: 5, cursor: 15, antigravity: 5 });
-    expect(() => invoke("codepal:set-quota-refresh-interval", "cursor", 1)).toThrow();
-    await vi.advanceTimersByTimeAsync(14 * 60_000);
-    expect(readCursorQuota).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(readCursorQuota).toHaveBeenCalledTimes(2);
-    expect(readCodexQuota).not.toHaveBeenCalled();
-    expect(readAntigravityQuota).not.toHaveBeenCalled();
+  it("shares one persisted interval across pinned providers and keeps pins from v1.3.22", async () => {
     const file = join(dir, "quota-menu-pins.json");
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ pins: [pin], refreshIntervals: { codex: 5, cursor: 15, antigravity: 5 } });
-    runtime?.stopMenu();
+    const pins = [
+      pin,
+      { provider: "codex", windowId: "codex:primary", label: "Codex · 5h" },
+      { provider: "antigravity", windowId: "gemini", label: "Gemini" },
+    ];
+    writeFileSync(file, JSON.stringify({ pins, refreshIntervals: { codex: 10, cursor: 30, antigravity: 15 } }));
+    vi.mocked(readCodexQuota).mockResolvedValue({ status: "ready", windows: [] });
+    vi.mocked(readAntigravityQuota).mockResolvedValue({ status: "ready", windows: [] });
+    const options = { preferencesPath: file, locale: () => "en" as const, onMenuQuotaChange: vi.fn() };
+    runtime = registerAccountQuotaIpc(options);
+    runtime.startMenu();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invoke("codepal:get-quota-refresh-interval")).toBe(5);
+    expect(invoke("codepal:get-quota-menu-pins")).toEqual(pins);
+    expect(invoke("codepal:set-quota-refresh-interval", 10)).toBe(10);
+    expect(() => invoke("codepal:set-quota-refresh-interval", 1)).toThrow();
+    const readers = [readCursorQuota, readCodexQuota, readAntigravityQuota];
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    readers.forEach((read) => expect(read).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    readers.forEach((read) => expect(read).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ pins, refreshMinutes: 10 });
+    runtime.stopMenu();
     vi.mocked(ipcMain.handle).mockClear();
-    runtime = registerAccountQuotaIpc({ preferencesPath: file, locale: () => "en", onMenuQuotaChange: vi.fn() });
-    expect(invoke("codepal:get-quota-refresh-intervals")).toEqual({ codex: 5, cursor: 15, antigravity: 5 });
+    runtime = registerAccountQuotaIpc(options);
+    expect(invoke("codepal:get-quota-refresh-interval")).toBe(10);
   });
 
   it("honours a disabled legacy pin without starting a background CLI", async () => {
@@ -86,7 +96,7 @@ describe("background quota lookup", () => {
     expect(readCursorQuota).not.toHaveBeenCalled();
   });
 
-  it("recovers from a failed first read on the next visit without waiting half an hour", async () => {
+  it("recovers from a failed first read on the next visit without waiting five minutes", async () => {
     vi.mocked(readCursorQuota).mockResolvedValueOnce({ status: "unavailable", windows: [] });
     start(true);
     expect((await readPage()).status).toBe("unavailable");
