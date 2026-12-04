@@ -5,6 +5,7 @@ import type { AppUpdateState } from "../../shared/updateTypes";
 import { createUpdateStateStore } from "./updateStateStore";
 
 const { autoUpdater } = electronUpdater;
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1_000;
 
 type UpdateServiceOptions = {
   isPackaged: boolean;
@@ -175,6 +176,8 @@ function clearPendingUpdateCache(updateCacheDir: string | undefined) {
 export function createUpdateService(options: UpdateServiceOptions) {
   const store = createUpdateStateStore(options.stateFilePath);
   let state = createBaseState(options.currentVersion, store.getSkippedVersion(), options.isPackaged);
+  let automaticCheckTimer: ReturnType<typeof setInterval> | null = null;
+  let pendingDownload: ReturnType<typeof autoUpdater.downloadUpdate> | null = null;
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
@@ -311,7 +314,10 @@ export function createUpdateService(options: UpdateServiceOptions) {
     if (!ensureSupported()) {
       return state;
     }
-    await autoUpdater.downloadUpdate();
+    pendingDownload ??= autoUpdater.downloadUpdate().finally(() => {
+      pendingDownload = null;
+    });
+    await pendingDownload;
     return state;
   }
 
@@ -348,20 +354,36 @@ export function createUpdateService(options: UpdateServiceOptions) {
     return state;
   }
 
-  function initialize() {
-    if (options.isPackaged) {
-      void checkForUpdates().catch((error) => {
-        setPhase("error", {
-          errorMessage: error == null ? "Unknown update error" : String(error.message || error),
-          lastCheckedAt: Date.now(),
-        });
+  function checkAutomatically() {
+    if (pendingDownload || state.phase === "checking" || state.phase === "downloading" || state.phase === "downloaded") {
+      return;
+    }
+    void checkForUpdates().catch((error) => {
+      if (state.phase === "error") return;
+      setPhase("error", {
+        errorMessage: error == null ? "Unknown update error" : String(error.message || error),
+        lastCheckedAt: Date.now(),
       });
+    });
+  }
+
+  function initialize() {
+    if (options.isPackaged && automaticCheckTimer === null) {
+      automaticCheckTimer = setInterval(checkAutomatically, UPDATE_CHECK_INTERVAL_MS);
+      checkAutomatically();
     }
     return state;
   }
 
+  function stopAutomaticChecks() {
+    if (automaticCheckTimer === null) return;
+    clearInterval(automaticCheckTimer);
+    automaticCheckTimer = null;
+  }
+
   return {
     initialize,
+    stopAutomaticChecks,
     getState() {
       return state;
     },

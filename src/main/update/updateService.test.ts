@@ -29,6 +29,8 @@ vi.mock("electron-updater", () => ({
 
 import { createUpdateService } from "./updateService";
 
+const ONE_HOUR_MS = 60 * 60 * 1_000;
+
 function emit(event: string, payload?: unknown) {
   updaterMocks.handlers.get(event)?.(payload);
 }
@@ -48,19 +50,73 @@ describe("createUpdateService", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it("checks for updates on initialize when packaged", () => {
+  it("checks at launch and every hour until automatic checks stop", async () => {
+    vi.useFakeTimers();
     const service = createUpdateService({
       isPackaged: true,
       currentVersion: "1.0.0",
       stateFilePath,
     });
+    updaterMocks.checkForUpdates.mockImplementationOnce(async () => {
+      throw new Error("Offline");
+    });
 
+    service.initialize();
     service.initialize();
 
     expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS - 1);
+    expect(service.getState()).toMatchObject({ phase: "error", errorMessage: "Offline" });
+    expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(1);
+
+    updaterMocks.checkForUpdates.mockImplementationOnce(async () => {
+      emit("checking-for-update");
+      emit("update-available", { version: "1.0.1" });
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(2);
+    expect(service.getState()).toMatchObject({ phase: "available", availableVersion: "1.0.1" });
+    expect(updaterMocks.downloadUpdate).not.toHaveBeenCalled();
+    expect(updaterMocks.quitAndInstall).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
+    expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(3);
+    service.stopAutomaticChecks();
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
+    expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(3);
+  });
+
+  it("skips automatic checks during another check or while an update is being prepared for installation", async () => {
+    vi.useFakeTimers();
+    const service = createUpdateService({
+      isPackaged: true,
+      currentVersion: "1.0.0",
+      stateFilePath,
+    });
+    updaterMocks.checkForUpdates.mockImplementationOnce(async () => {
+      emit("checking-for-update");
+    });
+    service.initialize();
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
+    expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(1);
+
+    emit("update-available", { version: "1.0.1" });
+    const download = Promise.withResolvers<undefined>();
+    updaterMocks.downloadUpdate.mockReturnValueOnce(download.promise);
+    const request = service.downloadUpdate();
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
+    expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(1);
+
+    emit("update-downloaded", { version: "1.0.1" });
+    download.resolve(undefined);
+    await request;
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
+    expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(service.getState().phase).toBe("downloaded");
   });
 
   it("configures the GitHub updater feed for packaged builds", () => {
@@ -253,12 +309,15 @@ describe("createUpdateService", () => {
   });
 
   it("surfaces unsupported state for unpackaged builds", async () => {
+    vi.useFakeTimers();
     const service = createUpdateService({
       isPackaged: false,
       currentVersion: "1.0.0",
       stateFilePath,
     });
 
+    service.initialize();
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
     await service.checkForUpdates();
 
     expect(service.getState()).toMatchObject({

@@ -1177,6 +1177,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
           });
         }
       });
+      app.once("before-quit", updateService.stopAutomaticChecks);
       updateService.initialize();
       tray = createTray({
         onOpenMain: () => {
