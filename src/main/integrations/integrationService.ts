@@ -453,26 +453,67 @@ function clearRestoreSnapshot(homeDir: string, agentId: IntegrationAgentId) {
   }
 }
 
-function restoreConfigSnapshot(homeDir: string, agentId: IntegrationAgentId): boolean {
+function originalConfigText(homeDir: string, agentId: IntegrationAgentId, configPath: string): string | undefined {
   const snapshot = readRestoreSnapshot(homeDir, agentId);
-  if (!snapshot) {
-    return false;
+  return snapshot?.configPath === configPath ? snapshot.contents : undefined;
+}
+
+function ownsIntegrationCommand(
+  command: unknown,
+  homeDir: string,
+  agent: WrappedAgentKind,
+  hookScriptsRoot?: string,
+): boolean {
+  if (typeof command !== "string") return false;
+  const wrapper = buildWrapperCommand(homeDir, agent);
+  if (command === wrapper || command === wrapperScriptPath(homeDir, agent)) return true;
+  if (agent === "cursor" && command.startsWith(`${wrapper} `)) return true;
+  if (hookScriptsRoot && command.includes(`${hookScriptsRoot}/`) && detectLegacyHookCommand(command)) return true;
+  if (agent === "cursor" && command.startsWith("node ./scripts/bridge/cursor-lifecycle.mjs ")) return true;
+  const mode = command.match(/\s--codepal-hook\s+([\w-]+)(?:\s|$)/)?.[1];
+  const invokesCodePal = command.includes("hook-cli.js") || command.includes("/CodePal.app/Contents/MacOS/CodePal") ||
+    command.includes("/Electron.bin");
+  return invokesCodePal && (mode === agent || (agent === "cursor" && mode === "cursor-lifecycle"));
+}
+
+function withoutOwnedHookEntries(
+  config: Record<string, unknown> | undefined,
+  homeDir: string,
+  agent: WrappedAgentKind,
+  hookScriptsRoot?: string,
+): Record<string, unknown> | undefined {
+  const hooks = config?.hooks;
+  if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return undefined;
+  const nextHooks = { ...hooks } as Record<string, unknown>;
+  let changed = false;
+  function isOwned(entry: unknown) {
+    const command = (entry as { command?: unknown } | null)?.command;
+    return ownsIntegrationCommand(command, homeDir, agent, hookScriptsRoot);
   }
-  if (snapshot.existed) {
-    ensureParentDir(snapshot.configPath);
-    fs.writeFileSync(snapshot.configPath, snapshot.contents ?? "", "utf8");
-  } else {
-    try {
-      fs.unlinkSync(snapshot.configPath);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT") {
-        throw error;
+
+  for (const [event, entries] of Object.entries(nextHooks)) {
+    if (!Array.isArray(entries)) continue;
+    const remaining = entries.flatMap((entry) => {
+      if (isOwned(entry)) {
+        changed = true;
+        return [];
       }
-    }
+      if (!Array.isArray(entry?.hooks)) return [entry];
+      const nested = entry.hooks.filter((hook: unknown) => !isOwned(hook));
+      if (nested.length === entry.hooks.length) return [entry];
+      changed = true;
+      return nested.length ? [{ ...entry, hooks: nested }] : [];
+    });
+    if (remaining.length === 0 && entries.length > 0) delete nextHooks[event];
+    else nextHooks[event] = remaining;
   }
-  clearRestoreSnapshot(homeDir, agentId);
-  return true;
+  return changed ? { ...config, hooks: nextHooks } : undefined;
+}
+
+function writeHookRemoval(configPath: string, text: string, now: () => number) {
+  const backupPath = backupFile(configPath, now);
+  fs.writeFileSync(configPath, text, "utf8");
+  return backupPath;
 }
 
 function formatJson(value: Record<string, unknown>): string {
@@ -609,6 +650,14 @@ function codexNotifyArrayLiteral(argv: string[]): string {
   return `[${argv.map((value) => JSON.stringify(value)).join(", ")}]`;
 }
 
+function ownsCodexNotify(notify: CodexNotifyConfig, homeDir: string) {
+  if (notify.kind !== "parsed") return false;
+  const [command] = notify.argv;
+  if (ownsIntegrationCommand(command, homeDir, "codex")) return true;
+  const flag = notify.argv.indexOf("--codepal-hook");
+  return flag > 0 && notify.argv[flag - 1].endsWith("/hook-cli.js") && notify.argv[flag + 1] === "codex";
+}
+
 function arraysEqual(left: string[], right: string[]): boolean {
   return (
     left.length === right.length && left.every((value, index) => value === right[index])
@@ -662,6 +711,7 @@ function inspectCodexConfig(
   const sessionsExist = fs.existsSync(sessionsPath);
   const hooksConfig = readOptionalJson(hooksPath);
   const config = readOptionalText(configPath);
+  const notify = readCodexNotifyConfig(config.text ?? "");
   const desiredNotifyArgv = [wrapperScriptPath(homeDir, "codex")];
   const wrapperFilesReady = wrapperFilesExist(homeDir, ["codex"]);
 
@@ -754,7 +804,6 @@ function inspectCodexConfig(
     statusMessage = config.error;
     displayPath = configPath;
   } else if (health !== "active" && config.text !== undefined) {
-    const notify = readCodexNotifyConfig(config.text);
     if (notify.kind === "invalid") {
       health = "repair_needed";
       statusMessage = notify.message;
@@ -797,7 +846,8 @@ function inspectCodexConfig(
     actionLabelKey: labels.actionLabelKey,
     statusMessage,
     statusMessageKey,
-    canRestore: Boolean(readRestoreSnapshot(homeDir, "codex")),
+    canRestore: ownsCodexNotify(notify, homeDir) ||
+      Boolean(withoutOwnedHookEntries(hooksConfig.parsed, homeDir, "codex")),
     ...(lastEvent ? { lastEventAt: lastEvent.at, lastEventStatus: lastEvent.status } : {}),
   };
 }
@@ -916,7 +966,7 @@ function inspectCursorConfig(
     actionLabelKey,
     statusMessage,
     statusMessageKey,
-    canRestore: Boolean(readRestoreSnapshot(homeDir, "cursor")),
+    canRestore: Boolean(withoutOwnedHookEntries(config.parsed, homeDir, "cursor", hookScriptsRoot)),
     ...(lastEvent ? { lastEventAt: lastEvent.at, lastEventStatus: lastEvent.status } : {}),
   };
 }
@@ -1006,6 +1056,18 @@ function readClaudeStatusLineCommand(config: Record<string, unknown>): string | 
   }
   if (statusLine && typeof statusLine === "object" && !Array.isArray(statusLine)) {
     return firstString(statusLine as Record<string, unknown>, ["command"]);
+  }
+  return undefined;
+}
+
+function ownedClaudeStatusLine(config: Record<string, unknown> | undefined, homeDir: string): { originalCommand?: string } | undefined {
+  const command = config && readClaudeStatusLineCommand(config);
+  if (!command) return undefined;
+  if (ownsIntegrationCommand(command, homeDir, "claude-statusline")) return {};
+  const marker = "CODEPAL_ORIGINAL_STATUS_LINE";
+  const [prefix, suffix] = buildChainedClaudeStatusLineCommand(marker, buildWrapperCommand(homeDir, "claude-statusline")).split(marker);
+  if (command.startsWith(prefix) && command.endsWith(suffix)) {
+    return { originalCommand: command.slice(prefix.length, -suffix.length).replaceAll("'\\''", "'") };
   }
   return undefined;
 }
@@ -1309,7 +1371,8 @@ function inspectClaudeConfig(
     statusMessage,
     statusMessageKey,
     ...(checks ? { checks } : {}),
-    canRestore: Boolean(readRestoreSnapshot(homeDir, def.id)),
+    canRestore: Boolean(withoutOwnedHookEntries(config.parsed, homeDir, def.wrapperKind) ||
+      (def.statusLineWrapperKind && ownedClaudeStatusLine(config.parsed, homeDir))),
     ...(lastEvent ? { lastEventAt: lastEvent.at, lastEventStatus: lastEvent.status } : {}),
   };
 }
@@ -1532,7 +1595,7 @@ function inspectCodeBuddyConfig(
     actionLabelKey,
     statusMessage,
     statusMessageKey,
-    canRestore: Boolean(readRestoreSnapshot(homeDir, "codebuddy")),
+    canRestore: Boolean(withoutOwnedHookEntries(config.parsed, homeDir, "codebuddy", hookScriptsRoot)),
     ...(lastEvent ? { lastEventAt: lastEvent.at, lastEventStatus: lastEvent.status } : {}),
   };
 }
@@ -1764,6 +1827,67 @@ function installCodexHooksFile(
   return { changed: next.changed || wrapperResult.changed, backupPath };
 }
 
+function uninstallCodexHooks(homeDir: string, now: () => number): string | undefined {
+  const configPath = codexConfigPath(homeDir);
+  const hooksPath = codexHooksPath(homeDir);
+  const text = readOptionalText(configPath).text ?? "";
+  const hooks = withoutOwnedHookEntries(readOptionalJson(hooksPath).parsed, homeDir, "codex");
+  const notify = readCodexNotifyConfig(text);
+  let backupPath: string | undefined;
+  if (notify.kind === "parsed" && ownsCodexNotify(notify, homeDir)) {
+    const originalText = originalConfigText(homeDir, "codex", configPath) ?? "";
+    const original = readCodexNotifyConfig(originalText);
+    const replacement = original.kind === "parsed" && !ownsCodexNotify(original, homeDir)
+      ? originalText.slice(original.start, original.end).trimEnd() + "\n"
+      : "";
+    backupPath = writeHookRemoval(
+      configPath,
+      text.slice(0, notify.start) + replacement + text.slice(notify.end),
+      now,
+    );
+  }
+  if (hooks) {
+    const hooksBackup = writeHookRemoval(hooksPath, formatJson(hooks), now);
+    backupPath ??= hooksBackup;
+  }
+  return backupPath;
+}
+
+function uninstallJsonHooks(
+  homeDir: string,
+  hookScriptsRoot: string,
+  agent: "cursor" | "codebuddy" | ClaudeCompatibleAgentDef["id"],
+  now: () => number,
+): string | undefined {
+  const def = claudeCompatAgentDef(agent);
+  const configPath = def ? claudeConfigPath(homeDir, def)
+    : agent === "cursor" ? cursorConfigPath(homeDir) : codeBuddyConfigPath(homeDir);
+  const config = readOptionalJson(configPath);
+  if (config.error) throw new Error(config.error);
+
+  const withoutHooks = withoutOwnedHookEntries(config.parsed, homeDir, agent, def ? undefined : hookScriptsRoot);
+  const statusLine = def?.statusLineWrapperKind && ownedClaudeStatusLine(config.parsed, homeDir);
+  if (!withoutHooks && !statusLine) return undefined;
+
+  const next = withoutHooks ?? { ...config.parsed };
+  if (statusLine) {
+    let original: Record<string, unknown> = {};
+    try {
+      original = JSON.parse(originalConfigText(homeDir, agent, configPath) ?? "{}") ?? {};
+    } catch { /* The command can also be recovered from the installed wrapper. */ }
+    const originalCommand = readClaudeStatusLineCommand(original);
+    if (originalCommand && !ownedClaudeStatusLine(original, homeDir) &&
+        (!statusLine.originalCommand || statusLine.originalCommand === originalCommand)) {
+      next.statusLine = original.statusLine;
+    } else if (statusLine.originalCommand) {
+      next.statusLine = { type: "command", command: statusLine.originalCommand };
+    } else {
+      delete next.statusLine;
+    }
+  }
+  return writeHookRemoval(configPath, formatJson(next), now);
+}
+
 const ANTIGRAVITY_HOOK_GROUP = "codepal-session-monitor";
 
 function antigravityConfigPath(homeDir: string): string {
@@ -1954,7 +2078,8 @@ export function createIntegrationService(options: IntegrationServiceOptions) {
       const compatDef = claudeCompatAgentDef(agentId);
       const beforeDiagnostics = getAgentDiagnostics(agentId);
       if (agentId !== "antigravity") {
-        writeRestoreSnapshotIfMissing(options.homeDir, agentId, beforeDiagnostics.configPath, now);
+        const configPath = agentId === "codex" ? codexConfigPath(options.homeDir) : beforeDiagnostics.configPath;
+        writeRestoreSnapshotIfMissing(options.homeDir, agentId, configPath, now);
       }
       const result = agentId === "antigravity"
         ? updateAntigravityHooks(options.homeDir, now, hookCtx)
@@ -1989,19 +2114,24 @@ export function createIntegrationService(options: IntegrationServiceOptions) {
       };
     },
     restoreHooks(agentId: IntegrationAgentId): IntegrationInstallResult {
-      const changed = agentId === "antigravity"
-        ? updateAntigravityHooks(options.homeDir, now).changed
-        : restoreConfigSnapshot(options.homeDir, agentId);
+      const backupPath = agentId === "antigravity"
+        ? updateAntigravityHooks(options.homeDir, now).backupPath
+        : agentId === "codex"
+          ? uninstallCodexHooks(options.homeDir, now)
+          : uninstallJsonHooks(options.homeDir, options.hookScriptsRoot, agentId, now);
+      const changed = backupPath !== undefined;
+      if (changed) clearRestoreSnapshot(options.homeDir, agentId);
       const diagnostics = getAgentDiagnostics(agentId);
       return {
         agentId,
         configPath: diagnostics.configPath,
         changed,
+        backupPath,
         hookInstalled: diagnostics.hookInstalled,
         health: diagnostics.health,
         message: changed
-          ? `已还原 ${diagnostics.label} 配置`
-          : `${diagnostics.label} 没有可还原的 CodePal 配置快照`,
+          ? `已卸载 ${diagnostics.label} 的 CodePal Hook`
+          : `${diagnostics.label} 没有可卸载的 CodePal Hook`,
         messageKey: changed ? "integration.restore.restored" : "integration.restore.unavailable",
         messageParams: { label: diagnostics.label },
         diagnostics,

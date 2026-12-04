@@ -236,7 +236,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                 </>
               ) : null}
               {id === "codex" && (reading?.status === "unavailable" || reading?.status === "install") ? (
-                <p>{zh ? "未读到实时额度。请确认官方 Codex CLI 已安装并登录。" : "No live quota. Check that the official Codex CLI is installed and signed in."}</p>
+                <p>{zh ? "未读到实时额度。请在终端确认 codex --version 能运行，再检查 Codex 的登录状态。" : "No live quota. Run codex --version in a terminal, then check that Codex is signed in."}</p>
               ) : null}
               {id === "antigravity" && reading?.status === "unavailable" ? (
                 <p>{zh ? "未读到额度，请到官方用量面板确认。" : "No quota returned. Check the provider's usage panel."}</p>

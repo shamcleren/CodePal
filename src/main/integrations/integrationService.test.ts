@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -176,7 +176,7 @@ describe("createIntegrationService", () => {
     }
   });
 
-  it("restores cursor hooks to the pre-install config snapshot", () => {
+  it("uninstalls Cursor hooks without a snapshot and preserves later config edits", () => {
     const { homeDir, hookScriptsRoot, execPath, appPath } = createFixtureLayout();
     const configPath = join(homeDir, ".cursor", "hooks.json");
     mkdirSync(dirname(configPath), { recursive: true });
@@ -193,7 +193,6 @@ describe("createIntegrationService", () => {
         2,
       ) + "\n",
     );
-    const original = readFileSync(configPath, "utf8");
     const service = createIntegrationService({
       homeDir,
       hookScriptsRoot,
@@ -204,14 +203,68 @@ describe("createIntegrationService", () => {
     });
 
     const installed = service.installHooks("cursor");
+    const live = JSON.parse(readFileSync(configPath, "utf8"));
+    live.hooks.sessionStart.push({ command: "echo added later" });
+    live.hooks.afterAgentResponse.push({ command: "echo report" });
+    live.labels = ["user"];
+    writeFileSync(configPath, JSON.stringify(live));
+    unlinkSync(join(homeDir, ".codepal", "restore", "integrations", "cursor.json"));
     const diagnosticsAfterInstall = service.getDiagnostics().agents.find((agent) => agent.id === "cursor");
     const restored = service.restoreHooks("cursor");
 
     expect(installed.changed).toBe(true);
     expect(diagnosticsAfterInstall?.canRestore).toBe(true);
     expect(restored.changed).toBe(true);
-    expect(readFileSync(configPath, "utf8")).toBe(original);
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      version: 1,
+      labels: ["user"],
+      hooks: {
+        sessionStart: [{ command: "echo original" }, { command: "echo added later" }],
+        afterAgentResponse: [{ command: "echo report" }],
+      },
+    });
     expect(restored.diagnostics.canRestore).toBe(false);
+    expect(service.restoreHooks("cursor").changed).toBe(false);
+  });
+
+  it("uninstalls Claude hooks and recovers the original status line without a snapshot", () => {
+    const fixture = createFixtureLayout();
+    const { homeDir } = fixture;
+    const service = createIntegrationService({ ...fixture, packaged: false });
+    const configPath = join(homeDir, ".claude", "settings.json");
+    const statusLine = { type: "command", command: "printf '%s' custom" };
+    const userHook = { type: "command", command: "echo custom" };
+    mkdirSync(dirname(configPath), { recursive: true });
+    writeFileSync(configPath, JSON.stringify({ statusLine, hooks: { Stop: [{ hooks: [userHook] }] } }));
+    service.installHooks("claude");
+    unlinkSync(join(homeDir, ".codepal", "restore", "integrations", "claude.json"));
+
+    expect(service.getDiagnostics().agents.find(({ id }) => id === "claude")?.canRestore).toBe(true);
+    expect(service.restoreHooks("claude").changed).toBe(true);
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      statusLine,
+      hooks: { Stop: [{ hooks: [userHook] }] },
+    });
+  });
+
+  it("reinstates only Codex's previous notify setting and leaves other hooks and newer settings", () => {
+    const fixture = createFixtureLayout();
+    const { homeDir } = fixture;
+    const service = createIntegrationService({ ...fixture, packaged: false });
+    const configPath = join(homeDir, ".codex", "config.toml");
+    const hooksPath = join(homeDir, ".codex", "hooks.json");
+    mkdirSync(join(homeDir, ".codex", "sessions"), { recursive: true });
+    writeFileSync(configPath, 'notify = ["other-notify"]\n');
+    service.installHooks("codex");
+    appendFileSync(configPath, 'model = "new-model"\n');
+    const customHook = { type: "command", command: "run-other-hook" };
+    const codePalHook = { type: "command", command: `"${join(homeDir, ".codepal", "bin", "codex-hook")}"` };
+    writeFileSync(hooksPath, JSON.stringify({ hooks: { Stop: [{ hooks: [customHook, codePalHook] }] } }));
+
+    expect(service.getDiagnostics().agents.find(({ id }) => id === "codex")?.canRestore).toBe(true);
+    expect(service.restoreHooks("codex").changed).toBe(true);
+    expect(readFileSync(configPath, "utf8")).toBe('notify = ["other-notify"]\nmodel = "new-model"\n');
+    expect(JSON.parse(readFileSync(hooksPath, "utf8"))).toEqual({ hooks: { Stop: [{ hooks: [customHook] }] } });
   });
 
   it("installs codebuddy hooks without clobbering existing settings", () => {

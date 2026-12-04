@@ -1,5 +1,8 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { agySupportsReadOnlyUsage } from "./accountQuotaCli";
+import { agySupportsReadOnlyUsage, readCodexQuota } from "./accountQuotaCli";
 import { parseAntigravityQuota, parseCodexQuota } from "./accountQuotaParsers";
 
 describe("subscription quota readers", () => {
@@ -40,6 +43,34 @@ describe("subscription quota readers", () => {
       { id: "codex:primary", label: "Codex · 5h", remainingPercent: 88, resetAt: Date.parse(renewal) },
       { id: "codex:secondary", label: "Codex · 7d", remainingPercent: 0, resetAt: undefined },
     ]);
+  });
+
+  it.skipIf(process.platform === "win32")("tries the next Codex CLI when the first executable exits before initializing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codepal-codex-quota-"));
+    try {
+      const shim = join(root, "shim");
+      const working = join(root, "working");
+      mkdirSync(shim);
+      mkdirSync(working);
+      writeFileSync(join(shim, "codex"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      writeFileSync(join(working, "codex"), [
+        "#!/bin/sh",
+        "while IFS= read -r line; do",
+        '  case "$line" in',
+        `    *'"method":"initialize"'*) echo '{"id":1,"result":{}}' ;;`,
+        `    *'account/rateLimits/read'*) echo '{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":12}}}}'; exit 0 ;;`,
+        "  esac",
+        "done",
+      ].join("\n"), { mode: 0o755 });
+
+      await expect(readCodexQuota([shim])).resolves.toMatchObject({ status: "unavailable" });
+      await expect(readCodexQuota([shim, working])).resolves.toMatchObject({
+        status: "ready",
+        windows: [expect.objectContaining({ remainingPercent: 88 })],
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
 });

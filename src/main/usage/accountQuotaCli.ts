@@ -21,11 +21,16 @@ const paths = [...new Set([
 const env = { ...process.env, PATH: paths.join(delimiter) };
 const processOptions = { env, cwd: home, timeout: 8_000, maxBuffer: 256 * 1024, windowsHide: true };
 
-async function findCli(name: string): Promise<string | undefined> {
-  for (const path of paths) {
+async function* cliCandidates(name: string, searchPaths: readonly string[]) {
+  for (const path of searchPaths) {
     const candidate = join(path, name);
-    try { await access(candidate, constants.X_OK); return candidate; } catch { /* next directory */ }
+    try { await access(candidate, constants.X_OK); } catch { continue; }
+    yield candidate;
   }
+}
+
+async function findCli(name: string): Promise<string | undefined> {
+  for await (const candidate of cliCandidates(name, paths)) return candidate;
 }
 
 export function quotaReading(windows: AccountQuotaWindow[]): AccountQuotaReading {
@@ -120,7 +125,7 @@ async function codexRateLimits(binary: string): Promise<unknown> {
     }
     child.on("error", finish);
     child.stdin.on("error", finish);
-    child.on("exit", () => finish(new Error("Codex app-server exited")));
+    child.on("close", () => finish(new Error("Codex app-server exited")));
     lines.on("line", (line) => {
       let message: Record<string, unknown>;
       try { message = record(JSON.parse(line)); } catch { return; }
@@ -141,12 +146,18 @@ async function codexRateLimits(binary: string): Promise<unknown> {
   });
 }
 
-export async function readCodexQuota(): Promise<AccountQuotaReading> {
-  const binary = await findCli("codex");
-  if (!binary) return { status: "install", windows: [] };
-  try {
-    return quotaReading(parseCodexQuota(await codexRateLimits(binary)));
-  } catch {
-    return { status: "unavailable", windows: [] };
+export async function readCodexQuota(searchPaths: readonly string[] = [
+  ...paths,
+  "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
+]): Promise<AccountQuotaReading> {
+  let found = false;
+  for await (const binary of cliCandidates("codex", searchPaths)) {
+    found = true;
+    try {
+      return quotaReading(parseCodexQuota(await codexRateLimits(binary)));
+    } catch {
+      // An npm shim can exist on PATH even when its platform binary is missing.
+    }
   }
+  return { status: found ? "unavailable" : "install", windows: [] };
 }

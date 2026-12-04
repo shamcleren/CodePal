@@ -252,7 +252,7 @@ describe("IntegrationPanel", () => {
     expect(html).not.toContain("最近事件：无");
   });
 
-  it("shows a one-click restore action when a prior config snapshot exists", () => {
+  it("shows an uninstall action when the agent has removable CodePal hooks", () => {
     const html = renderToStaticMarkup(
       <I18nProvider locale="zh-CN">
         <IntegrationPanel
@@ -276,7 +276,7 @@ describe("IntegrationPanel", () => {
       </I18nProvider>,
     );
 
-    expect(html).toContain(">还原<");
+    expect(html).toContain(">卸载 Hook<");
   });
 
   it("renders Chinese fallback labels for unavailable listener", () => {
