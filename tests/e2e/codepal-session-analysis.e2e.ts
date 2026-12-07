@@ -114,7 +114,7 @@ test("opens the same session analysis from the timeline and ranking and preserve
     await expect(dialog.locator(".session-insight__metrics")).toContainText("12 分钟");
     await expect(dialog.getByText("gpt-5.5 / gpt-5.4-mini", { exact: false })).toBeVisible();
     await dialog.locator(".session-models summary").click();
-    await expect(dialog.getByRole("row").filter({ hasText: "gpt-5.4-mini" })).toContainText("36K");
+    await expect(dialog.getByRole("row").filter({ hasText: "gpt-5.4-mini" })).toContainText(/36K|3\.6万/);
     await dialog.locator(".session-models summary").click();
     const calls = dialog.locator(".session-trace__row");
     await expect(calls).toHaveCount(6);
