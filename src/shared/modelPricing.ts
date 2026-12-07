@@ -93,6 +93,35 @@ export function fallbackModelForAgent(agent: string | undefined): string | undef
   return undefined;
 }
 
+/**
+ * Maps a raw usage model string (e.g. `cursor/claude-opus-5-5@1m`) to the priced
+ * `modelId` it should be billed as, using the same matching rules as
+ * `resolveModelPricing`. Results are memoized per resolver instance.
+ */
+export function createPricingModelKeyResolver(
+  pricing: Array<Pick<ModelPricing, "modelId" | "displayName">>,
+): (model: string | null | undefined) => string {
+  const rows = pricing.map((row) => ({
+    modelId: row.modelId,
+    displayName: row.displayName,
+    inputPerMillion: "0",
+    outputPerMillion: "0",
+    cacheReadPerMillion: "0",
+    cacheCreationPerMillion: "0",
+  }));
+  const exactIds = new Set(rows.map((row) => row.modelId));
+  const cache = new Map<string, string>();
+  return (model) => {
+    const raw = model?.trim() || "unknown";
+    if (exactIds.has(raw)) return raw;
+    const cached = cache.get(raw);
+    if (cached !== undefined) return cached;
+    const resolved = resolveModelPricing({ model: raw }, rows, { allowModelFallback: false })?.pricing.modelId ?? raw;
+    cache.set(raw, resolved);
+    return resolved;
+  };
+}
+
 function pricingCandidates(
   tokens: Pick<TokenCostInput, "agent" | "model">,
   options: { allowModelFallback?: boolean },

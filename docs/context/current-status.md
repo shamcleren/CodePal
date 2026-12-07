@@ -420,6 +420,10 @@ npm run dist:mac
 - Integration diagnostics and repair flow are already in place for all supported agents
 - Claude Code token usage and statusLine `rate_limits` snapshots are already visible in the shared usage surface when available, including last-known cached rate-limit snapshots after restart
 - Token analytics are now available on a standalone Analytics page, including persisted Claude / Codex token records, daily trends, model breakdowns, custom ranges, and HTML reports.
+- Antigravity token usage is read from local `~/.gemini/antigravity{,-cli}/conversations/*.db` trajectories (startup backfill plus a debounced refresh after Antigravity hook events). Rows are keyed by request id so forked conversations do not double count.
+- Historical cost estimation resolves raw model ids (`cursor/claude-opus-5-5@1m`, `claude-opus-5-5-high`) to their priced canonical model, and usage recorded before a model's first pricing snapshot uses its earliest known price instead of `$0`.
+- Analytics overview uses locale-aware compact units (`千 / 万 / 亿` for Chinese, `K / M / B` for English) with token composition, cost-per-request, and agent / model share cards.
+- Subscription quotas include a trend chart. Every fresh quota read is stored in `quota_samples` (only when local history is enabled; unchanged readings are re-recorded at most every 15 minutes; 30-day retention). The chart draws remaining percent per window over 24h / 7d / 30d and breaks lines where CodePal was not watching.
 - Daily Work Review is available as a personal memory surface over current and persisted sessions. It groups recent work by day and project, separates completed and ongoing items, labels managed / observed sources, and keeps current-session jump affordances available where possible.
 - Project attribution is shared across session history, usage backfill, session list grouping, Analytics filters, notifications, and Work Review entries so repository-level scans no longer depend on a single renderer-only grouping path.
 - Session rows now expose running duration, latest running duration, total session duration, and context pressure when source data supports those signals.

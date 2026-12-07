@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../shared/sessionAnalysisTypes";
-import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
+import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
 import type { AppSettings, AppSettingsPatch } from "../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../shared/analyticsTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
@@ -34,6 +34,7 @@ export type CodePalApi = {
   setQuotaRefreshInterval: (minutes: number) => Promise<number>;
   getAccountQuotas: (refresh?: boolean) => Promise<AccountQuotaOverview>;
   getAccountQuota: (provider: AccountQuotaProvider, refresh?: boolean) => Promise<AccountQuotaReading>;
+  getAccountQuotaHistory: (startMs: number, endMs: number) => Promise<AccountQuotaHistory>;
   openCursorUsageDashboard: () => Promise<void>;
   openAntigravityCliDocs: () => Promise<void>;
   getUsageOverview: () => Promise<UsageOverview>;

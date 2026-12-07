@@ -471,7 +471,7 @@ describe("generateHtmlReport", () => {
     expect(html).toContain("<th class=\"num\">Context</th>");
     expect(html).toContain("report-context report-context--warning");
     expect(html).toContain("88%");
-    expect(html).toContain("227.4K / 258.4K");
+    expect(html).toContain("227K / 258K");
   });
 
   it("escapes HTML in model names", () => {

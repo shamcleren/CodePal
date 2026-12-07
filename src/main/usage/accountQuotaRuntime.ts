@@ -1,8 +1,13 @@
 import { ipcMain, shell } from "electron";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ACCOUNT_QUOTA_PROVIDERS, DEFAULT_QUOTA_REFRESH_MINUTES, isQuotaRefreshInterval, normalizeQuotaMenuItems } from "../../shared/accountQuotaTypes";
-import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading } from "../../shared/accountQuotaTypes";
+import {
+  ACCOUNT_QUOTA_PROVIDERS, DEFAULT_QUOTA_REFRESH_MINUTES, isQuotaRefreshInterval, normalizeQuotaMenuItems,
+  QUOTA_SAMPLE_RETENTION_MS, quotaSamplesFromReading,
+} from "../../shared/accountQuotaTypes";
+import type {
+  AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, AccountQuotaSample,
+} from "../../shared/accountQuotaTypes";
 import { readAntigravityQuota, readCodexQuota, readCursorQuota, type CursorQuotaResult } from "./accountQuotaCli";
 import { formatQuotaMenu } from "./accountQuotaMenu";
 
@@ -38,6 +43,10 @@ export function registerAccountQuotaIpc(options: {
   preferencesPath: string;
   locale: () => "zh-CN" | "en";
   onMenuQuotaChange: (display: ReturnType<typeof formatQuotaMenu>) => void;
+  history?: {
+    record: (samples: AccountQuotaSample[]) => void;
+    read: (startMs: number, endMs: number) => AccountQuotaHistory;
+  };
 }) {
   const timers: Partial<Record<AccountQuotaProvider, ReturnType<typeof setTimeout>>> = {};
   let cursorExpiryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,6 +112,12 @@ export function registerAccountQuotaIpc(options: {
           }
         }
         cached[provider] = { data, receivedAt, accountKey, historyUntil };
+        try {
+          const samples = quotaSamplesFromReading(provider, data, receivedAt);
+          if (samples.length > 0) options.history?.record(samples);
+        } catch (error) {
+          console.warn("[CodePal Quota] could not record quota trend:", error instanceof Error ? error.message : String(error));
+        }
         if (provider === "cursor") {
           clearTimeout(cursorExpiryTimer);
           if (menuStarted && data.staleUntil !== undefined) {
@@ -154,6 +169,13 @@ export function registerAccountQuotaIpc(options: {
     return Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((provider, i) => [provider, values[i]])) as AccountQuotaOverview;
   });
   ipcMain.handle("codepal:get-quota-menu-display", menuDisplay);
+  ipcMain.handle("codepal:get-account-quota-history", (_event, startMs: unknown, endMs: unknown): AccountQuotaHistory => {
+    if (typeof startMs !== "number" || typeof endMs !== "number" || !Number.isFinite(startMs) || !Number.isFinite(endMs)
+        || endMs < startMs || endMs - startMs > QUOTA_SAMPLE_RETENTION_MS + 86_400_000) {
+      throw new Error("Invalid quota history range");
+    }
+    return options.history?.read(startMs, endMs) ?? { enabled: false, samples: [] };
+  });
   ipcMain.handle("codepal:get-quota-menu-pins", () => selections);
   ipcMain.handle("codepal:set-quota-menu-pins", (_event, value: unknown) => {
     const next = normalizeQuotaMenuItems(value);

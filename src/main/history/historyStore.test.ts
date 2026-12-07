@@ -74,7 +74,7 @@ describe("createHistoryStore", () => {
     expect(requests.rows[0].sessionId).toBe("b");
   });
 
-  it("prices records at their effective date and leaves an incompletely priced session model unknown", () => {
+  it("prices records at their effective date, backfills pre-snapshot usage, and leaves unpriced models unknown", () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-session-price-"));
     store = createHistoryStore({ dbPath: path.join(tmpDir, "history.sqlite") });
     const price = { modelId: "a", displayName: "A", outputPerMillion: "0", cacheReadPerMillion: "0", cacheCreationPerMillion: "0" };
@@ -84,7 +84,56 @@ describe("createHistoryStore", () => {
     }
     expect(store.getSessionTokenUsage("s")[0].estimatedCost).toBe(7);
     store.writeTokenUsage({ sessionId: "s", agent: "codex", model: "a", timestamp: 15, inputTokens: 100, sourceKind: "test", sourceKey: "older" });
-    expect(store.getSessionTokenUsage("s")[0].estimatedCost).toBeUndefined();
+    expect(store.getSessionTokenUsage("s")[0].estimatedCost).toBeCloseTo(7.0005, 6);
+    store.writeTokenUsage({ sessionId: "u", agent: "codex", model: "unpriced-model", timestamp: 30, inputTokens: 100, sourceKind: "test", sourceKey: "unpriced" });
+    expect(store.getSessionTokenUsage("u")[0].estimatedCost).toBeUndefined();
+  });
+
+  it("prices provider-prefixed and context-suffixed model ids through their canonical pricing", () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-alias-price-"));
+    store = createHistoryStore({ dbPath: path.join(tmpDir, "history.sqlite") });
+    store.replaceModelPricingHistory([
+      {
+        modelId: "claude-opus-5-5",
+        displayName: "Claude Opus 5.5",
+        effectiveFrom: 1_000,
+        inputPerMillion: "5",
+        outputPerMillion: "25",
+        cacheReadPerMillion: "0.5",
+        cacheCreationPerMillion: "6.25",
+      },
+    ]);
+    for (const model of ["claude-opus-5-5@1m", "cursor/claude-opus-5-5@1m", "claude-opus-5-5-high"]) {
+      store.writeTokenUsage({ sessionId: model, agent: "cursor", model, timestamp: 500, inputTokens: 1_000_000, sourceKind: "test", sourceKey: model });
+    }
+    const byModel = store.getTokenUsageByModel(0, 10_000);
+    expect(byModel.map((row) => row.estimatedCost)).toEqual([5, 5, 5]);
+    const trendCost = store.getTokenUsageTrend(0, 10_000, "day").reduce((sum, point) => sum + (point.estimatedCost ?? 0), 0);
+    expect(trendCost).toBe(15);
+  });
+
+  it("records quota trend samples on change, throttles unchanged readings, and prunes old samples", () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-quota-samples-"));
+    store = createHistoryStore({ dbPath: path.join(tmpDir, "history.sqlite") });
+    const minute = 60_000;
+    const day = 24 * 60 * minute;
+    const base = 100 * day;
+    const sample = (sampledAt: number, remainingPercent: number) => ({
+      provider: "codex" as const, windowId: "codex:primary", label: "5h", remainingPercent, sampledAt,
+    });
+    expect(store.writeQuotaSamples([sample(base - 31 * day, 90)])).toBe(1);
+    expect(store.writeQuotaSamples([sample(base, 80)])).toBe(1);
+    expect(store.writeQuotaSamples([sample(base, 70)])).toBe(0);
+    expect(store.writeQuotaSamples([sample(base + 5 * minute, 80)])).toBe(0);
+    expect(store.writeQuotaSamples([sample(base + 6 * minute, 72)])).toBe(1);
+    expect(store.writeQuotaSamples([sample(base + 30 * minute, 72)])).toBe(1);
+    expect(store.getQuotaSamples(0, base + day).map((row) => [row.sampledAt - base, row.remainingPercent])).toEqual([
+      [0, 80],
+      [6 * minute, 72],
+      [30 * minute, 72],
+    ]);
+    store.clearAll();
+    expect(store.getQuotaSamples(0, base + day)).toEqual([]);
   });
 
   it("estimates historical token cost from model_pricing_history effective dates", () => {
@@ -149,7 +198,7 @@ describe("createHistoryStore", () => {
     const byModel = store.getTokenUsageByModel(0, Date.parse("2027-01-01T00:00:00.000Z"));
     const opus = byModel.find((row) => row.model === "claude-opus-4-8");
     const sonnet = byModel.find((row) => row.model === "claude-sonnet-4-6");
-    expect(opus?.estimatedCost).toBe(5);
+    expect(opus?.estimatedCost).toBe(10);
     expect(sonnet?.estimatedCost).toBe(3);
 
     const trend = store.getTokenUsageTrend(
@@ -158,7 +207,7 @@ describe("createHistoryStore", () => {
       "day",
     );
     const totalTrendCost = trend.reduce((sum, point) => sum + (point.estimatedCost ?? 0), 0);
-    expect(totalTrendCost).toBe(8);
+    expect(totalTrendCost).toBe(13);
   });
 
   it("omits non-current models from pricing change events", () => {

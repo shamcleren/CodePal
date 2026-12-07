@@ -109,7 +109,7 @@ test("renders analytics from persisted token usage", async () => {
     const totalTokensCard = page
       .locator(".analytics-page__hero-card")
       .filter({ hasText: /Total Tokens|总 Token/ });
-    await expect(totalTokensCard.locator(".analytics-page__hero-value")).toHaveText("2K");
+    await expect(totalTokensCard.locator(".analytics-page__hero-value")).toHaveText(/^(2.4K|2.4千)$/);
 
     const topAgentCard = page
       .locator(".analytics-page__hero-card")

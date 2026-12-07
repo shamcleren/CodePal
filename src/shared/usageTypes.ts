@@ -192,6 +192,7 @@ export interface UsageImportStatus {
   completedAt: number | null;
   claudeRowsImported: number;
   codexRowsImported: number;
+  antigravityRowsImported?: number;
   lastError: string | null;
 }
 

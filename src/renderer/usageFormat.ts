@@ -1,6 +1,7 @@
 import type { AnalyticsMetric, TokenTrendPoint } from "../shared/analyticsTypes";
 import type { ModelPricing, UsageCost } from "../shared/usageTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
+import { formatCompactCount } from "../shared/compactNumber";
 import {
   estimateTokenCost as estimateSharedTokenCost,
   type TokenCostInput,
@@ -17,17 +18,7 @@ export type SelectedUsageCost = {
 export type { TokenCostInput };
 
 export function formatUsageTokens(value: number, locale: ResolvedLocale): string {
-  const absValue = Math.abs(value);
-  if (absValue >= 1_000_000) {
-    return `${formatCompactUnit(value / 1_000_000, locale, 1)}M`;
-  }
-  if (absValue >= 10_000) {
-    return `${formatCompactUnit(value / 1_000, locale, 0)}K`;
-  }
-  if (absValue >= 1_000) {
-    return `${formatCompactUnit(value / 1_000, locale, 1)}K`;
-  }
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
+  return formatCompactCount(value, locale);
 }
 
 export function formatUsageCost(
@@ -112,10 +103,4 @@ export function estimateTrendPointCost(
     pricing,
     { allowModelFallback: false },
   );
-}
-
-function formatCompactUnit(value: number, locale: ResolvedLocale, maximumFractionDigits: number): string {
-  return new Intl.NumberFormat(locale, {
-    maximumFractionDigits,
-  }).format(value);
 }

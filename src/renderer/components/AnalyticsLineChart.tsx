@@ -78,6 +78,7 @@ const AGENT_LABELS: Record<string, string> = {
   cursor: "Cursor",
   goland: "GoLand",
   pycharm: "PyCharm",
+  antigravity: "Antigravity",
 };
 
 const TICK_BUCKET_STEPS: Record<TokenTrendGranularity, number[]> = {
@@ -94,7 +95,7 @@ export function AnalyticsLineChart({
   domainStart,
   domainEnd,
   pricing,
-  yFormat = defaultYFormat,
+  yFormat: yFormatProp,
 }: {
   points: TokenTrendPoint[];
   metric: AnalyticsMetric;
@@ -106,6 +107,7 @@ export function AnalyticsLineChart({
   yFormat?: (value: number, metric: AnalyticsMetric) => string;
 }) {
   const i18n = useI18n();
+  const yFormat = yFormatProp ?? ((value: number, valueMetric: AnalyticsMetric) => formatMetricValue(value, valueMetric, i18n.locale));
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [svgWidth, setSvgWidth] = useState(720);
@@ -1080,10 +1082,6 @@ function nextBucketStart(
     date.setMinutes(date.getMinutes() + 1, 0, 0);
   }
   return date.getTime();
-}
-
-function defaultYFormat(value: number, metric: AnalyticsMetric): string {
-  return formatMetricValue(value, metric, "en");
 }
 
 function buildTimeTicks(

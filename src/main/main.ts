@@ -56,6 +56,7 @@ import {
   registerHistoryIpcHandlers,
 } from "./history/historyRuntime";
 import { runUsageBackfillAsync } from "./history/usageBackfill";
+import { antigravityDataRoots, createAntigravityUsageRefresher } from "./antigravity/antigravityUsage";
 import { installMainProcessFileLogger } from "./logging/appLogger";
 import { createNotificationService } from "./notification/notificationService";
 import type { NotificationService } from "./notification/notificationService";
@@ -240,6 +241,17 @@ function wireActionResponseIpc(
   accountQuotaRuntime = registerAccountQuotaIpc({
     preferencesPath: path.join(app.getPath("userData"), "quota-menu-pins.json"),
     locale: () => resolveReportLocale(settingsService.getSettings().locale, app.getLocale()),
+    history: {
+      record: (samples) => {
+        if (currentHistoryStore && settingsService.getSettings().history.persistenceEnabled) {
+          currentHistoryStore.writeQuotaSamples(samples);
+        }
+      },
+      read: (startMs, endMs) => {
+        const enabled = Boolean(currentHistoryStore) && settingsService.getSettings().history.persistenceEnabled;
+        return { enabled, samples: enabled && currentHistoryStore ? currentHistoryStore.getQuotaSamples(startMs, endMs) : [] };
+      },
+    },
     onMenuQuotaChange: (display) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("codepal:quota-menu-display", display);
@@ -271,6 +283,7 @@ function wireActionResponseIpc(
           completedAt: null,
           claudeRowsImported: 0,
           codexRowsImported: 0,
+          antigravityRowsImported: 0,
           lastError: null,
         },
         pricing: [],
@@ -719,15 +732,21 @@ function scheduleUsageBackfillAfterStartup(options: {
       historyStore: options.currentHistoryStore,
       claudeProjectsPath: path.join(options.homeDir, ".claude", "projects"),
       codexSessionsPath: path.join(options.homeDir, ".codex", "sessions"),
+      antigravityRoots: antigravityDataRoots(options.homeDir),
       signal: controller.signal,
     })
       .then((status) => {
         if (status.lastError) {
           console.error("[CodePal Usage] history backfill failed:", status.lastError);
-        } else if (status.claudeRowsImported > 0 || status.codexRowsImported > 0) {
+        } else if (
+          status.claudeRowsImported > 0 ||
+          status.codexRowsImported > 0 ||
+          (status.antigravityRowsImported ?? 0) > 0
+        ) {
           console.log(
-            `[CodePal Usage] Backfilled ${status.claudeRowsImported} Claude row(s) and ${status.codexRowsImported} Codex row(s)`,
+            `[CodePal Usage] Backfilled ${status.claudeRowsImported} Claude, ${status.codexRowsImported} Codex, and ${status.antigravityRowsImported ?? 0} Antigravity row(s)`,
           );
+          broadcastUsageOverview();
         }
       })
       .catch((error) => {
@@ -790,6 +809,13 @@ async function wireIpcHub(
   currentHistoryStore: ReturnType<typeof createAppHistoryStore> | null,
   usageSnapshotCache?: ReturnType<typeof createUsageSnapshotCache>,
 ): Promise<"listening" | "already_running" | "error"> {
+  const antigravityUsageRefresher = createAntigravityUsageRefresher({
+    homeDir: process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home"),
+    getWriter: () =>
+      currentHistoryStore && settingsService.getSettings().history.persistenceEnabled ? currentHistoryStore : null,
+    onImported: broadcastUsageOverview,
+  });
+  app.once("before-quit", antigravityUsageRefresher.dispose);
   const hub = createIpcHub({
     onMessage: (line) => {
       const usageSnapshot = lineToUsageSnapshot(line);
@@ -817,6 +843,9 @@ async function wireIpcHub(
         sessionStore.applyEvent(event);
         integrationService.recordEvent(event.tool, event.status, event.timestamp);
         sessionBroadcastScheduler.request();
+        if (event.tool === "antigravity") {
+          antigravityUsageRefresher.schedule(event.sessionId);
+        }
         const session = sessionStore.getSession(event.sessionId) ?? undefined;
         if (!historyWriter) {
           return;

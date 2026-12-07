@@ -40,7 +40,7 @@ const history: ModelPricingHistoryEntry[] = [
 ];
 
 describe("pricingHistory", () => {
-  it("uses the latest effective price at or before the usage timestamp", () => {
+  it("uses the latest effective price at or before the usage timestamp, falling back to the earliest known price", () => {
     const index = buildPricingHistoryIndex(history);
     const beforeLaunch = estimateHistoricalTokenCost({
       modelId: "claude-opus-4-8",
@@ -60,8 +60,18 @@ describe("pricingHistory", () => {
       cacheCreationTokens: 0,
       historyIndex: index,
     });
-    expect(beforeLaunch).toBe(0);
+    const sonnetBeforeChange = estimateHistoricalTokenCost({
+      modelId: "claude-sonnet-4-6",
+      timestamp: Date.parse("2026-03-01T00:00:00.000Z"),
+      inputTokens: 1_000_000,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      historyIndex: index,
+    });
+    expect(beforeLaunch).toBe(5);
     expect(afterLaunch).toBe(5);
+    expect(sonnetBeforeChange).toBe(3);
   });
 
   it("lists pricing change events inside the selected range", () => {

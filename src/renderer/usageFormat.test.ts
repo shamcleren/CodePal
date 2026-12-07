@@ -10,10 +10,13 @@ import {
 
 describe("usageFormat", () => {
   it("formats token counts consistently for compact UI surfaces", () => {
-    expect(formatUsageTokens(4_000, "zh-CN")).toBe("4K");
-    expect(formatUsageTokens(170_000, "zh-CN")).toBe("170K");
-    expect(formatUsageTokens(1_600_000, "zh-CN")).toBe("1.6M");
-    expect(formatUsageTokens(1_105_600_000, "zh-CN")).toBe("1,105.6M");
+    expect(formatUsageTokens(4_000, "zh-CN")).toBe("4千");
+    expect(formatUsageTokens(170_000, "zh-CN")).toBe("17万");
+    expect(formatUsageTokens(1_600_000, "zh-CN")).toBe("160万");
+    expect(formatUsageTokens(1_105_600_000, "zh-CN")).toBe("11.1亿");
+    expect(formatUsageTokens(4_000, "en")).toBe("4K");
+    expect(formatUsageTokens(170_000, "en")).toBe("170K");
+    expect(formatUsageTokens(1_105_600_000, "en")).toBe("1.1B");
   });
 
   it("formats USD costs with the active locale", () => {

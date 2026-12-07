@@ -11,6 +11,7 @@ import {
   TREND_METRICS,
   buildAnalyticsBreakdownRows,
   buildAnalyticsCoverageSummary,
+  buildAnalyticsOverview,
   buildAvailableAgents,
   buildAvailableModels,
   buildAvailableProjects,
@@ -145,11 +146,11 @@ describe("AnalyticsPage helpers", () => {
     expect(formatAnalyticsHeroCost(0, "en")).toBe("$0");
   });
 
-  it("formats analytics hero token cards as rounded compact values", () => {
-    expect(formatAnalyticsHeroTokens(4_356_100_000, "zh-CN")).toBe("4,356M");
+  it("formats analytics hero token cards as locale-aware compact values", () => {
+    expect(formatAnalyticsHeroTokens(4_356_100_000, "zh-CN")).toBe("43.6亿");
     expect(formatAnalyticsHeroTokens(237_100_000, "en")).toBe("237M");
-    expect(formatAnalyticsHeroTokens(13_700_000, "en")).toBe("14M");
-    expect(formatAnalyticsHeroTokens(12_400, "en")).toBe("12K");
+    expect(formatAnalyticsHeroTokens(13_700_000, "en")).toBe("13.7M");
+    expect(formatAnalyticsHeroTokens(12_400, "en")).toBe("12.4K");
   });
 
   it("does not render temporary report redaction toggles", () => {
@@ -243,6 +244,7 @@ describe("AnalyticsPage helpers", () => {
           completedAt: 1,
           claudeRowsImported: 2,
           codexRowsImported: 3,
+          antigravityRowsImported: 4,
           lastError: null,
         },
       },
@@ -250,7 +252,42 @@ describe("AnalyticsPage helpers", () => {
       i18n.t,
     );
 
-    expect(summary).toBe("来源：本地历史 4 请求 · 趋势 6 点 · 历史补齐 5 条 · 费用：按历史价格估算");
+    expect(summary).toBe("来源：本地历史 4 请求 · 趋势 6 点 · 历史补齐 9 条 · 费用：按历史价格估算");
+  });
+
+  it("builds overview composition, leader shares, and unpriced model hints", () => {
+    const overview = buildAnalyticsOverview({
+      data: {
+        ...baseStats,
+        byAgent: [
+          { ...baseStats.byAgent[0], agent: "codex", totalTokens: 300 },
+          { ...baseStats.byAgent[0], agent: "antigravity", totalTokens: 700 },
+        ],
+        byModel: [
+          { ...baseStats.byModel[0], agent: "antigravity", model: "gemini-4-neon", totalTokens: 700, estimatedCost: 1 },
+          { ...baseStats.byModel[0], agent: "codex", model: "mystery-model", totalTokens: 300, estimatedCost: undefined },
+        ],
+        pricing: [],
+      },
+      totals: { input: 400, output: 100, cacheRead: 450, cacheWrite: 50, requests: 4, cost: 1 },
+      rangeDays: 7,
+    });
+
+    expect(overview.totalTokens).toBe(1_000);
+    expect(overview.segments.map((segment) => [segment.key, segment.share])).toEqual([
+      ["input", 0.4],
+      ["output", 0.1],
+      ["cacheRead", 0.45],
+      ["cacheWrite", 0.05],
+    ]);
+    expect(overview.cacheHitRate).toBeCloseTo(450 / 900);
+    expect(overview.agents.map((row) => [row.label, row.share])).toEqual([
+      ["Antigravity", 0.7],
+      ["Codex", 0.3],
+    ]);
+    expect(overview.models[0]).toMatchObject({ label: "gemini-4-neon", detail: "Antigravity" });
+    expect(overview.unpricedModels).toEqual(["mystery-model"]);
+    expect(overview).toMatchObject({ modelCount: 2, agentCount: 2 });
   });
 
   it("orders agent and model filters by common usage first", () => {

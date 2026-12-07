@@ -3,6 +3,11 @@ import path from "node:path";
 import readline from "node:readline";
 import type { TokenUsageWrite, UsageImportStatus } from "../../shared/usageTypes";
 import { codexInputTokensForStorage, makeCodexTokenUsageSourceKey } from "../codex/codexUsage";
+import {
+  listAntigravityConversationFiles,
+  readAntigravityConversationMeta,
+  readAntigravityConversationUsage,
+} from "../antigravity/antigravityUsage";
 import { type ProjectAttribution } from "../../shared/projectAttribution";
 import type { createHistoryStore } from "./historyStore";
 import { resolveProjectAttribution } from "./projectAttribution";
@@ -25,6 +30,7 @@ type RunUsageBackfillOptions = {
   historyStore: HistoryStoreForBackfill;
   claudeProjectsPath: string;
   codexSessionsPath: string;
+  antigravityRoots?: string[];
   now?: () => number;
 };
 
@@ -603,6 +609,63 @@ async function importCodexUsageAsync(
   return rows;
 }
 
+function importAntigravityConversation(
+  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary">,
+  filePath: string,
+  meta: ReturnType<typeof readAntigravityConversationMeta>,
+): number {
+  let usage: ReturnType<typeof readAntigravityConversationUsage>;
+  try {
+    usage = readAntigravityConversationUsage(filePath, meta.get(path.basename(filePath, ".db")));
+  } catch (error) {
+    console.warn(
+      "[CodePal Usage] Skipped Antigravity conversation:",
+      path.basename(filePath),
+      error instanceof Error ? error.message : String(error),
+    );
+    return 0;
+  }
+  for (const entry of usage.entries) {
+    historyStore.writeTokenUsage(entry);
+  }
+  if (usage.summary) {
+    historyStore.writeUsageSessionSummary({ ...usage.summary, agent: "antigravity" });
+  }
+  return usage.entries.length;
+}
+
+export function importAntigravityUsage(
+  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary">,
+  roots: string[],
+): number {
+  let rows = 0;
+  for (const root of roots) {
+    const meta = readAntigravityConversationMeta(root);
+    for (const filePath of listAntigravityConversationFiles(root)) {
+      rows += importAntigravityConversation(historyStore, filePath, meta);
+    }
+  }
+  return rows;
+}
+
+async function importAntigravityUsageAsync(
+  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary">,
+  roots: string[],
+  context: AsyncBackfillContext,
+): Promise<number> {
+  let rows = 0;
+  for (const root of roots) {
+    assertNotAborted(context.signal);
+    const meta = readAntigravityConversationMeta(root);
+    for (const filePath of listAntigravityConversationFiles(root)) {
+      assertNotAborted(context.signal);
+      rows += importAntigravityConversation(historyStore, filePath, meta);
+      await context.yieldToEventLoop();
+    }
+  }
+  return rows;
+}
+
 export function runUsageBackfill(options: RunUsageBackfillOptions): UsageImportStatus {
   const completedAt = options.now?.() ?? Date.now();
   try {
@@ -616,11 +679,13 @@ export function runUsageBackfill(options: RunUsageBackfillOptions): UsageImportS
       options.codexSessionsPath,
       completedAt,
     );
+    const antigravityRowsImported = importAntigravityUsage(options.historyStore, options.antigravityRoots ?? []);
     options.historyStore.repairTokenUsageProjectAttribution?.();
     const status: UsageImportStatus = {
       completedAt,
       claudeRowsImported,
       codexRowsImported,
+      antigravityRowsImported,
       lastError: null,
     };
     options.historyStore.setUsageImportStatus(status);
@@ -661,12 +726,18 @@ export async function runUsageBackfillAsync(
       completedAt,
       context,
     );
+    const antigravityRowsImported = await importAntigravityUsageAsync(
+      options.historyStore,
+      options.antigravityRoots ?? [],
+      context,
+    );
     options.historyStore.repairTokenUsageProjectAttribution?.();
     assertNotAborted(options.signal);
     const status: UsageImportStatus = {
       completedAt,
       claudeRowsImported,
       codexRowsImported,
+      antigravityRowsImported,
       lastError: null,
     };
     options.historyStore.setUsageImportStatus(status);

@@ -23,6 +23,7 @@ import {
   estimateHistoricalTokenCost,
   listPricingChangeEvents,
 } from "../../shared/pricingHistory";
+import { createPricingModelKeyResolver } from "../../shared/modelPricing";
 import type { ModelPricingHistoryEntry } from "../../shared/pricingManifest";
 import { PRICING_MANIFEST_HASH_KEY, PRICING_MANIFEST_UPDATED_AT_KEY } from "../pricing/modelPricingSync";
 import type {
@@ -41,6 +42,12 @@ import {
   UNKNOWN_PROJECT_PATH,
 } from "../../shared/projectAttribution";
 import { normalizeSessionProject } from "./projectAttribution";
+import {
+  QUOTA_SAMPLE_MIN_INTERVAL_MS,
+  QUOTA_SAMPLE_RETENTION_MS,
+  type AccountQuotaProvider,
+  type AccountQuotaSample,
+} from "../../shared/accountQuotaTypes";
 
 const DEFAULT_PAGE_LIMIT = 100;
 const MAX_PAGE_LIMIT = 200;
@@ -48,18 +55,26 @@ const LAST_CLEANUP_AT_KEY = "lastCleanupAt";
 const USAGE_IMPORT_COMPLETED_AT_KEY = "usageImport.completedAt";
 const USAGE_IMPORT_CLAUDE_ROWS_KEY = "usageImport.claudeRowsImported";
 const USAGE_IMPORT_CODEX_ROWS_KEY = "usageImport.codexRowsImported";
+const USAGE_IMPORT_ANTIGRAVITY_ROWS_KEY = "usageImport.antigravityRowsImported";
 const USAGE_IMPORT_LAST_ERROR_KEY = "usageImport.lastError";
 const CODEX_CACHED_INPUT_NORMALIZED_KEY = "usage.codexCachedInputNormalized.v1";
 const TOKEN_USAGE_SEMANTIC_CLEANUP_KEY = "usage.semanticCleanup.v1";
 const SQLITE_SIDE_FILES = ["", "-wal", "-shm"] as const;
 
 const HISTORICAL_PRICING_JOIN = `
-  LEFT JOIN model_pricing_history mph ON mph.model_id = COALESCE(token_usage.model, 'unknown')
-    AND mph.effective_from = (
-      SELECT MAX(h2.effective_from)
-      FROM model_pricing_history h2
-      WHERE h2.model_id = COALESCE(token_usage.model, 'unknown')
-        AND h2.effective_from <= token_usage.timestamp
+  LEFT JOIN model_pricing_history mph ON mph.model_id = codepal_pricing_model(token_usage.model)
+    AND mph.effective_from = COALESCE(
+      (
+        SELECT MAX(h2.effective_from)
+        FROM model_pricing_history h2
+        WHERE h2.model_id = codepal_pricing_model(token_usage.model)
+          AND h2.effective_from <= token_usage.timestamp
+      ),
+      (
+        SELECT MIN(h3.effective_from)
+        FROM model_pricing_history h3
+        WHERE h3.model_id = codepal_pricing_model(token_usage.model)
+      )
     )
 `;
 
@@ -249,6 +264,27 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
 
   const db = new DatabaseSync(options.dbPath);
   let isClosed = false;
+  let pricingModelKey: ((model: string | null | undefined) => string) | null = null;
+  function resolvePricingModelKey(model: string | null): string {
+    if (!pricingModelKey) {
+      const rows = db
+        .prepare(`
+          SELECT model_id AS modelId, MAX(display_name) AS displayName FROM (
+            SELECT model_id, display_name FROM model_pricing_history
+            UNION ALL
+            SELECT model_id, display_name FROM model_pricing
+          ) GROUP BY model_id
+        `)
+        .all() as Array<{ modelId: string; displayName: string }>;
+      pricingModelKey = createPricingModelKeyResolver(rows);
+    }
+    return pricingModelKey(model);
+  }
+  // Usage rows keep the raw model string (e.g. `cursor/claude-opus-5-5@1m`); map it to
+  // the priced model id so SQL cost aggregation matches the renderer's pricing rules.
+  db.function("codepal_pricing_model", (model) =>
+    resolvePricingModelKey(typeof model === "string" ? model : null),
+  );
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(`
@@ -358,6 +394,19 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
 
     CREATE INDEX IF NOT EXISTS idx_model_pricing_history_model_effective
       ON model_pricing_history (model_id, effective_from DESC);
+
+    CREATE TABLE IF NOT EXISTS quota_samples (
+      provider TEXT NOT NULL,
+      window_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      remaining_percent REAL NOT NULL,
+      reset_at INTEGER,
+      sampled_at INTEGER NOT NULL,
+      PRIMARY KEY (provider, window_id, sampled_at)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_quota_samples_sampled_at
+      ON quota_samples (sampled_at);
   `);
 
   for (const statement of [
@@ -1244,6 +1293,25 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
   `);
   const deleteModelPricingStmt = db.prepare(`DELETE FROM model_pricing`);
   const deleteModelPricingHistoryStmt = db.prepare(`DELETE FROM model_pricing_history`);
+  const latestQuotaSampleStmt = db.prepare(`
+    SELECT remaining_percent AS remainingPercent, reset_at AS resetAt, sampled_at AS sampledAt
+    FROM quota_samples
+    WHERE provider = ? AND window_id = ?
+    ORDER BY sampled_at DESC
+    LIMIT 1
+  `);
+  const insertQuotaSampleStmt = db.prepare(`
+    INSERT OR REPLACE INTO quota_samples (provider, window_id, label, remaining_percent, reset_at, sampled_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const deleteQuotaSamplesBeforeStmt = db.prepare(`DELETE FROM quota_samples WHERE sampled_at < ?`);
+  const quotaSamplesStmt = db.prepare(`
+    SELECT provider, window_id AS windowId, label, remaining_percent AS remainingPercent,
+      reset_at AS resetAt, sampled_at AS sampledAt
+    FROM quota_samples
+    WHERE sampled_at >= ? AND sampled_at <= ?
+    ORDER BY provider, window_id, sampled_at
+  `);
   const getCurrentModelIdsStmt = db.prepare(`
     SELECT model_id
     FROM (
@@ -1904,7 +1972,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       existing.estimatedCost =
         (existing.estimatedCost ?? 0) +
         estimateHistoricalTokenCost({
-          modelId: row.model,
+          modelId: resolvePricingModelKey(row.model),
           timestamp: row.timestamp,
           inputTokens: row.inputTokens,
           outputTokens: row.outputTokens,
@@ -1937,14 +2005,17 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     const completedAt = lastCleanupStmt.get(USAGE_IMPORT_COMPLETED_AT_KEY) as { value: string } | undefined;
     const claudeRows = lastCleanupStmt.get(USAGE_IMPORT_CLAUDE_ROWS_KEY) as { value: string } | undefined;
     const codexRows = lastCleanupStmt.get(USAGE_IMPORT_CODEX_ROWS_KEY) as { value: string } | undefined;
+    const antigravityRows = lastCleanupStmt.get(USAGE_IMPORT_ANTIGRAVITY_ROWS_KEY) as { value: string } | undefined;
     const lastError = lastCleanupStmt.get(USAGE_IMPORT_LAST_ERROR_KEY) as { value: string } | undefined;
     const parsedCompletedAt = completedAt ? Number.parseInt(completedAt.value, 10) : NaN;
     const parsedClaudeRows = claudeRows ? Number.parseInt(claudeRows.value, 10) : NaN;
     const parsedCodexRows = codexRows ? Number.parseInt(codexRows.value, 10) : NaN;
+    const parsedAntigravityRows = antigravityRows ? Number.parseInt(antigravityRows.value, 10) : NaN;
     return {
       completedAt: Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null,
       claudeRowsImported: Number.isFinite(parsedClaudeRows) ? parsedClaudeRows : 0,
       codexRowsImported: Number.isFinite(parsedCodexRows) ? parsedCodexRows : 0,
+      antigravityRowsImported: Number.isFinite(parsedAntigravityRows) ? parsedAntigravityRows : 0,
       lastError: lastError?.value || null,
     };
   }
@@ -1954,6 +2025,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     upsertMetaStmt.run(USAGE_IMPORT_COMPLETED_AT_KEY, String(status.completedAt ?? ""));
     upsertMetaStmt.run(USAGE_IMPORT_CLAUDE_ROWS_KEY, String(status.claudeRowsImported));
     upsertMetaStmt.run(USAGE_IMPORT_CODEX_ROWS_KEY, String(status.codexRowsImported));
+    upsertMetaStmt.run(USAGE_IMPORT_ANTIGRAVITY_ROWS_KEY, String(status.antigravityRowsImported ?? 0));
     upsertMetaStmt.run(USAGE_IMPORT_LAST_ERROR_KEY, status.lastError ?? "");
   }
 
@@ -2074,6 +2146,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
 
   function upsertModelPricing(pricing: ModelPricing) {
     assertOpen();
+    pricingModelKey = null;
     upsertModelPricingStmt.run(
       pricing.modelId,
       pricing.displayName,
@@ -2087,6 +2160,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
 
   function upsertModelPricingHistory(pricing: ModelPricingHistoryEntry) {
     assertOpen();
+    pricingModelKey = null;
     upsertModelPricingHistoryStmt.run(
       pricing.modelId,
       pricing.displayName,
@@ -2118,16 +2192,72 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
 
   function replaceModelPricingHistory(pricing: ModelPricingHistoryEntry[]) {
     assertOpen();
+    pricingModelKey = null;
     deleteModelPricingHistoryStmt.run();
     for (const row of pricing) {
       upsertModelPricingHistory(row);
     }
   }
 
+  /**
+   * Keeps one sample per change: unchanged readings are only re-recorded after the
+   * minimum interval so a flat line still shows when CodePal was watching.
+   */
+  function writeQuotaSamples(samples: AccountQuotaSample[]): number {
+    assertOpen();
+    let written = 0;
+    let newest = 0;
+    for (const sample of samples) {
+      if (!Number.isFinite(sample.sampledAt) || !Number.isFinite(sample.remainingPercent)) continue;
+      const latest = latestQuotaSampleStmt.get(sample.provider, sample.windowId) as
+        | { remainingPercent: number; resetAt: number | null; sampledAt: number }
+        | undefined;
+      if (latest) {
+        if (sample.sampledAt <= latest.sampledAt) continue;
+        const unchanged =
+          Math.abs(latest.remainingPercent - sample.remainingPercent) < 0.05 &&
+          (latest.resetAt ?? null) === (sample.resetAt ?? null);
+        if (unchanged && sample.sampledAt - latest.sampledAt < QUOTA_SAMPLE_MIN_INTERVAL_MS) continue;
+      }
+      insertQuotaSampleStmt.run(
+        sample.provider,
+        sample.windowId,
+        sample.label,
+        sample.remainingPercent,
+        sample.resetAt ?? null,
+        sample.sampledAt,
+      );
+      written += 1;
+      newest = Math.max(newest, sample.sampledAt);
+    }
+    if (written > 0) deleteQuotaSamplesBeforeStmt.run(newest - QUOTA_SAMPLE_RETENTION_MS);
+    return written;
+  }
+
+  function getQuotaSamples(startMs: number, endMs: number): AccountQuotaSample[] {
+    assertOpen();
+    return (quotaSamplesStmt.all(startMs, endMs) as Array<{
+      provider: string;
+      windowId: string;
+      label: string;
+      remainingPercent: number;
+      resetAt: number | null;
+      sampledAt: number;
+    }>).map((row) => ({
+      provider: row.provider as AccountQuotaProvider,
+      windowId: row.windowId,
+      label: row.label,
+      remainingPercent: row.remainingPercent,
+      ...(row.resetAt !== null ? { resetAt: row.resetAt } : {}),
+      sampledAt: row.sampledAt,
+    }));
+  }
+
   function clearAll(): HistoryDiagnostics {
     assertOpen();
     db.exec(`
       DELETE FROM token_usage;
+      DELETE FROM quota_samples;
       DELETE FROM session_event_debug;
       DELETE FROM session_activity_items;
       DELETE FROM sessions;
@@ -2213,5 +2343,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     upsertModelPricingHistory,
     replaceModelPricing,
     replaceModelPricingHistory,
+    writeQuotaSamples,
+    getQuotaSamples,
   };
 }

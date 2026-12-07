@@ -18,6 +18,43 @@ export interface AccountQuotaReading {
 
 export type AccountQuotaOverview = Record<AccountQuotaProvider, AccountQuotaReading>;
 
+export interface AccountQuotaSample {
+  provider: AccountQuotaProvider;
+  windowId: string;
+  label: string;
+  remainingPercent: number;
+  resetAt?: number;
+  sampledAt: number;
+}
+
+export interface AccountQuotaHistory {
+  enabled: boolean;
+  samples: AccountQuotaSample[];
+}
+
+export const QUOTA_SAMPLE_RETENTION_MS = 30 * 24 * 60 * 60_000;
+export const QUOTA_SAMPLE_MIN_INTERVAL_MS = 15 * 60_000;
+
+/** Only fresh readings become trend samples; stale replays would draw a flat line that never happened. */
+export function quotaSamplesFromReading(
+  provider: AccountQuotaProvider,
+  reading: AccountQuotaReading,
+  fallbackTime: number,
+): AccountQuotaSample[] {
+  if (reading.status !== "ready") return [];
+  const sampledAt = reading.checkedAt ?? fallbackTime;
+  return reading.windows
+    .filter((row) => Number.isFinite(row.remainingPercent))
+    .map((row) => ({
+      provider,
+      windowId: row.id,
+      label: row.label,
+      remainingPercent: Math.min(100, Math.max(0, row.remainingPercent)),
+      ...(row.resetAt !== undefined ? { resetAt: row.resetAt } : {}),
+      sampledAt,
+    }));
+}
+
 export const ACCOUNT_QUOTA_PROVIDERS = ["codex", "cursor", "antigravity"] as const;
 export const MAX_QUOTA_MENU_ITEMS = 12;
 

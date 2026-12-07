@@ -143,3 +143,39 @@ describe("background quota lookup", () => {
     expect(await readPage()).toEqual({ status: "unavailable", windows: [] });
   });
 });
+
+describe("quota trend recording", () => {
+  let dir: string;
+  const checkedAt = new Date(2026, 11, 7, 9, 0).getTime();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dir = mkdtempSync(join(tmpdir(), "codepal-quota-trend-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  function handler(channel: string) {
+    return vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel)![1];
+  }
+
+  it("records fresh readings and serves validated history ranges", async () => {
+    const record = vi.fn();
+    const read = vi.fn(() => ({ enabled: true, samples: [] }));
+    vi.mocked(readCodexQuota).mockResolvedValueOnce({
+      status: "ready", checkedAt, windows: [{ id: "codex:primary", label: "5h", remainingPercent: 140 }],
+    });
+    registerAccountQuotaIpc({
+      preferencesPath: join(dir, "pins.json"), locale: () => "en", onMenuQuotaChange: vi.fn(), history: { record, read },
+    });
+    const event = {} as Electron.IpcMainInvokeEvent;
+    await handler("codepal:get-account-quota")(event, "codex", true);
+    expect(record).toHaveBeenCalledWith([
+      { provider: "codex", windowId: "codex:primary", label: "5h", remainingPercent: 100, sampledAt: checkedAt },
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(handler("codepal:get-account-quota-history")(event, 0, 1_000)).toEqual({ enabled: true, samples: [] });
+    expect(read).toHaveBeenCalledWith(0, 1_000);
+    expect(() => handler("codepal:get-account-quota-history")(event, 10, 0)).toThrow();
+    expect(() => handler("codepal:get-account-quota-history")(event, "0", 10)).toThrow();
+  });
+});

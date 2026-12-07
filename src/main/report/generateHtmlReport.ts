@@ -5,6 +5,7 @@ import type {
   WorkHealthSummary,
 } from "../../shared/analyticsTypes";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
+import { formatCompactCount } from "../../shared/compactNumber";
 import type {
   AgentTokenStats,
   DailyTokenStats,
@@ -118,6 +119,7 @@ type ReportCopy = {
   notCompleted: string;
   claudeRows: string;
   codexRows: string;
+  antigravityRows: string;
   error: string;
   usageOnly: string;
   metric: Record<AnalyticsMetric, string>;
@@ -170,6 +172,7 @@ const REPORT_COPY: Record<ResolvedLocale, ReportCopy> = {
     notCompleted: "not completed",
     claudeRows: "Claude rows",
     codexRows: "Codex rows",
+    antigravityRows: "Antigravity rows",
     error: "Error",
     usageOnly: "usage-only",
     metric: {
@@ -250,6 +253,7 @@ const REPORT_COPY: Record<ResolvedLocale, ReportCopy> = {
     notCompleted: "未完成",
     claudeRows: "Claude 行数",
     codexRows: "Codex 行数",
+    antigravityRows: "Antigravity 行数",
     error: "错误",
     usageOnly: "仅用量",
     metric: {
@@ -293,10 +297,8 @@ function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return String(n);
+function fmtTokens(n: number, locale: ResolvedLocale = "en"): string {
+  return formatCompactCount(n, locale);
 }
 
 function fmtCost(usd: number, locale: ResolvedLocale = "en"): string {
@@ -311,10 +313,8 @@ function fmtHeroCost(usd: number, locale: ResolvedLocale = "en"): string {
   return locale === "zh-CN" ? `US$${rounded}` : `$${rounded}`;
 }
 
-function fmtHeroTokens(n: number): string {
-  if (n >= 1_000_000) return `${Math.round(n / 1_000_000)}M`;
-  if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
-  return String(Math.round(n));
+function fmtHeroTokens(n: number, locale: ResolvedLocale = "en"): string {
+  return formatCompactCount(n, locale);
 }
 
 function contextPercent(context: UsageContext | undefined): number | null {
@@ -337,11 +337,11 @@ function contextTone(percent: number): "normal" | "notice" | "warning" | "danger
   return "normal";
 }
 
-function contextDetail(context: UsageContext | undefined): string {
+function contextDetail(context: UsageContext | undefined, locale: ResolvedLocale = "en"): string {
   if (typeof context?.used !== "number" || typeof context.max !== "number") {
     return "";
   }
-  return `${fmtTokens(context.used)} / ${fmtTokens(context.max)}`;
+  return `${fmtTokens(context.used, locale)} / ${fmtTokens(context.max, locale)}`;
 }
 
 function fmtDateTime(ms: number, locale: ResolvedLocale = "en"): string {
@@ -396,6 +396,7 @@ const AGENT_LABELS: Record<string, string> = {
   cursor: "Cursor",
   goland: "GoLand",
   pycharm: "PyCharm",
+  antigravity: "Antigravity",
 };
 
 const TREND_WIDTH = 900;
@@ -426,10 +427,10 @@ function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function formatMetricValue(value: number, metric: AnalyticsMetric = "tokens"): string {
-  if (metric === "cost") return fmtCost(value);
+function formatMetricValue(value: number, metric: AnalyticsMetric = "tokens", locale: ResolvedLocale = "en"): string {
+  if (metric === "cost") return fmtCost(value, locale);
   if (metric === "cacheHit") return `${Math.round(value)}%`;
-  return fmtTokens(value);
+  return fmtTokens(value, locale);
 }
 
 function twoDigit(value: number): string {
@@ -519,6 +520,7 @@ function renderTrendChart(
   points: ReportTrendPoint[],
   metric: AnalyticsMetric = "tokens",
   copy: ReportCopy = REPORT_COPY.en,
+  locale: ResolvedLocale = "en",
 ): string {
   if (points.length === 0) return "";
 
@@ -547,7 +549,7 @@ function renderTrendChart(
     const value = maxValue * ratio;
     return `<g>
       <line class="report-trend__grid-line" x1="${TREND_PAD.left}" x2="${TREND_WIDTH - TREND_PAD.right}" y1="${round(y)}" y2="${round(y)}"></line>
-      <text class="report-trend__axis-label" x="${TREND_PAD.left - 12}" y="${round(y + 4)}">${esc(formatMetricValue(value, metric))}</text>
+      <text class="report-trend__axis-label" x="${TREND_PAD.left - 12}" y="${round(y + 4)}">${esc(formatMetricValue(value, metric, locale))}</text>
     </g>`;
   }).join("");
 
@@ -588,7 +590,7 @@ function renderTrendChart(
         height="${chartHeight}"
         data-title="${esc(point.label)}"
         data-total="${point.total}"
-        data-value="${esc(formatMetricValue(point.total, metric))}"
+        data-value="${esc(formatMetricValue(point.total, metric, locale))}"
         data-input="${point.input}"
         data-output="${point.output}"
         data-cache="${point.cache}"
@@ -766,7 +768,7 @@ export function generateHtmlReport(input: HtmlReportInput): string {
   }
 
   const trendPoints = buildReportTrendPoints(input);
-  const trendChart = renderTrendChart(trendPoints, input.metric ?? "tokens", copy);
+  const trendChart = renderTrendChart(trendPoints, input.metric ?? "tokens", copy, locale);
   const workHealth = renderWorkHealth(input.workHealth, copy);
 
   // Model table
@@ -779,10 +781,10 @@ export function generateHtmlReport(input: HtmlReportInput): string {
     modelRows += `<tr>
       <td><span class="agent-tag">${esc(m.agent)}</span>${esc(modelDisplayName)}</td>
       <td class="num">${m.requestCount}</td>
-      <td class="num">${fmtTokens(m.inputTokens)}</td>
-      <td class="num">${fmtTokens(m.outputTokens)}</td>
+      <td class="num">${fmtTokens(m.inputTokens, locale)}</td>
+      <td class="num">${fmtTokens(m.outputTokens, locale)}</td>
       <td class="num">${modelCacheRate > 0 ? Math.round(modelCacheRate * 100) + "%" : "&mdash;"}</td>
-      <td class="num">${fmtTokens(m.cacheReadTokens)}</td>
+      <td class="num">${fmtTokens(m.cacheReadTokens, locale)}</td>
       <td class="num">${fmtCost(cost, locale)}</td>
     </tr>\n`;
   }
@@ -797,9 +799,9 @@ export function generateHtmlReport(input: HtmlReportInput): string {
     projectRows += `<tr>
       <td title="${isUnknownProjectPath(project.projectPath) ? "" : esc(project.projectPath)}">${esc(projectName)}</td>
       <td class="num">${project.requestCount}</td>
-      <td class="num">${fmtTokens(project.totalTokens)}</td>
-      <td class="num">${fmtTokens(project.inputTokens)}</td>
-      <td class="num">${fmtTokens(project.outputTokens)}</td>
+      <td class="num">${fmtTokens(project.totalTokens, locale)}</td>
+      <td class="num">${fmtTokens(project.inputTokens, locale)}</td>
+      <td class="num">${fmtTokens(project.outputTokens, locale)}</td>
       <td class="num">${cacheRate > 0 ? Math.round(cacheRate * 100) + "%" : "&mdash;"}</td>
       <td class="num">${fmtCost(project.estimatedCost ?? 0, locale)}</td>
     </tr>\n`;
@@ -812,9 +814,9 @@ export function generateHtmlReport(input: HtmlReportInput): string {
     agentRows += `<tr>
       <td>${esc(AGENT_LABELS[agent.agent] ?? agent.agent)}</td>
       <td class="num">${agent.requestCount}</td>
-      <td class="num">${fmtTokens(agent.totalTokens)}</td>
-      <td class="num">${fmtTokens(agent.inputTokens)}</td>
-      <td class="num">${fmtTokens(agent.outputTokens)}</td>
+      <td class="num">${fmtTokens(agent.totalTokens, locale)}</td>
+      <td class="num">${fmtTokens(agent.inputTokens, locale)}</td>
+      <td class="num">${fmtTokens(agent.outputTokens, locale)}</td>
       <td class="num">${cacheRate > 0 ? Math.round(cacheRate * 100) + "%" : "&mdash;"}</td>
     </tr>\n`;
   }
@@ -836,7 +838,7 @@ export function generateHtmlReport(input: HtmlReportInput): string {
       percent === null
         ? "&mdash;"
         : `<span class="report-context report-context--${contextTone(percent)}" ${
-            contextDetail(context) ? `title="${esc(contextDetail(context))}"` : ""
+            contextDetail(context, locale) ? `title="${esc(contextDetail(context, locale))}"` : ""
           }>${percent}%</span>`;
     topSessionRows += `<tr>
       <td>
@@ -846,7 +848,7 @@ export function generateHtmlReport(input: HtmlReportInput): string {
       <td>${esc(AGENT_LABELS[session.agent] ?? session.agent)}</td>
       <td>${esc(modelLabel)}</td>
       <td class="num">${session.requestCount}</td>
-      <td class="num">${fmtTokens(session.totalTokens)}</td>
+      <td class="num">${fmtTokens(session.totalTokens, locale)}</td>
       <td class="num">${contextText}</td>
       <td class="num">${fmtDateTime(session.lastSeenAt, locale)}</td>
     </tr>\n`;
@@ -856,7 +858,7 @@ export function generateHtmlReport(input: HtmlReportInput): string {
   const importSummary = importStatus
     ? `${copy.backfill}: ${
         importStatus.completedAt ? fmtDateTime(importStatus.completedAt, locale) : copy.notCompleted
-      } · ${copy.claudeRows}: ${importStatus.claudeRowsImported} · ${copy.codexRows}: ${importStatus.codexRowsImported}${
+      } · ${copy.claudeRows}: ${importStatus.claudeRowsImported} · ${copy.codexRows}: ${importStatus.codexRowsImported} · ${copy.antigravityRows}: ${importStatus.antigravityRowsImported ?? 0}${
         importStatus.lastError ? ` · ${copy.error}: ${esc(importStatus.lastError)}` : ""
       }`
     : "";
@@ -1036,11 +1038,11 @@ export function generateHtmlReport(input: HtmlReportInput): string {
 
   <h2>${esc(copy.tokenUsage)}</h2>
   <div class="hero-grid">
-    <div class="hero-card"><div class="label">${esc(copy.totalTokens)}</div><div class="value">${fmtHeroTokens(totalTokens)}</div></div>
+    <div class="hero-card"><div class="label">${esc(copy.totalTokens)}</div><div class="value">${fmtHeroTokens(totalTokens, locale)}</div></div>
     <div class="hero-card"><div class="label">${esc(copy.requests)}</div><div class="value">${totalRequests}</div></div>
-    <div class="hero-card"><div class="label">${esc(copy.input)}</div><div class="value">${fmtHeroTokens(totalInput)}</div></div>
-    <div class="hero-card"><div class="label">${esc(copy.output)}</div><div class="value">${fmtHeroTokens(totalOutput)}</div></div>
-    <div class="hero-card"><div class="label">${esc(copy.topAgent)}</div><div class="value">${topAgent ? esc(AGENT_LABELS[topAgent.agent] ?? topAgent.agent) : "&mdash;"}</div>${topAgent ? `<div class="detail">${fmtHeroTokens(topAgent.totalTokens)} tokens</div>` : ""}</div>
+    <div class="hero-card"><div class="label">${esc(copy.input)}</div><div class="value">${fmtHeroTokens(totalInput, locale)}</div></div>
+    <div class="hero-card"><div class="label">${esc(copy.output)}</div><div class="value">${fmtHeroTokens(totalOutput, locale)}</div></div>
+    <div class="hero-card"><div class="label">${esc(copy.topAgent)}</div><div class="value">${topAgent ? esc(AGENT_LABELS[topAgent.agent] ?? topAgent.agent) : "&mdash;"}</div>${topAgent ? `<div class="detail">${fmtHeroTokens(topAgent.totalTokens, locale)} tokens</div>` : ""}</div>
     <div class="hero-card"><div class="label">${esc(copy.topModel)}</div><div class="value">${topModel ? esc(input.redaction?.redactModelNames ? copy.redactedModel : topModel.model) : "&mdash;"}</div>${topModel ? `<div class="detail">${esc(AGENT_LABELS[topModel.agent] ?? topModel.agent)}</div>` : ""}</div>
     <div class="hero-card"><div class="label">${esc(copy.cacheHit)}</div><div class="value">${Math.round(cacheHitRate * 100)}%</div></div>
     <div class="hero-card"><div class="label">${esc(copy.estimatedCost)}</div><div class="value">${fmtHeroCost(totalCost, locale)}</div></div>

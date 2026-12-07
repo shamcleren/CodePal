@@ -1,4 +1,4 @@
-import type { AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
+import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import type { SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../../shared/sessionAnalysisTypes";
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppSettings, AppSettingsPatch } from "../../shared/appSettings";
@@ -67,6 +67,9 @@ contextBridge.exposeInMainWorld("codepal", {
   },
   getAccountQuota(provider: AccountQuotaProvider, refresh = false) {
     return ipcRenderer.invoke("codepal:get-account-quota", provider, refresh) as Promise<AccountQuotaReading>;
+  },
+  getAccountQuotaHistory(startMs: number, endMs: number) {
+    return ipcRenderer.invoke("codepal:get-account-quota-history", startMs, endMs) as Promise<AccountQuotaHistory>;
   },
   openCursorUsageDashboard() {
     return ipcRenderer.invoke("codepal:open-cursor-usage-dashboard") as Promise<void>;

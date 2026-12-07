@@ -13,6 +13,7 @@ import type { TrendGroupMode } from "./AnalyticsLineChart";
 import { ModelPricingTrendChart } from "./ModelPricingTrendChart";
 import { formatPricingChangeNotice } from "../pricingNotice";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
+import { formatCompactCount } from "../../shared/compactNumber";
 
 type RangePreset = "today" | "7d" | "30d" | "custom";
 type BreakdownMode = "project" | "model" | "agent";
@@ -21,6 +22,8 @@ export const TREND_METRICS = ["tokens", "cost"] as const satisfies readonly Anal
 export const TREND_GROUP_MODES = ["project", "agent", "model", "tokenType"] as const satisfies readonly TrendGroupMode[];
 export const BREAKDOWN_MODES = ["project", "model", "agent"] as const satisfies readonly BreakdownMode[];
 export const ANALYTICS_AUTO_REFRESH_INTERVAL_MS = 30_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const OVERVIEW_SHARE_LIMIT = 4;
 
 export type AnalyticsBreakdownRow = {
   key: string;
@@ -80,6 +83,7 @@ const AGENT_LABELS: Record<string, string> = {
   cursor: "Cursor",
   goland: "GoLand",
   pycharm: "PyCharm",
+  antigravity: "Antigravity",
 };
 
 function resolveRange(
@@ -147,15 +151,257 @@ export function formatAnalyticsHeroCost(value: number, locale: ResolvedLocale): 
 }
 
 export function formatAnalyticsHeroTokens(value: number, locale: ResolvedLocale): string {
-  const absValue = Math.abs(value);
-  const formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
-  if (absValue >= 1_000_000) {
-    return `${formatter.format(Math.round(value / 1_000_000))}M`;
-  }
-  if (absValue >= 1_000) {
-    return `${formatter.format(Math.round(value / 1_000))}K`;
-  }
-  return formatter.format(Math.round(value));
+  return formatCompactCount(value, locale);
+}
+
+export type AnalyticsOverviewSegmentKey = "input" | "output" | "cacheRead" | "cacheWrite";
+
+export type AnalyticsOverviewShare = {
+  key: string;
+  label: string;
+  detail?: string;
+  tokens: number;
+  share: number;
+};
+
+export type AnalyticsOverview = {
+  totalTokens: number;
+  requests: number;
+  cost: number;
+  cacheHitRate: number;
+  rangeDays: number;
+  segments: Array<{ key: AnalyticsOverviewSegmentKey; tokens: number; share: number }>;
+  agents: AnalyticsOverviewShare[];
+  models: AnalyticsOverviewShare[];
+  modelCount: number;
+  agentCount: number;
+  unpricedModels: string[];
+};
+
+function topShares(rows: Array<Omit<AnalyticsOverviewShare, "share">>): AnalyticsOverviewShare[] {
+  const total = rows.reduce((sum, row) => sum + row.tokens, 0);
+  return [...rows]
+    .sort((a, b) => b.tokens - a.tokens)
+    .slice(0, OVERVIEW_SHARE_LIMIT)
+    .map((row) => ({ ...row, share: total > 0 ? row.tokens / total : 0 }));
+}
+
+export function buildAnalyticsOverview(input: {
+  data: TokenStatsResult | null;
+  totals: { input: number; output: number; cacheRead: number; cacheWrite: number; requests: number; cost: number };
+  rangeDays: number;
+}): AnalyticsOverview {
+  const { totals } = input;
+  const pricing = input.data?.pricing ?? [];
+  const byModel = (input.data?.byModel ?? []).filter((row) => row.totalTokens > 0);
+  const byAgent = (input.data?.byAgent ?? []).filter((row) => row.totalTokens > 0);
+  const totalTokens = totals.input + totals.output + totals.cacheRead + totals.cacheWrite;
+  const segmentTokens: Array<[AnalyticsOverviewSegmentKey, number]> = [
+    ["input", totals.input],
+    ["output", totals.output],
+    ["cacheRead", totals.cacheRead],
+    ["cacheWrite", totals.cacheWrite],
+  ];
+  const cacheDenominator = totals.cacheRead + totals.input + totals.cacheWrite;
+  const unpricedModels = byModel
+    .filter(
+      (row) =>
+        row.estimatedCost === undefined &&
+        estimateTokenCost({ ...row, model: row.model }, pricing, { allowModelFallback: false }) === undefined,
+    )
+    .map((row) => row.model);
+
+  return {
+    totalTokens,
+    requests: totals.requests,
+    cost: totals.cost,
+    cacheHitRate: cacheDenominator > 0 ? totals.cacheRead / cacheDenominator : 0,
+    rangeDays: input.rangeDays,
+    segments: segmentTokens.map(([key, tokens]) => ({ key, tokens, share: totalTokens > 0 ? tokens / totalTokens : 0 })),
+    agents: topShares(byAgent.map((row) => ({ key: row.agent, label: agentLabel(row.agent), tokens: row.totalTokens }))),
+    models: topShares(
+      byModel.map((row) => ({
+        key: `${row.agent}:${row.model}`,
+        label: row.model,
+        detail: agentLabel(row.agent),
+        tokens: row.totalTokens,
+      })),
+    ),
+    modelCount: new Set(byModel.map((row) => row.model)).size,
+    agentCount: new Set(byAgent.map((row) => row.agent)).size,
+    unpricedModels: [...new Set(unpricedModels)],
+  };
+}
+
+function formatSharePercent(ratio: number, locale: ResolvedLocale): string {
+  if (ratio > 0 && ratio < 0.01) return "<1%";
+  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(ratio);
+}
+
+function formatOverviewUsd(value: number, locale: ResolvedLocale): string {
+  if (value > 0 && value < 0.01) return "<$0.01";
+  const digits = value >= 100 ? 0 : 2;
+  return `$${new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)}`;
+}
+
+const OVERVIEW_SEGMENT_LABEL_KEYS: Record<AnalyticsOverviewSegmentKey, string> = {
+  input: "tokenStats.input",
+  output: "tokenStats.output",
+  cacheRead: "tokenStats.cacheRead",
+  cacheWrite: "tokenStats.cacheWrite",
+};
+
+function OverviewShareList({ rows, locale }: { rows: AnalyticsOverviewShare[]; locale: ResolvedLocale }) {
+  if (rows.length === 0) return null;
+  return (
+    <ul className="analytics-overview__share-list">
+      {rows.map((row, index) => (
+        <li key={row.key} className="analytics-overview__share-row">
+          <span className="analytics-overview__share-label" title={row.detail ? `${row.label} · ${row.detail}` : row.label}>
+            {row.label}
+            {row.detail ? <span className="analytics-overview__share-detail">{row.detail}</span> : null}
+          </span>
+          <span className="analytics-overview__share-value">
+            {formatCompactCount(row.tokens, locale)} · {formatSharePercent(row.share, locale)}
+          </span>
+          <span className="analytics-overview__share-track" aria-hidden="true">
+            <span
+              className={`analytics-overview__share-fill analytics-overview__share-fill--${Math.min(index, 3)}`}
+              style={{ width: `${Math.max(row.share * 100, row.share > 0 ? 2 : 0)}%` }}
+            />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AnalyticsOverviewHero({ overview }: { overview: AnalyticsOverview }) {
+  const i18n = useI18n();
+  const { locale, t } = i18n;
+  const tokens = (value: number) => formatCompactCount(value, locale);
+  const multiDay = overview.rangeDays > 1;
+  const perRequestTokens = overview.requests > 0 ? overview.totalTokens / overview.requests : 0;
+  const perRequestCost = overview.requests > 0 ? overview.cost / overview.requests : 0;
+  const perMillionCost = overview.totalTokens > 0 ? (overview.cost / overview.totalTokens) * 1_000_000 : 0;
+  const topAgent = overview.agents[0];
+  const topModel = overview.models[0];
+  const visibleSegments = overview.segments.filter((segment) => segment.tokens > 0);
+  const segmentLabel = (key: AnalyticsOverviewSegmentKey) => t(OVERVIEW_SEGMENT_LABEL_KEYS[key]);
+
+  return (
+    <section className="analytics-overview" aria-label={t("insight.overview")}>
+      <div className="analytics-overview__primary">
+        <article className="analytics-page__hero-card analytics-page__hero-card--primary analytics-page__hero-card--tokens">
+          <div className="analytics-page__hero-label">{t("tokenStats.totalTokens")}</div>
+          <div className="analytics-page__hero-value">{tokens(overview.totalTokens)}</div>
+          <div className="analytics-page__hero-detail">
+            {multiDay
+              ? t("tokenStats.overview.dailyAverage", { value: tokens(overview.totalTokens / overview.rangeDays) })
+              : t("tokenStats.overview.perRequest", { value: tokens(perRequestTokens) })}
+          </div>
+          <div
+            className="analytics-overview__composition"
+            role="img"
+            aria-label={overview.segments
+              .map((segment) => `${segmentLabel(segment.key)} ${formatSharePercent(segment.share, locale)}`)
+              .join(", ")}
+          >
+            {visibleSegments.map((segment) => (
+              <span
+                key={segment.key}
+                className={`analytics-overview__segment analytics-overview__segment--${segment.key}`}
+                style={{ flexGrow: segment.tokens }}
+                title={`${segmentLabel(segment.key)} ${tokens(segment.tokens)}`}
+              />
+            ))}
+          </div>
+          <ul className="analytics-overview__legend">
+            {overview.segments.map((segment) => (
+              <li key={segment.key} className="analytics-overview__legend-item">
+                <span className={`analytics-overview__swatch analytics-overview__segment--${segment.key}`} aria-hidden="true" />
+                <span className="analytics-overview__legend-label">{segmentLabel(segment.key)}</span>
+                <span className="analytics-overview__legend-value">{tokens(segment.tokens)}</span>
+                <span className="analytics-overview__legend-share">{formatSharePercent(segment.share, locale)}</span>
+              </li>
+            ))}
+          </ul>
+        </article>
+
+        <article className="analytics-page__hero-card analytics-page__hero-card--primary analytics-page__hero-card--cost">
+          <div className="analytics-page__hero-label">{t("tokenStats.estimatedCost")}</div>
+          <div className="analytics-page__hero-value">{formatAnalyticsHeroCost(overview.cost, locale)}</div>
+          <div className="analytics-page__hero-detail">
+            {multiDay
+              ? t("tokenStats.overview.dailyAverage", { value: formatOverviewUsd(overview.cost / overview.rangeDays, locale) })
+              : t("tokenStats.overview.perRequest", { value: formatOverviewUsd(perRequestCost, locale) })}
+          </div>
+          <dl className="analytics-overview__facts">
+            <div>
+              <dt>{t("tokenStats.overview.costPerRequest")}</dt>
+              <dd>{formatOverviewUsd(perRequestCost, locale)}</dd>
+            </div>
+            <div>
+              <dt>{t("tokenStats.overview.costPerMillion")}</dt>
+              <dd>{formatOverviewUsd(perMillionCost, locale)}</dd>
+            </div>
+          </dl>
+          {overview.unpricedModels.length > 0 ? (
+            <p className="analytics-overview__notice" title={overview.unpricedModels.join(", ")}>
+              {t("tokenStats.overview.unpriced", { count: overview.unpricedModels.length })}
+            </p>
+          ) : null}
+        </article>
+      </div>
+
+      <div className="analytics-overview__stats">
+        <div className="analytics-page__hero-card">
+          <div className="analytics-page__hero-label">{t("tokenStats.requests")}</div>
+          <div className="analytics-page__hero-value">{new Intl.NumberFormat(locale).format(overview.requests)}</div>
+          <div className="analytics-page__hero-detail">
+            {t("tokenStats.overview.perRequest", { value: tokens(perRequestTokens) })}
+          </div>
+        </div>
+        <div className="analytics-page__hero-card">
+          <div className="analytics-page__hero-label">{t("tokenStats.cacheHit")}</div>
+          <div className="analytics-page__hero-value">{formatSharePercent(overview.cacheHitRate, locale)}</div>
+          <div className="analytics-overview__meter" aria-hidden="true">
+            <span style={{ width: `${Math.round(overview.cacheHitRate * 100)}%` }} />
+          </div>
+        </div>
+        <div className="analytics-page__hero-card">
+          <div className="analytics-page__hero-label">{t("tokenStats.overview.activeModels")}</div>
+          <div className="analytics-page__hero-value">{new Intl.NumberFormat(locale).format(overview.modelCount)}</div>
+          <div className="analytics-page__hero-detail">
+            {t("tokenStats.overview.activeAgents", { count: overview.agentCount })}
+          </div>
+        </div>
+      </div>
+
+      <div className="analytics-overview__leaders">
+        <article className="analytics-page__hero-card analytics-page__hero-card--leader">
+          <div className="analytics-page__hero-label">{t("tokenStats.topAgent")}</div>
+          <div className="analytics-page__hero-value">{topAgent ? topAgent.label : "—"}</div>
+          <div className="analytics-page__hero-detail">
+            {topAgent
+              ? `${t("tokenStats.tokensValue", { value: tokens(topAgent.tokens) })} · ${t("tokenStats.overview.share", { value: formatSharePercent(topAgent.share, locale) })}`
+              : null}
+          </div>
+          <OverviewShareList rows={overview.agents} locale={locale} />
+        </article>
+        <article className="analytics-page__hero-card analytics-page__hero-card--leader">
+          <div className="analytics-page__hero-label">{t("tokenStats.topModel")}</div>
+          <div className="analytics-page__hero-value">{topModel ? topModel.label : "—"}</div>
+          <div className="analytics-page__hero-detail">
+            {topModel
+              ? `${topModel.detail} · ${t("tokenStats.overview.share", { value: formatSharePercent(topModel.share, locale) })}`
+              : null}
+          </div>
+          <OverviewShareList rows={overview.models} locale={locale} />
+        </article>
+      </div>
+    </section>
+  );
 }
 
 export function buildAnalyticsCoverageSummary(
@@ -170,7 +416,9 @@ export function buildAnalyticsCoverageSummary(
     data.byModel.reduce((sum, row) => sum + row.requestCount, 0);
   const trendPointCount = trendData?.sourcePointCount ?? trendData?.points.length ?? 0;
   const backfillCount =
-    (data.importStatus?.claudeRowsImported ?? 0) + (data.importStatus?.codexRowsImported ?? 0);
+    (data.importStatus?.claudeRowsImported ?? 0) +
+    (data.importStatus?.codexRowsImported ?? 0) +
+    (data.importStatus?.antigravityRowsImported ?? 0);
   const backfillLabel = data.importStatus?.completedAt
     ? t("tokenStats.coverage.backfilled", { count: backfillCount })
     : t("tokenStats.coverage.backfillPending");
@@ -511,15 +759,10 @@ export function AnalyticsPage({
   const totalCacheCreation = (data?.daily ?? []).reduce((s, d) => s + d.cacheCreationTokens, 0);
   const totalTokens = totalInput + totalOutput + totalCacheRead + totalCacheCreation;
   const totalRequests = (data?.daily ?? []).reduce((s, d) => s + d.requestCount, 0);
-  const cacheHitRate = totalCacheRead + totalInput > 0
-    ? totalCacheRead / (totalCacheRead + totalInput + totalCacheCreation)
-    : 0;
   const totalCost = (data?.byModel ?? []).reduce(
     (sum, modelStats) => sum + (modelStats.estimatedCost ?? estimateCost(modelStats, pricing, modelStats.model)),
     0,
   );
-  const topAgent = data?.byAgent?.[0];
-  const topModel = data?.byModel?.[0];
 
   const availableAgents = useMemo(
     () => buildAvailableAgents(data, trendData?.points ?? []),
@@ -547,29 +790,18 @@ export function AnalyticsPage({
     { key: "custom", label: i18n.t("tokenStats.range.custom") },
   ];
 
-  const heroStats = [
-    { label: i18n.t("tokenStats.totalTokens"), value: formatAnalyticsHeroTokens(totalTokens, i18n.locale) },
-    { label: i18n.t("tokenStats.requests"), value: new Intl.NumberFormat(i18n.locale).format(totalRequests) },
-    { label: i18n.t("tokenStats.cacheHit"), value: `${Math.round(cacheHitRate * 100)}%` },
-    {
-      label: i18n.t("tokenStats.estimatedCost"),
-      value: formatAnalyticsHeroCost(totalCost, i18n.locale),
+  const overview = buildAnalyticsOverview({
+    data,
+    totals: {
+      input: totalInput,
+      output: totalOutput,
+      cacheRead: totalCacheRead,
+      cacheWrite: totalCacheCreation,
+      requests: totalRequests,
+      cost: totalCost,
     },
-    { label: i18n.t("tokenStats.input"), value: formatAnalyticsHeroTokens(totalInput, i18n.locale) },
-    { label: i18n.t("tokenStats.output"), value: formatAnalyticsHeroTokens(totalOutput, i18n.locale) },
-    {
-      label: i18n.t("tokenStats.topAgent"),
-      value: topAgent ? agentLabel(topAgent.agent) : "—",
-      detail: topAgent
-        ? i18n.t("tokenStats.tokensValue", { value: formatAnalyticsHeroTokens(topAgent.totalTokens, i18n.locale) })
-        : undefined,
-    },
-    {
-      label: i18n.t("tokenStats.topModel"),
-      value: topModel ? `${topModel.model}` : "—",
-      detail: topModel ? agentLabel(topModel.agent) : undefined,
-    },
-  ];
+    rangeDays: Math.max(1, Math.ceil((currentRange.endMs - currentRange.startMs) / DAY_MS)),
+  });
 
   const breakdownRows = buildAnalyticsBreakdownRows(breakdownMode, data);
   const coverageSummary = buildAnalyticsCoverageSummary(data, trendData, i18n.t);
@@ -670,15 +902,7 @@ export function AnalyticsPage({
         start={rankRange.start} end={rankRange.end} refreshKey={rankingAsOf}
         order={rankOrder} onOrderChange={setRankOrder} onBusyChange={setRankLoading} /> : <>
       {readError && <p role="status">{i18n.t("tokenStats.readError")}</p>}
-      <div className="analytics-page__hero-grid">
-        {heroStats.map((stat) => (
-          <div key={stat.label} className="analytics-page__hero-card">
-            <div className="analytics-page__hero-label">{stat.label}</div>
-            <div className="analytics-page__hero-value">{stat.value}</div>
-            {stat.detail ? <div className="analytics-page__hero-detail">{stat.detail}</div> : null}
-          </div>
-        ))}
-      </div>
+      <AnalyticsOverviewHero overview={overview} />
 
       <div className="analytics-page__section analytics-page__trend-section">
         <div className="analytics-page__section-header">

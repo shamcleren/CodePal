@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_QUOTA_REFRESH_MINUTES, formatQuotaResetDay, MAX_QUOTA_MENU_ITEMS, QUOTA_PROVIDER_NAMES, QUOTA_REFRESH_OPTIONS,
   type AccountQuotaMenuItem, type AccountQuotaOverview, type AccountQuotaProvider,
 } from "../../shared/accountQuotaTypes";
 import { useI18n } from "../i18n";
 import { quotaProviderIcons } from "../quotaProviderIcons";
+import { AccountQuotaTrend } from "./AccountQuotaTrend";
 import "./AccountQuotaDashboard.css";
 
 const providers: Array<[AccountQuotaProvider, string, string, string]> = [
@@ -84,6 +85,11 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   }
 
   const atPinLimit = pins.length >= MAX_QUOTA_MENU_ITEMS;
+  const trendRefreshKey = providers.map(([id]) => data[id]?.checkedAt ?? 0).join(":");
+  const trendWindowOrder = useMemo(
+    () => Object.fromEntries(providers.map(([id]) => [id, (data[id]?.windows ?? []).map((row) => row.id)])),
+    [data],
+  );
   const pinLimitMessage = zh ? `最多固定 ${MAX_QUOTA_MENU_ITEMS} 项。先取消一项，再添加新额度。`
     : `Up to ${MAX_QUOTA_MENU_ITEMS} pins. Unpin one before adding another.`;
   const pinnedProviders = [...new Set(pins.map(({ provider }) => provider))];
@@ -245,6 +251,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
           );
         })}
       </div>
+      <AccountQuotaTrend refreshKey={trendRefreshKey} windowOrder={trendWindowOrder} />
     </section>
   );
 }

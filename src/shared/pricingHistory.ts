@@ -46,7 +46,9 @@ export function resolvePricingAtTimestamp(
       }
     }
     if (match) return match;
-    return undefined;
+    // Usage recorded before CodePal first synced this model's price: the model was
+    // already billable, so use its earliest known price instead of reporting $0.
+    return historyRows[0];
   }
   return currentPricing.find((row) => row.modelId === normalizedModelId);
 }
