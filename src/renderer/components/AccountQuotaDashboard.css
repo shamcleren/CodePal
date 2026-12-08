@@ -107,7 +107,7 @@
 .quota-trend__header p, .quota-trend__empty { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .quota-trend__controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .quota-trend__empty { padding: 18px 4px; text-align: center; }
-.quota-trend__chart { position: relative; min-width: 0; overflow: hidden; }
+.quota-trend__chart { position: relative; z-index: 1; min-width: 0; }
 .quota-trend__chart svg { display: block; max-width: 100%; }
 .quota-trend__grid { stroke: var(--line-subtle); stroke-width: 1; }
 .quota-trend__axis { fill: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
@@ -115,37 +115,41 @@
 .quota-trend__dot, .quota-trend__hover-dot { fill: currentColor; }
 .quota-trend__hover-dot { stroke: var(--workspace-panel); stroke-width: 2; }
 .quota-trend__cursor { stroke: var(--line-strong); stroke-dasharray: 3 3; }
-.quota-trend__now { stroke: var(--workspace-ink); stroke-opacity: .45; stroke-dasharray: 2 4; }
 .quota-trend__series--0 { color: var(--trend-line-total); }
 .quota-trend__series--1 { color: var(--trend-line-input); }
 .quota-trend__series--2 { color: var(--trend-line-output); }
 .quota-trend__series--3 { color: var(--trend-line-cache); }
 .quota-trend__series--4 { color: var(--analytics-output-fill); }
-.quota-trend__series--5 { color: var(--muted); }
+.quota-trend__series--5 { color: #e879a6; }
+.quota-trend__series--6 { color: #9bc53d; }
+.quota-trend__series--7 { color: var(--muted); }
 .quota-trend__style--1 .quota-trend__line { stroke-dasharray: 6 4; }
 .quota-trend__style--2 .quota-trend__line { stroke-dasharray: 1.5 3.5; }
 .quota-trend__swatch {
   display: inline-block; flex: none; overflow: visible;
 }
 .quota-trend__tooltip {
-  position: absolute; top: 8px; display: grid; gap: 4px; width: 178px;
+  position: absolute; top: 8px; display: grid; gap: 6px; width: max-content; max-width: min(320px, calc(100% - 16px));
   padding: 8px 10px; border: 1px solid var(--line-subtle); border-radius: 8px;
   background: var(--trend-tooltip-bg, var(--workspace-panel)); color: var(--text);
-  font-size: 11px; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
+  font-size: 11px; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .18); z-index: 2;
 }
-.quota-trend__tooltip--wide { width: 250px; }
 .quota-trend__tooltip-group { display: grid; gap: 3px; }
-.quota-trend__tooltip-group em { margin-top: 2px; color: var(--muted); font-style: normal; font-size: 10px; letter-spacing: .02em; }
-.quota-trend__tooltip span { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.quota-trend__tooltip span i { overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
-.quota-trend__tooltip b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.quota-trend__tooltip-group em { color: var(--muted); font-style: normal; font-size: 10px; letter-spacing: .02em; }
+.quota-trend__tooltip-rows { display: grid; grid-template-columns: 18px auto auto minmax(36px, 1fr); align-items: center; gap: 3px 8px; }
+.quota-trend__tooltip-row { display: contents; }
+.quota-trend__tooltip .quota-trend__family { color: var(--text); font-weight: 600; }
+.quota-trend__tooltip .quota-trend__period { color: var(--text-muted); }
+.quota-trend__tooltip b { justify-self: end; font-variant-numeric: tabular-nums; }
 .quota-trend__legend { display: grid; gap: 8px; font-size: 12px; }
 .quota-trend__legend-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; min-width: 0; }
-.quota-trend__legend-group strong { min-width: 76px; color: var(--text); font-size: 12px; font-weight: 600; }
-.quota-trend__legend ul { display: flex; flex-wrap: wrap; gap: 6px 16px; min-width: 0; margin: 0; padding: 0; list-style: none; }
-.quota-trend__legend li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
-.quota-trend__legend li span { overflow: hidden; max-width: 260px; text-overflow: ellipsis; white-space: nowrap; }
+.quota-trend__legend-group > strong { min-width: 76px; color: var(--text); font-size: 12px; font-weight: 600; }
+.quota-trend__legend ul { display: flex; flex-wrap: wrap; gap: 6px 22px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.quota-trend__legend-family { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.quota-trend__legend .quota-trend__family { color: var(--text); font-weight: 600; }
+.quota-trend__legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); white-space: nowrap; }
 .quota-trend__legend b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.quota-trend__note { margin: 0; color: var(--muted); font-size: 11px; }
 @container quotas (max-width: 600px) {
   .quota-trend { padding: 12px 14px; }
   .quota-trend__controls { width: 100%; }

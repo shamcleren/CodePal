@@ -25,38 +25,82 @@ export function beijingDayStart(ms: number): number {
 export type QuotaTrendWindow = { startMs: number; endMs: number; nowMs: number; calendar: boolean };
 
 /**
- * The plotted window. Calendar windows follow Beijing days: "24h" is today from 00:00,
- * "7d"/"30d" end with today, and the axis runs to the coming midnight while lines stop at now.
+ * The plotted window, always ending now. Calendar windows start at a Beijing midnight:
+ * "24h" is today from 00:00 and "7d"/"30d" start that many days back including today.
+ * The axis spans at least an hour so the first minutes after midnight stay readable.
  */
 export function quotaTrendWindow(range: QuotaTrendRange, nowMs: number, calendar: boolean): QuotaTrendWindow {
   if (!calendar) return { startMs: nowMs - RANGE_MS[range], endMs: nowMs, nowMs, calendar };
-  const today = beijingDayStart(nowMs);
-  return { startMs: today - (RANGE_DAYS[range] - 1) * DAY_MS, endMs: today + DAY_MS, nowMs, calendar };
+  const startMs = beijingDayStart(nowMs) - (RANGE_DAYS[range] - 1) * DAY_MS;
+  return { startMs, endMs: Math.max(nowMs, startMs + HOUR_MS), nowMs, calendar };
 }
-const SERIES_COLORS = 6;
-const LINE_STYLES = 3;
+const SERIES_COLORS = 8;
 const HEIGHT = 190;
 const PAD = { left: 40, right: 14, top: 12, bottom: 24 };
 
 export type QuotaTrendPoint = { t: number; v: number };
+export type QuotaPeriod = "5h" | "daily" | "weekly" | "monthly";
+const PERIOD_ORDER: readonly QuotaPeriod[] = ["5h", "daily", "weekly", "monthly"];
+const PERIOD_LINE_STYLE: Record<QuotaPeriod, number> = { "5h": 0, daily: 2, weekly: 1, monthly: 2 };
+const PERIOD_LABELS: Record<QuotaPeriod, [string, string]> = {
+  "5h": ["5 小时", "5h"], daily: ["每日", "Daily"], weekly: ["每周", "Weekly"], monthly: ["每月", "Monthly"],
+};
+const NAMED_WINDOWS: Record<string, [string, string]> = {
+  "cursor:included-total": ["总额度", "Total"],
+  "cursor:cursor-models": ["Cursor 模型", "Cursor models"],
+  "cursor:other-models": ["其他模型", "Other models"],
+};
+
+export type QuotaWindowName = {
+  /** Model family or pool, e.g. "Gemini" or "Claude / GPT". Equals the provider name for provider-wide pools. */
+  group: string;
+  period: QuotaPeriod | null;
+  /** Short window name inside the group, e.g. "5 小时"; empty when the group is the whole window. */
+  periodLabel: string;
+};
+
+function detectPeriod(text: string): QuotaPeriod | null {
+  if (/\b(?:5h|300m|five[ -]?hours?)\b/i.test(text)) return "5h";
+  if (/\b(?:7d|weekly|week|seven[ -]?days?)\b/i.test(text)) return "weekly";
+  if (/\b(?:24h|1d|daily|day)\b/i.test(text)) return "daily";
+  if (/\b(?:30d|monthly|month)\b/i.test(text)) return "monthly";
+  return null;
+}
+
+/** Splits a quota window label into a short model group and a localized period, so lines read "Gemini · 5 小时". */
+export function describeQuotaWindow(provider: AccountQuotaProvider, windowId: string, label: string, zh: boolean): QuotaWindowName {
+  const named = NAMED_WINDOWS[`${provider}:${windowId}`];
+  if (named) return { group: named[zh ? 0 : 1], period: null, periodLabel: "" };
+  const providerName = QUOTA_PROVIDER_NAMES[provider];
+  const separator = label.lastIndexOf(" · ");
+  const head = separator < 0 ? "" : label.slice(0, separator).trim();
+  const tail = (separator < 0 ? label : label.slice(separator + 3)).trim();
+  const period = detectPeriod(tail) ?? detectPeriod(windowId);
+  const group = !head || head === providerName ? providerName
+    : head.replace(/\s+models?$/i, "").replace(/\s+and\s+/gi, " / ").trim() || head;
+  const periodLabel = period ? PERIOD_LABELS[period][zh ? 0 : 1]
+    : tail.replace(/\s*limit(?:\s+remaining)?$/i, "").trim() || tail;
+  if (!head && !period) return { group: periodLabel, period: null, periodLabel: "" };
+  return { group, period, periodLabel };
+}
+
 export type QuotaTrendSeries = {
   key: string;
   provider: AccountQuotaProvider;
+  /** Full short name, e.g. "Gemini · 5 小时". */
   label: string;
+  group: string;
+  period: QuotaPeriod | null;
+  periodLabel: string;
   colorIndex: number;
   lineStyle: number;
   segments: QuotaTrendPoint[][];
   latest: QuotaTrendPoint;
 };
 
-function shortWindowLabel(provider: AccountQuotaProvider, label: string): string {
-  const prefix = `${QUOTA_PROVIDER_NAMES[provider]} · `;
-  return label.startsWith(prefix) && label.length > prefix.length ? label.slice(prefix.length) : label;
-}
-
 /**
  * Groups samples into per-window lines, breaking where CodePal was not watching.
- * With "all", each provider keeps one colour and its windows differ by line style.
+ * Each model group keeps one colour and periods differ by line style (5h solid, weekly dashed).
  */
 export function buildQuotaTrendSeries(
   samples: AccountQuotaSample[],
@@ -66,6 +110,7 @@ export function buildQuotaTrendSeries(
     endMs: number;
     windowOrder?: Partial<Record<AccountQuotaProvider, string[]>>;
     gapMs?: number;
+    zh?: boolean;
   },
 ): QuotaTrendSeries[] {
   const gapMs = options.gapMs ?? QUOTA_TREND_GAP_MS;
@@ -84,14 +129,29 @@ export function buildQuotaTrendSeries(
     const order = options.windowOrder?.[provider] ?? [];
     return order.includes(id) ? order.indexOf(id) : order.length;
   };
-  const perProvider = new Map<AccountQuotaProvider, number>();
-  return [...groups.values()]
+  const named = [...groups.values()].map((entry) => {
+    const last = entry.rows.reduce((latest, row) => (row.sampledAt > latest.sampledAt ? row : latest));
+    return { ...entry, name: describeQuotaWindow(entry.provider, entry.windowId, last.label, options.zh ?? false) };
+  });
+  const groupRank = new Map<string, number>();
+  for (const entry of named) {
+    const key = `${entry.provider}\u0000${entry.name.group}`;
+    groupRank.set(key, Math.min(groupRank.get(key) ?? Infinity, windowRank(entry.provider, entry.windowId)));
+  }
+  const periodRank = (period: QuotaPeriod | null) => (period ? PERIOD_ORDER.indexOf(period) : PERIOD_ORDER.length);
+  const colours = new Map<string, number>();
+  // With a single family on screen, colour by window instead so 5h and weekly also differ in colour.
+  const singleFamily = groupRank.size === 1;
+  return named
     .sort((a, b) => providerRank(a.provider) - providerRank(b.provider)
+      || groupRank.get(`${a.provider}\u0000${a.name.group}`)! - groupRank.get(`${b.provider}\u0000${b.name.group}`)!
+      || a.name.group.localeCompare(b.name.group)
+      || periodRank(a.name.period) - periodRank(b.name.period)
       || windowRank(a.provider, a.windowId) - windowRank(b.provider, b.windowId)
       || a.windowId.localeCompare(b.windowId))
-    .map(({ provider, windowId, rows }, index) => {
-      const providerIndex = perProvider.get(provider) ?? 0;
-      perProvider.set(provider, providerIndex + 1);
+    .map(({ provider, windowId, rows, name }) => {
+      const colourKey = singleFamily ? windowId : `${provider}\u0000${name.group}`;
+      if (!colours.has(colourKey)) colours.set(colourKey, colours.size % SERIES_COLORS);
       const sorted = [...rows].sort((a, b) => a.sampledAt - b.sampledAt);
       const segments: QuotaTrendPoint[][] = [];
       let previous: number | undefined;
@@ -105,9 +165,10 @@ export function buildQuotaTrendSeries(
       return {
         key: all ? `${provider}:${windowId}` : windowId,
         provider,
-        label: all ? shortWindowLabel(provider, last.label) : last.label,
-        colorIndex: (all ? providerRank(provider) : index) % SERIES_COLORS,
-        lineStyle: all ? providerIndex % LINE_STYLES : 0,
+        label: name.periodLabel ? `${name.group} · ${name.periodLabel}` : name.group,
+        ...name,
+        colorIndex: colours.get(colourKey)!,
+        lineStyle: name.period ? PERIOD_LINE_STYLE[name.period] : 0,
         segments,
         latest: { t: last.sampledAt, v: last.remainingPercent },
       };
@@ -117,6 +178,13 @@ export function buildQuotaTrendSeries(
 function groupByProvider(series: QuotaTrendSeries[]): [AccountQuotaProvider, QuotaTrendSeries[]][] {
   const groups = new Map<AccountQuotaProvider, QuotaTrendSeries[]>();
   for (const row of series) groups.set(row.provider, [...(groups.get(row.provider) ?? []), row]);
+  return [...groups.entries()];
+}
+
+/** Rows of one provider grouped by model family, keeping order. */
+function groupByFamily(series: QuotaTrendSeries[]): [string, QuotaTrendSeries[]][] {
+  const groups = new Map<string, QuotaTrendSeries[]>();
+  for (const row of series) groups.set(row.group, [...(groups.get(row.group) ?? []), row]);
   return [...groups.entries()];
 }
 
@@ -147,10 +215,11 @@ export function quotaValueAt(series: QuotaTrendSeries, t: number, endMs: number,
 
 export function timeTicks(startMs: number, endMs: number, range: QuotaTrendRange, calendar = false): number[] {
   if (calendar) {
-    const step = range === "24h" ? 6 * HOUR_MS : range === "7d" ? DAY_MS : 5 * DAY_MS;
+    const hourStep = [1, 2, 3, 6].find((hours) => (endMs - startMs) / (hours * HOUR_MS) <= 6) ?? 6;
+    const step = range === "24h" ? hourStep * HOUR_MS : range === "7d" ? DAY_MS : 5 * DAY_MS;
     const ticks: number[] = [];
     for (let tick = startMs; tick <= endMs; tick += step) ticks.push(tick);
-    return range === "24h" ? ticks : ticks.filter((tick) => tick < endMs);
+    return ticks;
   }
   const ticks: number[] = [];
   const cursor = new Date(startMs);
@@ -207,8 +276,8 @@ export function AccountQuotaTrend({
   const { startMs, endMs } = quotaTrendWindow(range, nowMs, zh);
   const timeZone = zh ? BEIJING_TIME_ZONE : undefined;
   const series = useMemo(
-    () => buildQuotaTrendSeries(samples, selection, { startMs, endMs: nowMs, windowOrder }),
-    [samples, selection, startMs, nowMs, windowOrder],
+    () => buildQuotaTrendSeries(samples, selection, { startMs, endMs: nowMs, windowOrder, zh }),
+    [samples, selection, startMs, nowMs, windowOrder, zh],
   );
   const showProviders = selection === "all";
 
@@ -224,8 +293,7 @@ export function AccountQuotaTrend({
     if (extendTo !== undefined) path += ` H ${x(extendTo).toFixed(1)}`;
     return path;
   };
-  const tickFormat = (t: number) => zh && range === "24h" && t === endMs ? "24:00"
-    : formatDateTime(t, range === "24h" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone } : { month: "numeric", day: "numeric", timeZone });
+  const tickFormat = (t: number) => formatDateTime(t, range === "24h" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone } : { month: "numeric", day: "numeric", timeZone });
   const percent = (v: number) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(v)}%`;
   const hoverValues = hoverT === null ? [] : series
     .map((row) => ({ row, value: quotaValueAt(row, hoverT, nowMs) }))
@@ -240,6 +308,10 @@ export function AccountQuotaTrend({
   const rangeLabel = (value: QuotaTrendRange) => (value === "24h" ? (zh ? "今天" : "24h") : value === "7d" ? (zh ? "7 天" : "7d") : (zh ? "30 天" : "30d"));
   const selectionLabel = (value: QuotaTrendSelection) => (value === "all" ? (zh ? "全部" : "All") : QUOTA_PROVIDER_NAMES[value]);
   const hoverGroups = groupByProvider(hoverValues.map(({ row }) => row));
+  // A family name adds nothing when it is just the provider ("Codex") or when the window has no period.
+  const familyShown = (row: QuotaTrendSeries) => Boolean(row.periodLabel)
+    && !(showProviders && row.group === QUOTA_PROVIDER_NAMES[row.provider]);
+  const latestLabel = (value: number) => (zh ? `最近 ${percent(value)}` : `Latest ${percent(value)}`);
   const hoverValueOf = new Map(hoverValues.map(({ row, value }) => [row.key, value]));
   const emptyMessage = history && !history.enabled
     ? (zh ? "开启「本地历史」后才会记录额度趋势。" : "Turn on local history to record quota trends.")
@@ -289,15 +361,14 @@ export function AccountQuotaTrend({
                   <text className="quota-trend__axis" x={PAD.left - 8} y={y(value) + 4} textAnchor="end">{value}%</text>
                 </g>
               ))}
-              {timeTicks(startMs, endMs, range, zh).map((tick, index, ticks) => (
-                <text key={tick} className="quota-trend__axis" x={x(tick)} y={HEIGHT - 6}
-                  textAnchor={zh && index === 0 ? "start" : zh && range === "24h" && index === ticks.length - 1 ? "end" : "middle"}>
-                  {tickFormat(tick)}
-                </text>
-              ))}
-              {nowMs < endMs ? (
-                <line className="quota-trend__now" x1={x(nowMs)} x2={x(nowMs)} y1={PAD.top} y2={PAD.top + plotH} />
-              ) : null}
+              {timeTicks(startMs, endMs, range, zh)
+                .filter((tick, index) => !zh || index === 0 || x(tick) <= width - PAD.right - 18)
+                .map((tick, index) => (
+                  <text key={tick} className="quota-trend__axis" x={x(tick)} y={HEIGHT - 6}
+                    textAnchor={zh && index === 0 ? "start" : "middle"}>
+                    {tickFormat(tick)}
+                  </text>
+                ))}
               {series.map((row) => row.segments.map((segment, index) => {
                 const isLast = index === row.segments.length - 1;
                 const lastPoint = segment[segment.length - 1];
@@ -321,15 +392,24 @@ export function AccountQuotaTrend({
               ) : null}
             </svg>
             {hoverT !== null && hoverValues.length > 0 ? (
-              <div className={`quota-trend__tooltip ${showProviders ? "quota-trend__tooltip--wide" : ""}`} role="status"
-                style={{ left: x(hoverT) > width / 2 ? Math.max(x(hoverT) - (showProviders ? 262 : 190), 0) : x(hoverT) + 12 }}>
+              <div className="quota-trend__tooltip" role="status"
+                style={x(hoverT) > width / 2
+                  ? { left: x(hoverT) - 12, transform: "translateX(-100%)" }
+                  : { left: x(hoverT) + 12 }}>
                 <strong>{formatDateTime(hoverT, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone })}</strong>
                 {hoverGroups.map(([groupProvider, rows]) => (
                   <div key={groupProvider} className="quota-trend__tooltip-group">
                     {showProviders ? <em>{QUOTA_PROVIDER_NAMES[groupProvider]}</em> : null}
-                    {rows.map((row) => (
-                      <span key={row.key}><SeriesSwatch row={row} /><i>{row.label}</i><b>{percent(hoverValueOf.get(row.key) ?? 0)}</b></span>
-                    ))}
+                    <div className="quota-trend__tooltip-rows">
+                      {groupByFamily(rows).flatMap(([family, members]) => members.map((row, index) => (
+                        <div key={row.key} className="quota-trend__tooltip-row">
+                          <SeriesSwatch row={row} />
+                          <span className="quota-trend__family">{index === 0 && familyShown(row) ? family : ""}</span>
+                          <span className="quota-trend__period">{row.periodLabel || (familyShown(row) ? "" : family)}</span>
+                          <b>{percent(hoverValueOf.get(row.key) ?? 0)}</b>
+                        </div>
+                      )))}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -340,17 +420,23 @@ export function AccountQuotaTrend({
               <div key={groupProvider} className="quota-trend__legend-group">
                 {showProviders ? <strong>{QUOTA_PROVIDER_NAMES[groupProvider]}</strong> : null}
                 <ul>
-                  {rows.map((row) => (
-                    <li key={row.key} title={row.label}>
-                      <SeriesSwatch row={row} />
-                      <span>{row.label}</span>
-                      <b>{zh ? `最近 ${percent(row.latest.v)}` : `Latest ${percent(row.latest.v)}`}</b>
+                  {groupByFamily(rows).map(([family, members]) => (
+                    <li key={family} className="quota-trend__legend-family">
+                      {familyShown(members[0]) ? <span className="quota-trend__family">{family}</span> : null}
+                      {members.map((row) => (
+                        <span key={row.key} className="quota-trend__legend-item" title={`${row.label} · ${latestLabel(row.latest.v)}`}>
+                          <SeriesSwatch row={row} />
+                          <span>{row.periodLabel || (familyShown(row) ? "" : family)}</span>
+                          <b>{percent(row.latest.v)}</b>
+                        </span>
+                      ))}
                     </li>
                   ))}
                 </ul>
               </div>
             ))}
           </div>
+          <p className="quota-trend__note">{zh ? "图例为最近一次读数。实线是 5 小时窗口，虚线是每周窗口。" : "Legend shows the latest reading. Solid lines are 5-hour windows; dashed lines are weekly."}</p>
         </>
       )}
     </section>

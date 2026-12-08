@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { quotaSamplesFromReading, type AccountQuotaSample } from "../../shared/accountQuotaTypes";
 import {
-  AccountQuotaTrend, beijingDayStart, buildQuotaTrendSeries, quotaTrendWindow, quotaValueAt, timeTicks, QUOTA_TREND_GAP_MS,
+  AccountQuotaTrend, beijingDayStart, buildQuotaTrendSeries, describeQuotaWindow, quotaTrendWindow, quotaValueAt, timeTicks, QUOTA_TREND_GAP_MS,
 } from "./AccountQuotaTrend";
 
 const HOUR = 60 * 60_000;
@@ -24,11 +24,13 @@ describe("AccountQuotaTrend", () => {
     const today = Date.UTC(2026, 11, 7, 16);
     expect(beijingDayStart(now)).toBe(today);
     expect(beijingDayStart(Date.UTC(2026, 11, 7, 15, 59))).toBe(today - 24 * HOUR);
-    expect(quotaTrendWindow("24h", now, true)).toEqual({ startMs: today, endMs: today + 24 * HOUR, nowMs: now, calendar: true });
-    expect(quotaTrendWindow("7d", now, true).startMs).toBe(today - 6 * 24 * HOUR);
+    expect(quotaTrendWindow("24h", now, true)).toEqual({ startMs: today, endMs: now, nowMs: now, calendar: true });
+    expect(quotaTrendWindow("7d", now, true)).toMatchObject({ startMs: today - 6 * 24 * HOUR, endMs: now });
+    expect(quotaTrendWindow("24h", today + 5 * 60_000, true).endMs).toBe(today + HOUR);
     expect(quotaTrendWindow("24h", now, false)).toEqual({ startMs: now - 24 * HOUR, endMs: now, nowMs: now, calendar: false });
-    expect(timeTicks(today, today + 24 * HOUR, "24h", true)).toEqual([0, 6, 12, 18, 24].map((h) => today + h * HOUR));
-    expect(timeTicks(today - 6 * 24 * HOUR, today + 24 * HOUR, "7d", true)).toHaveLength(7);
+    expect(timeTicks(today, now, "24h", true)).toEqual([0, 2, 4, 6, 8, 10].map((h) => today + h * HOUR));
+    expect(timeTicks(today, today + 20 * HOUR, "24h", true)).toEqual([0, 6, 12, 18].map((h) => today + h * HOUR));
+    expect(timeTicks(today - 6 * 24 * HOUR, now, "7d", true)).toHaveLength(7);
   });
 
   it("turns only fresh readings into clamped samples", () => {
@@ -48,32 +50,46 @@ describe("AccountQuotaTrend", () => {
       sample("other", 1, 50, "cursor"),
     ];
     const series = buildQuotaTrendSeries(samples, "codex", { startMs: 0, endMs: 10 * HOUR, windowOrder: { codex: ["weekly", "5h"] } });
-    expect(series.map((row) => [row.key, row.label, row.colorIndex])).toEqual([
-      ["weekly", "Weekly", 0],
-      ["5h", "5h", 1],
+    expect(series.map((row) => [row.key, row.label, row.colorIndex, row.lineStyle])).toEqual([
+      ["5h", "Codex · 5h", 0, 0],
+      ["weekly", "Codex · Weekly", 1, 1],
     ]);
-    expect(series[1].segments.map((segment) => segment.map((point) => point.v))).toEqual([[90, 70], [100]]);
-    expect(series[1].latest).toEqual({ t: 9 * HOUR, v: 100 });
+    expect(series[0].segments.map((segment) => segment.map((point) => point.v))).toEqual([[90, 70], [100]]);
+    expect(series[0].latest).toEqual({ t: 9 * HOUR, v: 100 });
   });
 
-  it("shows every provider in the all view, one colour per provider", () => {
+  it("names windows by model family and period, one colour per family and one line style per period", () => {
     const samples = [
       sample("included-total", 1, 85, "cursor", "Total"),
       sample("codex:primary", 1, 32, "codex", "Codex · 7d"),
-      sample("gemini-weekly", 1, 88, "antigravity", "Gemini Models · Weekly"),
-      sample("gemini-5h", 1, 100, "antigravity", "Gemini Models · 5h"),
+      sample("3p-weekly", 1, 0, "antigravity", "Claude and GPT models · Weekly Limit Remaining"),
+      sample("gemini-weekly", 1, 88, "antigravity", "Gemini Models · Weekly Limit Remaining"),
+      sample("gemini-5h", 1, 100, "antigravity", "Gemini Models · Five Hour Limit Remaining"),
     ];
     const series = buildQuotaTrendSeries(samples, "all", {
       startMs: 0,
       endMs: 10 * HOUR,
-      windowOrder: { antigravity: ["gemini-5h", "gemini-weekly"] },
+      windowOrder: { antigravity: ["gemini-weekly", "gemini-5h", "3p-weekly"] },
+      zh: true,
     });
-    expect(series.map((row) => [row.key, row.provider, row.label, row.colorIndex, row.lineStyle])).toEqual([
-      ["codex:codex:primary", "codex", "7d", 0, 0],
-      ["cursor:included-total", "cursor", "Total", 1, 0],
-      ["antigravity:gemini-5h", "antigravity", "Gemini Models · 5h", 2, 0],
-      ["antigravity:gemini-weekly", "antigravity", "Gemini Models · Weekly", 2, 1],
+    expect(series.map((row) => [row.key, row.label, row.colorIndex, row.lineStyle])).toEqual([
+      ["codex:codex:primary", "Codex · 每周", 0, 1],
+      ["cursor:included-total", "总额度", 1, 0],
+      ["antigravity:gemini-5h", "Gemini · 5 小时", 2, 0],
+      ["antigravity:gemini-weekly", "Gemini · 每周", 2, 1],
+      ["antigravity:3p-weekly", "Claude / GPT · 每周", 3, 1],
     ]);
+  });
+
+  it("describes quota windows in both languages", () => {
+    expect(describeQuotaWindow("antigravity", "gemini-5h", "Gemini Models · Five Hour Limit Remaining", false))
+      .toEqual({ group: "Gemini", period: "5h", periodLabel: "5h" });
+    expect(describeQuotaWindow("codex", "codex:secondary", "Codex · 7d", false))
+      .toEqual({ group: "Codex", period: "weekly", periodLabel: "Weekly" });
+    expect(describeQuotaWindow("cursor", "other-models", "Other Models", true))
+      .toEqual({ group: "其他模型", period: null, periodLabel: "" });
+    expect(describeQuotaWindow("antigravity", "x", "Opus · Sonnet Limit", false))
+      .toEqual({ group: "Opus", period: null, periodLabel: "Sonnet" });
   });
 
   it("reads step values inside covered segments only", () => {
