@@ -149,7 +149,14 @@ test("keeps the session list pinned to the expanded row bottom", async () => {
     }
     const readingPosition = await details.evaluate(async (node) => {
       node.scrollTop = Math.round((node.scrollHeight - node.clientHeight) / 2);
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      let last = -1;
+      let stableFrames = 0;
+      for (let frame = 0; frame < 120 && stableFrames < 6; frame += 1) {
+        await nextFrame();
+        stableFrames = node.scrollTop === last ? stableFrames + 1 : 0;
+        last = node.scrollTop;
+      }
       return node.scrollTop;
     });
     expect(readingPosition).toBeGreaterThan(0);
