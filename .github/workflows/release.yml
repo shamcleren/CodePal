@@ -48,11 +48,15 @@ jobs:
           security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$HOME/Library/Keychains/login.keychain-db" || true
           security find-certificate -c "Developer ID Certification Authority" -a -p >/dev/null
 
-      - name: Lint
-        run: npm run lint
+      - name: Extract version from tag
+        id: version
+        run: echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
 
-      - name: Test
-        run: npm test
+      - name: Install Playwright browsers
+        run: npx playwright install chromium
+
+      - name: Full regression gate (lint, pricing, unit tests, build, E2E, tag/notes check)
+        run: node scripts/verify-gate.mjs --skip-git-check --tag "${{ steps.version.outputs.tag }}"
 
       - name: Build & Package
         run: npm run dist:mac
@@ -69,10 +73,6 @@ jobs:
 
       - name: Verify release assets
         run: node scripts/verify-mac-release-assets.cjs release
-
-      - name: Extract version from tag
-        id: version
-        run: echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

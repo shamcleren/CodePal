@@ -29,8 +29,18 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Pricing manifest check
+        run: npm run pricing:check
+
+      - name: Companion CLI smoke check
+        run: node scripts/codepal-cli.mjs --help
+
       - name: Unit and integration tests
         run: npm test
 
       - name: Build
         run: npm run build
+
+      - name: Release metadata consistency check (tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/verify-gate.mjs --consistency-only --tag "${GITHUB_REF#refs/tags/}"
