@@ -3,7 +3,7 @@
   <span valign="middle">CodePal</span>
 </h1>
 
-<p align="center"><strong>多个编码 Agent 共用的本地看板。在一个 macOS 面板里看进度、找出需要跟进的会话，再回到原工具处理。</strong></p>
+<p align="center"><strong>面向多 Agent 重度开发者的本地任务控制塔 × Agent 可观测工作台 —— 菜单栏实时 Popover、全平台额度燃速领航、本地 Langfuse 级 Trace 诊断与 Git 成果关联的工作记忆。</strong></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-macOS-blue" alt="platform macOS" />
@@ -22,11 +22,12 @@
 
 ## 查看订阅额度
 
-「订阅额度」通过各家官方 CLI 显示剩余百分比和重置日期。点「固定」可以在会话页和 macOS 菜单栏看到同一项额度。Cursor 的读数缓存 30 分钟，固定的 Codex 和 Antigravity 额度约每五分钟刷新。「分析」按本机会话记录计算 Token 和估算费用。
+「订阅额度」统一聚合 **Claude Code**、**Codex**、**Cursor** 与 **Antigravity** 的官方本地额度与重置时间，基于本地历史采样自动计算**燃速与预计耗尽时间（TTE）**，并支持低额度 / 重置完成系统通知。点「固定」即可同步常驻到会话页与 macOS 菜单栏。
 
-- Codex：使用已登录的官方 Codex CLI 的本地 App Server。
-- Cursor 使用已登录的官方 `cursor-agent` 内置 `/usage`。即使只开 Codex，仍可看到 Cursor 套餐的总额度及 CLI 列出的分项，也可以打开官网核对。
-- Antigravity：安装新版[官方 CLI](https://antigravity.google/docs/cli-getting-started)，运行 `agy` 登录与桌面应用相同的 Google 账号，再刷新。CodePal 调用官方只读 `/usage`，不发模型请求，不读取或转交 Google 凭据。
+- **Claude Code**：复用官方 Claude Code `statusLine` 的 `rate_limits` 实时与缓存快照。
+- **Codex**：使用已登录的官方 Codex CLI 本地 App Server。
+- **Cursor**：使用已登录的官方 `cursor-agent` 内置 `/usage`。
+- **Antigravity**：使用新版[官方 CLI](https://antigravity.google/docs/cli-getting-started) 的只读 `/usage`，不发模型请求，不读取或转交 Google 凭据。
 
 ## 为什么是 CodePal
 
@@ -61,30 +62,31 @@ CodePal 是一个 dashboard，不是"中间层"。你原本用的 agent 仍然�
 |:---:|:---:|
 | ![CodePal Analytics](docs/assets/analytics-overview.png) | ![CodePal Work Review](docs/assets/work-review.png) |
 
-|:---:|
-
 ## 你能得到什么
 
-- **统一 session 视图**：支持的代理会话按活跃、等待、完成、异常和恢复历史汇聚在同一列表。
-- **聚焦的活动时间线**：回复、工具调用、状态变化和低噪音 tool marker 留在时间线里，不让 transcript 噪音占满主界面。
-- **单 session 用量页脚**：展开后看到 requests、input、output、cache、上下文压力和估算费用。
-- **Token 用量分析**：按模型、agent、项目、token 类型、cache、费用和趋势查看本地历史，并可生成 HTML 报告。
-- **每日工作回顾**：按天和项目整理最近 session，不必逐条翻时间线也能复盘完成、进行中和等待处理的工作。
-- **待关注队列**显示等待确认、出错和运行中久无活动的会话。选择一条即可查看原始时间线。
-- **历史持久化**：规范化后的活动历史本地存储，重启后也能随时回溯。
-- **回到原工具**。点击通知可定位到对应会话。详情中提供受支持的跳转，审批和输入在原工具完成。
-- **双语界面**：支持英文和简体中文，默认跟随系统语言。
+- **macOS 菜单栏实时状态 + 交互式 Popover**：菜单栏图标旁实时展示运行中 / 待关注数量与固定额度条；左键弹出轻量快捷面板，无需切换大窗口即可一键跳转。
+- **多 Agent 任务控制塔 & Git 并发冲突预警**：统一展示多工具会话，只读无锁探测每个会话的 **Git 分支 / Worktree 状态**，并在两个运行中 Agent 撞在同一个物理工作区时立即预警。
+- **实时异常诊断引擎**：纯本地自动识别**工具连续报错死循环**、**Prompt Cache 命中骤降**、**上下文悬崖（≥85%）**与**单会话高费用异动**，高危异常自动提权至待关注队列。
+- **一键跨 Agent 交接上下文包（Handoff Pack）**：任意会话一键复制脱敏 Markdown 交接摘要（目标、分支、改动文件、近期进展、最后报错），在额度耗尽或上下文满载时秒切其他 Agent 续跑。
+- **全平台订阅额度与燃速领航**：统一覆盖 Claude Code / Codex / Cursor / Antigravity，提供 24h/7d/30d 趋势图、燃速耗尽预测、最宽裕额度池推荐及低额/重置通知。
+- **本地版 Coding Agent 可观测（类 Langfuse）**：按 Turn 拆解耗时/TTFT/Token/费用柱图、P50/P95 延迟、**跨会话全局工具与 MCP 可靠性排行**、**Prompt Cache 累计节省费用 ROI** 与离线 HTML 报告。
+- **Agent 环境与 MCP 只读审计中心**：在设置 → 集成页中无密钥泄漏地审计本机已安装工具、去重 MCP Server 配置（高上下文开销提醒）、规则文件与事实型 Agent 能力覆盖矩阵。
+- **可选本地 OTLP 遥测接收端 + 伴侣 CLI**：默认关闭、仅绑定 `127.0.0.1:43180` 的只读 OTLP/HTTP JSON 遥测入口，以及零依赖 `codepal` 终端命令（`codepal status` / `quota` / `digest` / `search`）。
+- **Git 成果关联的工作回顾 & `⌘K` 全文记忆搜索**：按日关联本地 Git Commit/Diff 统计，支持一键复制脱敏站会日报/周期汇总，以及基于 SQLite FTS5 的中英文全文历史检索（`⌘K`）。
+- **双语界面与语义化主题**：中英双语自动跟随系统，内置 `graphite-ops` 深色与 `paper-ops` 浅色主题。
 
 ## 支持的 Agent
 
 | Agent | Session | 用量 |
 |:---|:---:|:---:|
 | **Cursor** | ✅ | ✅ |
-| **Claude Code** | ✅ | ✅ |
+| **Claude Code** | ✅（含 Agent Teams 子会话折叠） | ✅ |
 | **Codex** | ✅ | ✅ |
-| **Antigravity** | 手动启用 | — |
+| **Antigravity** | ✅ | ✅ |
 | **CodeBuddy** | ✅ | ✅ |
 | **GoLand / PyCharm*** | ✅ | ✅ |
+| **OpenCode** | ✅ | ✅ |
+| **Gemini CLI** | ✅ | ✅ |
 
 \* GoLand 和 PyCharm 走共享的 CodeBuddy JetBrains 插件路径。
 
@@ -112,10 +114,10 @@ CodePal 坚持 local-first 和 monitoring-first：
 
 ## 接下来
 
-- **更完整的 Session Operations**：更清晰的 capability manifest、preflight、本地 action log、export、resume 和列表级管理。
-- **Work item 与 CLI operation flow**：把观察到的 session 转成可交接、可 dry-run、可执行、可追踪后续的本地记录。
-- **需要时再生成 LLM 报告**：基于确定性的本地 facts 生成日/周/月报告，任何内容离开本地前都必须经过 redaction 控制。
-- **先做强免费的本地控制塔**：先把个人本地工作流做到值得每天打开，再回头评估共享运营可见性、付费实现或云同步。
+- **全局工具与 MCP 可观测中心**：跨会话聚合最慢/最高报错工具与 MCP，并在集成页提供只读环境体检与能力覆盖矩阵。
+- **2026 主力生态扩展**：接入 OpenCode、Gemini CLI，并支持 Claude Code Agent Teams 子会话层级归组。
+- **标准本地接入与分发**：可选本地 OTLP 接收端、Homebrew Cask 与伴侣 CLI（`codepal status / quota / digest`）。
+- **坚持个人本地控制塔优先**：先让重度多 Agent 开发者每天都离不开，再审慎评估可选共享可见性。
 
 更完整的规划方向见 [docs/planning/roadmap-next.zh-CN.md](docs/planning/roadmap-next.zh-CN.md)。
 

@@ -61,7 +61,25 @@
   - release hook regenerates stale `latest-mac.yml` for the current version and redacts Apple notary secrets from release logs.
 - v1.1.9 hotfix validation on 2026-05-19 covers legacy `history.sqlite` migration from the pre-`source_key` token usage schema and verifies the app can still open with history disabled when persistence startup fails.
 - v1.1.10 patch validation on 2026-05-19 covers inflated analytics totals from duplicated local history imports, repeated Codex token snapshots, and Codex cached-input double counting.
-- v1.0.3 through v1.3.17 are all shipped. Current shipped baseline is **v1.3.17**.
+- v1.0.3 through v1.3.34 are all shipped; **v1.4.0** ships Waves 0–3 on `main` with automated zero-regression CI/E2E/Release verification gates (`npm run verify:gate`, `npm run release:cut`).
+- v1.3.18–v1.3.34 highlights (shipped on `origin/main`):
+  - retired local Provider Gateway / request proxy and remote LLM report generation (`a8f654f1`)
+  - redesigned 4-view workspace (`Sessions`, `Subscription Quotas`, `Analytics`, `Work Review`) with sidebar/responsive navigation (`a6dacd14`)
+  - added official CLI subscription quotas for Codex, Cursor (`/usage`), and Antigravity (`agy`), native macOS menu bar stacked quota pins, and 24h/7d/30d quota burn trend charts with Beijing-day alignment in Chinese (`v1.3.18`–`v1.3.34`)
+  - added Antigravity transcripts, usage, model pricing matching, and CNY/USD local currency display (`v1.3.28`–`v1.3.32`)
+  - added Langfuse-inspired Session Analysis dialog with per-turn trace bar chart, P50/P95 turn latency, TTFT, and per-tool call/error/latency statistics (`v1.3.19`, `v1.3.33`)
+- Wave 0–3 optimizations implemented on `feat/mission-control-observability`:
+  - **Wave 0**: aligned `AGENTS.md`, `README.md`, `README.zh-CN.md`, `docs/architecture/design-overview.md`, and `docs/planning/roadmap-next*.md` with `v1.3.34` and the "Local Mission Control × Agent Observability" positioning
+  - **Wave 1A**: unified Claude Code (`claudeStatusLine` `rate_limits`) into `AccountQuotaProvider`, `AccountQuotaDashboard`, `PinnedQuotaStrip`, macOS menu bar bitmap (`quotaProviderMarks`), and `AccountQuotaTrend`; added deterministic quota burn-rate pacing (`quotaPacing.ts`), healthiest-pool navigator, and low/reset native notifications
+  - **Wave 1B**: added real-time deterministic session diagnostics (`sessionDiagnostics.ts`: tool retry loops, cache-hit drop, context cliff, cost spike, same-workspace collision), 1-click redacted cross-agent Handoff Pack (`handoffPack.ts`), and Prompt Cache Savings ROI in `AnalyticsPage`
+  - **Wave 2A**: added read-only lock-free Git context service (`gitContextService.ts`, `GIT_OPTIONAL_LOCKS=0`), branch/worktree badges on session rows, and live Git branch/dirty-file injection into Handoff Pack
+  - **Wave 2B**: correlated `WorkReviewPage` with daily local Git commit/diff stats, added 1-click redacted Standup & Range Markdown export (`workReviewExport.ts`), added SQLite FTS5 trigram full-text memory search in `historyStore.ts`, and added `⌘K` Command Palette (`CommandPalette.tsx`)
+  - **Wave 2C**: added live macOS menu bar session status title (`!attention ●running`) and interactive Menu Bar Popover (`createTrayPopoverWindow.ts`, `TrayPopover.tsx`)
+  - **Wave 3A**: added cross-session Global Tool & MCP Observability (`globalToolObservability.ts`, `ToolObservabilityPanel.tsx`) in `AnalyticsPage`
+  - **Wave 3B**: added read-only Agent Environment Auditor & factual Capability Coverage Matrix (`environmentAuditService.ts`, `EnvironmentAuditPanel.tsx`) in Settings → Integrations
+  - **Wave 3C**: added OpenCode watcher/adapter (`opencodeSessionWatcher.ts`), Gemini CLI watcher/adapter (`geminiSessionWatcher.ts`), and Claude Code Agent Teams / subagent folding (`claudeAgentTeams.ts`)
+  - **Wave 3D**: added opt-in loopback-only local OTLP/HTTP JSON receiver (`otlpReceiver.ts`, `OtlpReceiverPanel.tsx`, default disabled on `127.0.0.1:43180`) and zero-dependency `codepal` Companion CLI (`scripts/codepal-cli.mjs`)
+  - **Wave 3E**: added 30-second first-run Auto-Discovery onboarding card in `SessionWorkspace.tsx` and Homebrew Cask template (`packaging/homebrew/codepal.rb`)
 - v1.1.0 shipped: macOS notifications and sounds, session restore on app update, send-message UI scaffolding, click-to-navigate with `open -a` fallback
 - v1.1.1 shipped: terminal metadata capture at hook time, capability-gated send-message (tmux / Ghostty), per-terminal precise jump dispatch
 - v1.1.2 shipped: blocking-hook TTL fix, handshake for half-alive CodePal

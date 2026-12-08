@@ -3,7 +3,7 @@
   <span valign="middle">CodePal</span>
 </h1>
 
-<p align="center"><strong>A local dashboard for coding agents. See what’s running, find sessions that need you, and return to the original tool from one macOS panel.</strong></p>
+<p align="center"><strong>Local-first Mission Control & Agent Observability for multi-agent developers — live sessions, menu bar Popover, subscription quota pacing, Langfuse-style tracing, and Git-grounded work memory on macOS.</strong></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-macOS-blue" alt="platform macOS" />
@@ -55,27 +55,29 @@ CodePal is a dashboard, not a middleman. The agents you already use stay in char
 
 ## What You Get
 
-- **Unified session view**: active, waiting, completed, errored, and restored sessions across supported agents in one list.
-- **Focused activity timeline**: replies, tool calls, status changes, and low-noise assistant/tool markers without transcript clutter taking over the row.
-- **Per-session usage footer**: requests, input, output, cache, context pressure, and estimated cost on expanded sessions.
-- **Token usage analytics**: model, agent, project, token-type, cache, cost, and trend views, backed by local history and HTML reports.
-- **Daily Work Review**: recent sessions grouped by day and project so finished, running, and waiting work can be reviewed quickly.
-- **Attention queue** groups waiting sessions, errors and quiet runs by priority. Select a session to inspect its timeline.
-- **Subscription quotas** come from each provider’s official CLI. Cursor’s built-in `/usage` shows plan allowances even when the editor is closed. Pin a pool to see its remaining percentage in Sessions and the macOS menu bar. Cursor readings are cached for 30 minutes. Pinned Codex and Antigravity windows refresh about every five minutes.
-- **Session history persistence**: normalized activity history stored locally and restored across app restarts.
-- **Return to a session** from a notification or use its detail view to jump to a supported tool. Approvals and input stay in the original tool.
-- **Bilingual UI**: English and Simplified Chinese, following your system language by default.
+- **macOS Menu Bar Live Status & Interactive Popover**: glanceable running/attention indicators alongside pinned subscription quotas in the menu bar; left-click opens a compact Popover for 1-click Jump without window switching.
+- **Unified Mission Control & Attention Queue**: active, waiting, completed, errored, and restored sessions across supported agents grouped by project, with real-time **Git branch / worktree badges** and **same-workspace concurrent agent collision alerts**.
+- **Real-Time Anomaly Diagnostics**: automatically detects **tool retry loops**, **prompt cache drops**, **context cliffs**, and **cost spikes** locally — promoting critical issues into Attention Queue.
+- **1-Click Cross-Agent Handoff Pack**: copy a redacted Markdown context brief (project, Git branch, objective, touched files, progress, last error) from any session to switch agents seamlessly when hitting quota or context limits.
+- **Unified Subscription Quotas & Burn-Rate Pacing**: track **Claude Code**, **Codex**, **Cursor**, and **Antigravity** allowances from official local CLIs / statusLine, pin pools to the menu bar, view 24h/7d/30d burn curves, see projected time-to-exhaustion vs reset countdown, and receive low/reset alerts.
+- **Langfuse-Style Local Agent Observability**: per-turn latency/tokens/cost trace charts, P50/P95 latency, TTFT, **Global Tool & MCP Reliability Rankings** across sessions, **Prompt Cache Savings ROI**, remote-synced model pricing trends, and offline HTML reports.
+- **Read-Only Agent Environment Auditor & Capability Matrix**: inspect installed agents, redacted MCP server configs (with high-MCP context overhead warnings), instruction files, hook readiness, and a factual Agent Capability Coverage Matrix in Settings → Integrations.
+- **Opt-In Local OTLP Receiver & Companion CLI**: loopback-only (`127.0.0.1:43180`, disabled by default) OTLP/HTTP JSON telemetry ingest plus the zero-dependency `codepal` CLI (`codepal status`, `codepal quota`, `codepal digest`, `codepal search`).
+- **Git-Grounded Work Review & `⌘K` Full-Text Memory Search**: daily project reviews correlated with local Git commits & diff stats, 1-click redacted Standup / Range Markdown export, and SQLite FTS5 full-text search (`⌘K`) across all persisted transcripts.
+- **Bilingual UI & Semantic Themes**: English and Simplified Chinese, plus `graphite-ops` dark, `paper-ops` light, and Follow system theme.
 
 ## Supported Agents
 
 | Agent | Session | Usage |
 |:---|:---:|:---:|
 | **Cursor** | ✅ | ✅ |
-| **Claude Code** | ✅ | ✅ |
+| **Claude Code** | ✅ (+ Agent Teams folding) | ✅ |
 | **Codex** | ✅ | ✅ |
-| **Antigravity** | Opt-in | — |
+| **Antigravity** | ✅ | ✅ |
 | **CodeBuddy** | ✅ | ✅ |
 | **GoLand / PyCharm*** | ✅ | ✅ |
+| **OpenCode** | ✅ | ✅ |
+| **Gemini CLI** | ✅ | ✅ |
 
 \* GoLand and PyCharm flow through the shared CodeBuddy JetBrains plugin path.
 
@@ -103,10 +105,10 @@ Release builds are signed and notarized by Apple. No security prompt on open.
 
 ## What's Next
 
-- **ACP Sessions**: use Agent Client Protocol as the future operation entry for sessions CodePal creates or explicitly owns, instead of injecting text or decisions into native agent sessions.
-- **Work item flow**: turn observed sessions into actionable handoff, follow-up, failure, and completion records without taking over the original agent UI.
-- **Manual LLM reports when useful**: daily, weekly, and monthly reports from deterministic local facts, with redaction controls before anything leaves the app.
-- **Free local control tower first**: make the individual workflow strong enough for daily use before revisiting shared ops visibility, billing, or cloud sync.
+- **Cross-session Tool & MCP Observability**: aggregate slow/failing tools and MCP servers across all sessions plus a read-only Agent Environment Auditor.
+- **2026 Agent Expansion**: OpenCode, Gemini CLI, and Claude Code Agent Teams / Subagent hierarchy grouping.
+- **Local OTLP Ingest & Companion CLI**: opt-in local OpenTelemetry endpoint, Homebrew Cask distribution, and `codepal status / quota / digest` CLI.
+- **Free local control tower first**: keep the personal local-first workflow complete and trustworthy before revisiting optional shared ops visibility.
 
 See [docs/planning/roadmap-next.md](docs/planning/roadmap-next.md) for the full planning direction.
 
