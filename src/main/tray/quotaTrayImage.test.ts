@@ -22,8 +22,8 @@ describe("quota menu image", () => {
   });
 
   it("preserves distinct provider marks when the values match", () => {
-    const make = (provider: "codex" | "cursor" | "antigravity") =>
+    const make = (provider: "codex" | "cursor" | "antigravity" | "claude") =>
       quotaTrayBitmap([{ provider, columns: [{ center: "61%" }] }])!.pixels.toString("base64");
-    expect(new Set([make("codex"), make("cursor"), make("antigravity")]).size).toBe(3);
+    expect(new Set([make("codex"), make("cursor"), make("antigravity"), make("claude")]).size).toBe(4);
   });
 });

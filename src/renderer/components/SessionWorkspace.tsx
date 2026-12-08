@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import type { MonitorSessionRow } from "../monitorSession";
+import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
+import type { ProjectGitStatus } from "../../shared/gitContextTypes";
+import { isUnknownProjectPath } from "../../shared/projectAttribution";
 import type { UsageOverview } from "../../shared/usageTypes";
 import { buildSessionDashboard, searchSessionRows, type SessionFilter } from "../sessionDashboard";
 import { useI18n } from "../i18n";
@@ -19,8 +22,10 @@ export function SessionWorkspace({
   onOpenIntegrations: () => void;
   quotaStrip?: ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const zh = locale.startsWith("zh");
   const [query, setQuery] = useState("");
+  const [onboardingAudit, setOnboardingAudit] = useState<EnvironmentAuditReport | null>(null);
   const [filter, setFilter] = useState<SessionFilter>("all");
   const [requestedFocus, setRequestedFocus] = useState(initialFocusId);
   const focusHandled = useCallback(() => setRequestedFocus(undefined), []);
@@ -39,13 +44,61 @@ export function SessionWorkspace({
     return () => window.removeEventListener("keydown", find);
   }, []);
   const [clock, tick] = useState(0);
+  const [gitStatusByProject, setGitStatusByProject] = useState<Record<string, ProjectGitStatus>>({});
   const hasRunning = rows.some((row) => row.status === "running");
   useEffect(() => {
     if (!hasRunning) return;
     const timer = window.setInterval(() => tick((value) => value + 1), 60_000);
     return () => window.clearInterval(timer);
   }, [hasRunning]);
-  const dashboard = useMemo(() => buildSessionDashboard(rows, Date.now()), [rows, clock]);
+  const projectPathKey = useMemo(() => {
+    const paths = [
+      ...new Set(
+        rows
+          .map((row) => row.projectPath?.trim().replace(/\/+$/, ""))
+          .filter((p): p is string => Boolean(p && !isUnknownProjectPath(p))),
+      ),
+    ].sort();
+    return paths.join("\n");
+  }, [rows]);
+  useEffect(() => {
+    const fetcher = window.codepal?.getProjectGitStatuses;
+    if (!fetcher || !projectPathKey) return;
+    let active = true;
+    const paths = projectPathKey.split("\n");
+    const refresh = () => {
+      void fetcher(paths)
+        .then((statuses) => {
+          if (active) setGitStatusByProject(statuses);
+        })
+        .catch(() => { /* fail-open: never disturb session monitoring */ });
+    };
+    refresh();
+    const timer = hasRunning ? window.setInterval(refresh, 30_000) : undefined;
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearInterval(timer);
+    };
+  }, [projectPathKey, hasRunning]);
+  useEffect(() => {
+    if (rows.length > 0 || loadState !== "ready") return;
+    const api = typeof window !== "undefined" ? window.codepal?.getEnvironmentAudit : undefined;
+    if (!api) return;
+    let active = true;
+    void api()
+      .then((report) => {
+        if (active) setOnboardingAudit(report);
+      })
+      .catch(() => { /* fail-open */ });
+    return () => {
+      active = false;
+    };
+  }, [rows.length, loadState]);
+
+  const dashboard = useMemo(
+    () => buildSessionDashboard(rows, Date.now(), usageOverview),
+    [rows, clock, usageOverview],
+  );
   const filtered = useMemo(() => searchSessionRows(dashboard[filter], query), [dashboard, filter, query]);
   const searching = Boolean(query.trim());
   const listTitle = t(searching ? "dashboard.results" : filter === "attention" ? "dashboard.queue"
@@ -99,6 +152,33 @@ export function SessionWorkspace({
           <strong>{emptyTitle}</strong>
           {!rows.length && loadState !== "loading" && <>
             {loadState === "ready" && <p>{t("dashboard.firstSession")}</p>}
+            {loadState === "ready" && onboardingAudit ? (() => {
+              const detected = onboardingAudit.agents.filter((a) => a.installed);
+              if (detected.length === 0) return null;
+              return (
+                <div className="workspace-onboarding" aria-label={zh ? "已自动发现的本地 Agent" : "Detected local agents"}>
+                  <div className="workspace-onboarding__label">
+                    {zh
+                      ? `已在本机自动发现 ${detected.length} 个 AI 编程工具：`
+                      : `Auto-discovered ${detected.length} agent(s) on this Mac:`}
+                  </div>
+                  <div className="workspace-onboarding__chips">
+                    {detected.map((agent) => (
+                      <span key={agent.agentId} className="workspace-onboarding__chip">
+                        <span>{agent.label}</span>
+                        <span className="workspace-onboarding__chip-state">
+                          {agent.hooksConfigured === true
+                            ? (zh ? "Hook 就绪" : "Hooks ready")
+                            : agent.hooksConfigured === false
+                              ? (zh ? "待配置 Hook" : "Setup hooks")
+                              : (zh ? "自动监听" : "Auto-watched")}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })() : null}
             <button type="button" className="workspace-empty__action" onClick={onOpenIntegrations}>{t("dashboard.integrations")}</button>
           </>}
           {rows.length > 0 && (searching ? <>
@@ -109,6 +189,8 @@ export function SessionWorkspace({
       ) : (
         <SessionList sessions={filtered} label={listTitle} flat={flat} historyVersion={historyVersion}
           usageOverview={usageOverview} attentionById={filter === "attention" ? dashboard.attentionById : undefined}
+          diagnosticsById={dashboard.diagnosticsById}
+          gitStatusByProject={gitStatusByProject}
           onRespond={onRespond} initiallyExpandedSessionId={requestedFocus} onFocusHandled={focusHandled} />
       )}
     </>

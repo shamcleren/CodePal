@@ -24,7 +24,7 @@ type RegisterHistoryIpcHandlersOptions = {
   historyStore: Pick<
     HistoryStore,
     "clearAll" | "getDiagnostics" | "getRecentSessions" | "getSessionHistoryPage"
-  > | null;
+  > & Partial<Pick<HistoryStore, "searchSessionMemory">> | null;
   getPersistenceEnabled: () => boolean;
 };
 
@@ -315,6 +315,17 @@ export function registerHistoryIpcHandlers(options: RegisterHistoryIpcHandlersOp
       return toHistoryDiagnostics(options.historyStore, options.getPersistenceEnabled());
     } catch (error) {
       return handleClosedHistoryStore(disabledHistoryDiagnostics(), error);
+    }
+  });
+  options.ipcMain.handle("codepal:search-session-memory", (_event, query: unknown, limit: unknown) => {
+    if (!options.historyStore?.searchSessionMemory || typeof query !== "string") {
+      return [];
+    }
+    const safeLimit = typeof limit === "number" && Number.isFinite(limit) ? limit : 20;
+    try {
+      return options.historyStore.searchSessionMemory(query, safeLimit);
+    } catch (error) {
+      return handleClosedHistoryStore([], error);
     }
   });
 }

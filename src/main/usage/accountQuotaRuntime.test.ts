@@ -178,4 +178,53 @@ describe("quota trend recording", () => {
     expect(() => handler("codepal:get-account-quota-history")(event, 10, 0)).toThrow();
     expect(() => handler("codepal:get-account-quota-history")(event, "0", 10)).toThrow();
   });
+
+  it("ingests external Claude readings and fires low and reset quota alerts once per cycle", () => {
+    const onQuotaAlert = vi.fn();
+    const record = vi.fn();
+    const rt = registerAccountQuotaIpc({
+      preferencesPath: join(dir, "pins-alerts.json"),
+      locale: () => "en",
+      onMenuQuotaChange: vi.fn(),
+      onQuotaAlert,
+      history: { record, read: () => ({ enabled: true, samples: [] }) },
+    });
+    const resetAt = Date.now() + 60 * 60_000;
+    rt.ingestExternalReading("claude", {
+      status: "ready",
+      checkedAt: 1000,
+      windows: [{ id: "claude:5h", label: "Claude · 5h", remainingPercent: 35, resetAt }],
+    });
+    expect(onQuotaAlert).not.toHaveBeenCalled();
+
+    rt.ingestExternalReading("claude", {
+      status: "ready",
+      checkedAt: 2000,
+      windows: [{ id: "claude:5h", label: "Claude · 5h", remainingPercent: 14, resetAt }],
+    });
+    expect(onQuotaAlert).toHaveBeenCalledTimes(1);
+    expect(onQuotaAlert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "low", provider: "claude", windowId: "claude:5h", remainingPercent: 14 }),
+    );
+
+    // Staying low should not duplicate alerts in the same cycle.
+    rt.ingestExternalReading("claude", {
+      status: "ready",
+      checkedAt: 3000,
+      windows: [{ id: "claude:5h", label: "Claude · 5h", remainingPercent: 9, resetAt }],
+    });
+    expect(onQuotaAlert).toHaveBeenCalledTimes(1);
+
+    // Jumping back to >= 95% fires a reset alert.
+    rt.ingestExternalReading("claude", {
+      status: "ready",
+      checkedAt: 4000,
+      windows: [{ id: "claude:5h", label: "Claude · 5h", remainingPercent: 100, resetAt: resetAt + 5 * 3600_000 }],
+    });
+    expect(onQuotaAlert).toHaveBeenCalledTimes(2);
+    expect(onQuotaAlert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "reset", provider: "claude", windowId: "claude:5h", remainingPercent: 100 }),
+    );
+    expect(record).toHaveBeenCalledTimes(4);
+  });
 });

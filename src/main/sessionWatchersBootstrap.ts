@@ -1,7 +1,9 @@
 import { createClaudeSessionWatcher } from "./claude/claudeSessionWatcher";
 import { createCodeBuddySessionWatcher } from "./codebuddy/codebuddySessionWatcher";
 import { createCodexSessionWatcher } from "./codex/codexSessionWatcher";
+import { createGeminiSessionWatcher } from "./gemini/geminiSessionWatcher";
 import { createJetBrainsSessionWatcher } from "./jetbrains/jetbrainsSessionWatcher";
+import { createOpenCodeSessionWatcher } from "./opencode/opencodeSessionWatcher";
 import type { createIntegrationService } from "./integrations/integrationService";
 import type { SessionEvent } from "./session/sessionStore";
 import type { createSessionStore } from "./session/sessionStore";
@@ -17,6 +19,8 @@ type WatcherSet = {
   claude: ReturnType<typeof createClaudeSessionWatcher>;
   codeBuddy: ReturnType<typeof createCodeBuddySessionWatcher>;
   jetbrains: ReturnType<typeof createJetBrainsSessionWatcher> | null;
+  openCode: ReturnType<typeof createOpenCodeSessionWatcher>;
+  gemini: ReturnType<typeof createGeminiSessionWatcher>;
 };
 
 type StartSessionWatchersOptions = {
@@ -34,6 +38,8 @@ type StartSessionWatchersOptions = {
   createClaudeSessionWatcher?: typeof createClaudeSessionWatcher;
   createCodeBuddySessionWatcher?: typeof createCodeBuddySessionWatcher;
   createJetBrainsSessionWatcher?: typeof createJetBrainsSessionWatcher;
+  createOpenCodeSessionWatcher?: typeof createOpenCodeSessionWatcher;
+  createGeminiSessionWatcher?: typeof createGeminiSessionWatcher;
 };
 
 function routeSessionEvent(
@@ -87,6 +93,10 @@ export function startSessionWatchers(options: StartSessionWatchersOptions) {
     options.createCodeBuddySessionWatcher ?? createCodeBuddySessionWatcher;
   const makeJetBrainsWatcher =
     options.createJetBrainsSessionWatcher ?? createJetBrainsSessionWatcher;
+  const makeOpenCodeWatcher =
+    options.createOpenCodeSessionWatcher ?? createOpenCodeSessionWatcher;
+  const makeGeminiWatcher =
+    options.createGeminiSessionWatcher ?? createGeminiSessionWatcher;
   const jetBrainsLogRoot = resolveJetBrainsLogRoot(
     options.homeDir,
     options.env,
@@ -159,6 +169,37 @@ export function startSessionWatchers(options: StartSessionWatchersOptions) {
           ),
         })
       : null,
+    openCode: makeOpenCodeWatcher({
+      storageRoot:
+        options.env.CODEPAL_OPENCODE_STORAGE_ROOT?.trim() ||
+        `${options.homeDir}/.local/share/opencode/storage`,
+      onEvent: (event) =>
+        routeSessionEvent(
+          options.sessionStore,
+          options.integrationService,
+          options.broadcastSessions,
+          options.onSessionEventAccepted,
+          event,
+        ),
+      onUsageSnapshot: (snapshot) =>
+        routeUsageSnapshot(options.usageStore, options.broadcastUsageOverview, snapshot),
+      onTokenUsage: options.writeTokenUsage,
+    }),
+    gemini: makeGeminiWatcher({
+      tmpRoot:
+        options.env.CODEPAL_GEMINI_TMP_ROOT?.trim() || `${options.homeDir}/.gemini/tmp`,
+      onEvent: (event) =>
+        routeSessionEvent(
+          options.sessionStore,
+          options.integrationService,
+          options.broadcastSessions,
+          options.onSessionEventAccepted,
+          event,
+        ),
+      onUsageSnapshot: (snapshot) =>
+        routeUsageSnapshot(options.usageStore, options.broadcastUsageOverview, snapshot),
+      onTokenUsage: options.writeTokenUsage,
+    }),
   };
 
   void watchers.codex.pollOnce().catch((error) => {
@@ -175,11 +216,19 @@ export function startSessionWatchers(options: StartSessionWatchersOptions) {
       logInitialPollError("JetBrains", error);
     });
   }
+  void watchers.openCode.pollOnce().catch((error) => {
+    logInitialPollError("OpenCode", error);
+  });
+  void watchers.gemini.pollOnce().catch((error) => {
+    logInitialPollError("Gemini", error);
+  });
 
   watchers.codex.start();
   watchers.claude.start();
   watchers.codeBuddy.start();
   watchers.jetbrains?.start();
+  watchers.openCode.start();
+  watchers.gemini.start();
 
   return {
     stop() {
@@ -187,6 +236,8 @@ export function startSessionWatchers(options: StartSessionWatchersOptions) {
       watchers.claude.stop();
       watchers.codeBuddy.stop();
       watchers.jetbrains?.stop();
+      watchers.openCode.stop();
+      watchers.gemini.stop();
     },
   };
 }

@@ -15,6 +15,8 @@ import { formatPricingChangeNotice } from "../pricingNotice";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 import { formatCompactCount } from "../../shared/compactNumber";
 import { formatMoney, toDisplayCurrency } from "../../shared/currency";
+import { computeCacheSavingsUsd } from "../../shared/sessionDiagnostics";
+import { ToolObservabilityPanel } from "./ToolObservabilityPanel";
 
 type RangePreset = "today" | "7d" | "30d" | "custom";
 type BreakdownMode = "project" | "model" | "agent";
@@ -85,6 +87,8 @@ const AGENT_LABELS: Record<string, string> = {
   goland: "GoLand",
   pycharm: "PyCharm",
   antigravity: "Antigravity",
+  opencode: "OpenCode",
+  gemini: "Gemini CLI",
 };
 
 function resolveRange(
@@ -165,6 +169,7 @@ export type AnalyticsOverview = {
   requests: number;
   cost: number;
   cacheHitRate: number;
+  cacheSavedUsd: number;
   rangeDays: number;
   segments: Array<{ key: AnalyticsOverviewSegmentKey; tokens: number; share: number }>;
   agents: AnalyticsOverviewShare[];
@@ -207,11 +212,14 @@ export function buildAnalyticsOverview(input: {
     )
     .map((row) => row.model);
 
+  const cacheSavings = computeCacheSavingsUsd(byModel, pricing);
+
   return {
     totalTokens,
     requests: totals.requests,
     cost: totals.cost,
     cacheHitRate: cacheDenominator > 0 ? totals.cacheRead / cacheDenominator : 0,
+    cacheSavedUsd: cacheSavings.savedUsd,
     rangeDays: input.rangeDays,
     segments: segmentTokens.map(([key, tokens]) => ({ key, tokens, share: totalTokens > 0 ? tokens / totalTokens : 0 })),
     agents: topShares(byAgent.map((row) => ({ key: row.agent, label: agentLabel(row.agent), tokens: row.totalTokens }))),
@@ -363,6 +371,11 @@ function AnalyticsOverviewHero({ overview }: { overview: AnalyticsOverview }) {
           <div className="analytics-overview__meter" aria-hidden="true">
             <span style={{ width: `${Math.round(overview.cacheHitRate * 100)}%` }} />
           </div>
+          {overview.cacheSavedUsd >= 0.01 ? (
+            <div className="analytics-page__hero-detail">
+              {t("tokenStats.overview.cacheSaved", { value: formatOverviewUsd(overview.cacheSavedUsd, locale) })}
+            </div>
+          ) : null}
         </div>
         <div className="analytics-page__hero-card">
           <div className="analytics-page__hero-label">{t("tokenStats.overview.activeModels")}</div>
@@ -1006,6 +1019,14 @@ export function AnalyticsPage({
           }}
         />
       </div>
+
+      <ToolObservabilityPanel
+        startMs={currentRange.startMs}
+        endMs={currentRange.endMs}
+        agent={agentFilter}
+        projectPath={projectFilter}
+        refreshKey={lastRefreshedAt ?? 0}
+      />
 
       {breakdownRows.length > 0 ? (
         <div className="analytics-page__section">

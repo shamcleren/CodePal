@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 
-import type { SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../shared/sessionAnalysisTypes";
+import type { EnvironmentAuditReport } from "../shared/environmentAuditTypes";
+import type { GlobalToolObservability, SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../shared/sessionAnalysisTypes";
+import type { ProjectDailyGitActivity, ProjectGitStatus } from "../shared/gitContextTypes";
 import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
-import type { AppSettings, AppSettingsPatch } from "../shared/appSettings";
+import type { AppSettings, AppSettingsPatch, OtlpReceiverStatus } from "../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../shared/analyticsTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
 import type {
@@ -16,6 +18,7 @@ import type {
   SessionHistoryPageRequest,
   SessionHistorySummary,
   SessionHistorySummaryRequest,
+  SessionMemorySearchHit,
 } from "../shared/historyTypes";
 import type { SessionJumpTarget, SessionRecord } from "../shared/sessionTypes";
 import type { SessionActionType, SessionCapabilityManifest } from "../shared/capabilityTypes";
@@ -25,6 +28,12 @@ import type { UsageOverview, TokenStatsResult, ModelPricing, SessionStatsEntry, 
 export type CodePalApi = {
   getSessions: () => Promise<SessionRecord[]>;
   clearSessionHistory: () => Promise<SessionRecord[]>;
+  getProjectGitStatuses?: (projectPaths: string[]) => Promise<Record<string, ProjectGitStatus>>;
+  getProjectDailyGitActivity?: (
+    projectPaths: string[],
+    startMs: number,
+    endMs: number,
+  ) => Promise<ProjectDailyGitActivity[]>;
   onSessions: (handler: (sessions: SessionRecord[]) => void) => () => void;
   getQuotaMenuDisplay: () => Promise<QuotaMenuDisplay>;
   onQuotaMenuDisplay: (handler: (display: QuotaMenuDisplay) => void) => () => void;
@@ -82,9 +91,15 @@ export type CodePalApi = {
     input?: SessionHistorySummaryRequest,
   ) => Promise<SessionHistorySummary[]>;
   getSessionActivityAnalysis: (sessionId: string) => Promise<SessionActivityAnalysis>;
+  getToolObservability?: (
+    startMs: number,
+    endMs: number,
+    filters?: { agent?: string; projectPath?: string },
+  ) => Promise<GlobalToolObservability>;
   getRankedUsageSessions: (startMs: number, endMs: number, order: SessionRankOrder, page: number) => Promise<SessionRankPage>;
   getSessionTokenUsage: (sessionId: string) => Promise<SessionTokenUsageResult>;
   clearHistoryStore: () => Promise<HistoryDiagnostics>;
+  searchSessionMemory?: (query: string, limit?: number) => Promise<SessionMemorySearchHit[]>;
   installIntegrationHooks: (
     agentId: IntegrationAgentId,
   ) => Promise<IntegrationInstallResult>;
@@ -93,6 +108,7 @@ export type CodePalApi = {
   ) => Promise<IntegrationInstallResult>;
   onOpenSettings: (handler: () => void) => () => void;
   onFocusSession: (handler: (sessionId: string) => void) => () => void;
+  onNavigateView?: (handler: (view: string) => void) => () => void;
   openExternalTarget: (target: string) => Promise<string>;
   writeClipboardText: (text: string) => Promise<void>;
   jumpToSessionTarget: (target: SessionJumpTarget | undefined) => Promise<
@@ -105,6 +121,9 @@ export type CodePalApi = {
   getSessionCapabilities: (sessionId: string) => Promise<SessionCapabilityManifest | null>;
   executeSessionAction: (sessionId: string, actionType: SessionActionType, payload?: { text?: string }) => Promise<{ ok: boolean; action: string; sessionId: string; error?: string }>;
   deleteSession: (sessionId: string) => Promise<boolean>;
+  openMainWorkspace?: (target?: { view?: string; sessionId?: string; openSettings?: boolean }) => Promise<void>;
+  getEnvironmentAudit?: () => Promise<EnvironmentAuditReport>;
+  getOtlpStatus?: () => Promise<OtlpReceiverStatus>;
 };
 
 declare global {

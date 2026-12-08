@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "main": "out/main/main.js",
+  "bin": {
+    "codepal": "scripts/codepal-cli.mjs"
+  },
   "description": "Friendly desktop companion for monitoring IDE and AI coding tasks.",
   "license": "MIT",
   "author": "shamcleren",
@@ -28,6 +31,8 @@
     "test:e2e": "npm run build && playwright test -c playwright.e2e.config.ts",
     "promo:capture": "node scripts/capture-promo-assets.mjs",
     "pricing:check": "vitest run src/main/pricing/modelPricingCatalog.test.ts",
+    "verify:gate": "node scripts/verify-gate.mjs",
+    "release:cut": "node scripts/release-cut.mjs",
     "test:watch": "vitest",
     "lint": "eslint . --ext .ts,.tsx"
   },

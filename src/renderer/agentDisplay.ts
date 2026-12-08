@@ -7,6 +7,8 @@ const KNOWN_TOOLS: Record<string, { label: string }> = {
   pycharm: { label: "PyCharm" },
   codebuddy: { label: "CodeBuddy" },
   antigravity: { label: "Antigravity" },
+  opencode: { label: "OpenCode" },
+  gemini: { label: "Gemini CLI" },
 };
 
 export function toolDisplay(tool: string): { key: string; label: string } {

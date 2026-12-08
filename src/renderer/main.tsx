@@ -1,9 +1,13 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { TrayPopover } from "./components/TrayPopover";
 import "./styles.css";
 import "./workspace.css";
 
 const el = document.getElementById("root");
 if (el) {
-  createRoot(el).render(<App />);
+  const isPopover =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("mode") === "popover";
+  createRoot(el).render(isPopover ? <TrayPopover /> : <App />);
 }

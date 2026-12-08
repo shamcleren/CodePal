@@ -6,6 +6,7 @@ import {
   QUOTA_SAMPLE_RETENTION_MS, quotaSamplesFromReading,
 } from "../../shared/accountQuotaTypes";
 import type {
+  AccountQuotaAlert,
   AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, AccountQuotaSample,
 } from "../../shared/accountQuotaTypes";
 import { readAntigravityQuota, readCodexQuota, readCursorQuota, type CursorQuotaResult } from "./accountQuotaCli";
@@ -43,6 +44,8 @@ export function registerAccountQuotaIpc(options: {
   preferencesPath: string;
   locale: () => "zh-CN" | "en";
   onMenuQuotaChange: (display: ReturnType<typeof formatQuotaMenu>) => void;
+  readClaudeQuota?: () => Promise<AccountQuotaReading> | AccountQuotaReading;
+  onQuotaAlert?: (alert: AccountQuotaAlert) => void;
   history?: {
     record: (samples: AccountQuotaSample[]) => void;
     read: (startMs: number, endMs: number) => AccountQuotaHistory;
@@ -53,6 +56,8 @@ export function registerAccountQuotaIpc(options: {
   let menuStarted = false;
   const cached: Partial<Record<AccountQuotaProvider, CachedQuota>> = {};
   const pending: Partial<Record<AccountQuotaProvider, Promise<AccountQuotaReading>>> = {};
+  const lastWindowPercent = new Map<string, number>();
+  const alertedCycleLow = new Set<string>();
   let selections: AccountQuotaMenuItem[] = [];
   let refreshMinutes = DEFAULT_QUOTA_REFRESH_MINUTES;
   const cursorWorkspace = join(dirname(options.preferencesPath), "cursor-quota-workspace");
@@ -75,9 +80,58 @@ export function registerAccountQuotaIpc(options: {
   } catch { /* no stored pins */ }
 
   const readers: Record<AccountQuotaProvider, () => Promise<CursorQuotaResult>> = {
-    codex: readCodexQuota, antigravity: readAntigravityQuota,
+    codex: readCodexQuota,
+    antigravity: readAntigravityQuota,
     cursor: () => readCursorQuota(cursorWorkspace, cursorController.signal),
+    claude: async () => (options.readClaudeQuota ? await options.readClaudeQuota() : { status: "unavailable", windows: [] }),
   };
+
+  function checkQuotaAlerts(provider: AccountQuotaProvider, reading: AccountQuotaReading) {
+    if (reading.status !== "ready" || !options.onQuotaAlert) return;
+    const now = Date.now();
+    for (const row of reading.windows) {
+      if (!Number.isFinite(row.remainingPercent)) continue;
+      if (row.resetAt !== undefined && row.resetAt <= now) continue;
+      const key = `${provider}:${row.id}`;
+      const prev = lastWindowPercent.get(key);
+      const curr = Math.min(100, Math.max(0, row.remainingPercent));
+      lastWindowPercent.set(key, curr);
+      if (prev === undefined) continue;
+
+      if (prev >= 20 && curr < 20 && !alertedCycleLow.has(key)) {
+        alertedCycleLow.add(key);
+        options.onQuotaAlert({
+          kind: "low",
+          provider,
+          windowId: row.id,
+          label: row.label,
+          remainingPercent: curr,
+          resetAt: row.resetAt,
+        });
+      } else if (prev < 50 && curr >= 95) {
+        alertedCycleLow.delete(key);
+        options.onQuotaAlert({
+          kind: "reset",
+          provider,
+          windowId: row.id,
+          label: row.label,
+          remainingPercent: curr,
+          resetAt: row.resetAt,
+        });
+      } else if (curr >= 30) {
+        alertedCycleLow.delete(key);
+      }
+    }
+  }
+
+  function recordSamples(provider: AccountQuotaProvider, data: AccountQuotaReading, receivedAt: number) {
+    try {
+      const samples = quotaSamplesFromReading(provider, data, receivedAt);
+      if (samples.length > 0) options.history?.record(samples);
+    } catch (error) {
+      console.warn("[CodePal Quota] could not record quota trend:", error instanceof Error ? error.message : String(error));
+    }
+  }
 
   function menuDisplay() {
     const readings = Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((provider) => [provider, visibleReading(cached[provider])]));
@@ -112,12 +166,8 @@ export function registerAccountQuotaIpc(options: {
           }
         }
         cached[provider] = { data, receivedAt, accountKey, historyUntil };
-        try {
-          const samples = quotaSamplesFromReading(provider, data, receivedAt);
-          if (samples.length > 0) options.history?.record(samples);
-        } catch (error) {
-          console.warn("[CodePal Quota] could not record quota trend:", error instanceof Error ? error.message : String(error));
-        }
+        recordSamples(provider, data, receivedAt);
+        checkQuotaAlerts(provider, data);
         if (provider === "cursor") {
           clearTimeout(cursorExpiryTimer);
           if (menuStarted && data.staleUntil !== undefined) {
@@ -202,5 +252,17 @@ export function registerAccountQuotaIpc(options: {
   return {
     startMenu() { menuStarted = true; scheduleMenu(); },
     stopMenu() { menuStarted = false; scheduleMenu(); clearTimeout(cursorExpiryTimer); cursorController.abort(); },
+    ingestExternalReading(provider: AccountQuotaProvider, reading: AccountQuotaReading) {
+      const receivedAt = reading.checkedAt ?? Date.now();
+      cached[provider] = { data: reading, receivedAt };
+      recordSamples(provider, reading, receivedAt);
+      checkQuotaAlerts(provider, reading);
+      publishMenu();
+    },
+    getLatestReadings(): Partial<AccountQuotaOverview> {
+      return Object.fromEntries(
+        ACCOUNT_QUOTA_PROVIDERS.map((provider) => [provider, visibleReading(cached[provider])]),
+      ) as Partial<AccountQuotaOverview>;
+    },
   };
 }

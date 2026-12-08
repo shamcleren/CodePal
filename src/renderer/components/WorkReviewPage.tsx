@@ -7,8 +7,10 @@ import {
   type WorkReviewRangeDays,
 } from "../projectViewPreferences";
 import type { SessionHistorySummary } from "../../shared/historyTypes";
+import type { ProjectDailyGitActivity } from "../../shared/gitContextTypes";
 import type { TokenTrendPoint } from "../../shared/analyticsTypes";
 import type { ModelPricing, UsageOverview } from "../../shared/usageTypes";
+import { buildWorkReviewMarkdown } from "../../shared/workReviewExport";
 import {
   UNKNOWN_PROJECT_PATH,
   isUnknownProjectPath,
@@ -22,6 +24,7 @@ type WorkReviewPageProps = {
   usageOverview?: UsageOverview | null;
   tokenTrendPoints?: TokenTrendPoint[];
   pricing?: ModelPricing[];
+  homeDir?: string;
   now?: number;
   onFocusSession?: (sessionId: string) => void;
 };
@@ -166,13 +169,16 @@ function visibleReviewItemsForProject(
 function EntryList({
   items,
   emptyLabel,
+  gitByProject,
   onFocusSession,
 }: {
   items: DailyWorkReviewEntry[];
   emptyLabel: string;
+  gitByProject?: ReadonlyMap<string, ProjectDailyGitActivity>;
   onFocusSession?: (sessionId: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const zh = locale.startsWith("zh");
   const [collapsedProjectKeys, setCollapsedProjectKeys] = useState<Set<string>>(() => new Set());
   const [expandedProjectItemKeys, setExpandedProjectItemKeys] = useState<Set<string>>(
     () => new Set(),
@@ -201,6 +207,7 @@ function EntryList({
         const visibleItems = visibleReviewItemsForProject(group.items, itemsExpanded);
         const hiddenItemCount = group.items.length - visibleItems.length;
         const contentId = projectContentId("work-review-project", group.key);
+        const gitStat = group.path ? gitByProject?.get(group.path.replace(/\/+$/, "")) : undefined;
 
         return (
           <section
@@ -225,6 +232,16 @@ function EntryList({
                 <span className="work-review__project-name">{group.name}</span>
                 <strong>{group.items.length}</strong>
               </button>
+              {gitStat ? (
+                <span
+                  className="work-review__git-pill"
+                  title={gitStat.latestSubjects.join("\n")}
+                >
+                  {zh
+                    ? `${gitStat.commitCount} 次提交 · ${gitStat.filesChanged} 文件 · +${gitStat.insertions}/-${gitStat.deletions}`
+                    : `${gitStat.commitCount} commit${gitStat.commitCount === 1 ? "" : "s"} · ${gitStat.filesChanged} files · +${gitStat.insertions}/-${gitStat.deletions}`}
+                </span>
+              ) : null}
             </div>
             {!projectCollapsed ? (
               <div id={contentId} className="work-review__project-items">
@@ -348,15 +365,20 @@ export function WorkReviewPage({
   usageOverview,
   tokenTrendPoints,
   pricing,
+  homeDir,
   now,
   onFocusSession,
 }: WorkReviewPageProps) {
   const { t, locale } = useI18n();
+  const zh = locale.startsWith("zh");
   const liveClockEnabled = shouldUseWorkReviewLiveClock(sessions, historySessions);
   const reviewNow = useWorkReviewNow(now, liveClockEnabled);
   const [rangeDays, setRangeDays] = useState<WorkReviewRangeDays>(
     () => readWorkReviewPagePreferences().rangeDays,
   );
+  const [gitActivity, setGitActivity] = useState<ProjectDailyGitActivity[]>([]);
+  const [redactExport, setRedactExport] = useState(true);
+  const [copiedMode, setCopiedMode] = useState<"day" | "range" | null>(null);
   const reviewSources = useMemo(() => [...historySessions, ...sessions], [historySessions, sessions]);
   useEffect(() => {
     writeWorkReviewPagePreferences({ rangeDays });
@@ -375,6 +397,56 @@ export function WorkReviewPage({
   );
   const [selectedKey, setSelectedKey] = useState<string | null>(days[0]?.key ?? null);
   const selected = days.find((day) => day.key === selectedKey) ?? days[0] ?? null;
+  const projectPathsKey = useMemo(() => {
+    const paths = new Set<string>();
+    for (const day of days) {
+      for (const entry of day.entries) {
+        const clean = entry.projectPath?.trim().replace(/\/+$/, "");
+        if (clean && !isUnknownProjectPath(clean)) paths.add(clean);
+      }
+    }
+    return [...paths].sort().join("\n");
+  }, [days]);
+  useEffect(() => {
+    const fetcher = typeof window !== "undefined" ? window.codepal?.getProjectDailyGitActivity : undefined;
+    if (!fetcher || !projectPathsKey) {
+      setGitActivity([]);
+      return;
+    }
+    let active = true;
+    const endMs = Date.now();
+    const startMs = endMs - rangeDays * 24 * 60 * 60_000;
+    void fetcher(projectPathsKey.split("\n"), startMs, endMs)
+      .then((rows) => { if (active) setGitActivity(rows); })
+      .catch(() => { if (active) setGitActivity([]); });
+    return () => { active = false; };
+  }, [projectPathsKey, rangeDays]);
+
+  const selectedDayGitByProject = useMemo(() => {
+    const map = new Map<string, ProjectDailyGitActivity>();
+    if (!selected) return map;
+    for (const row of gitActivity) {
+      if (row.dayKey === selected.key) {
+        map.set(row.projectPath.replace(/\/+$/, ""), row);
+      }
+    }
+    return map;
+  }, [gitActivity, selected]);
+
+  async function copyExport(mode: "day" | "range") {
+    if (!selected || !window.codepal?.writeClipboardText) return;
+    const markdown = buildWorkReviewMarkdown({
+      days: mode === "day" ? [selected] : days,
+      mode,
+      gitActivity,
+      redactSensitive: redactExport,
+      homeDir,
+      locale,
+    });
+    await window.codepal.writeClipboardText(markdown);
+    setCopiedMode(mode);
+    window.setTimeout(() => setCopiedMode(null), 1500);
+  }
   const hasHistoricalUsage = (tokenTrendPoints?.length ?? 0) > 0;
   const hasLiveUsage = (usageOverview?.sessions.length ?? 0) > 0;
 
@@ -446,7 +518,37 @@ export function WorkReviewPage({
           </header>
 
           <div className="work-review__digest">
-            <div className="work-review__digest-title">{t("workReview.todaySummary")}</div>
+            <div className="work-review__digest-head">
+              <div className="work-review__digest-title">{t("workReview.todaySummary")}</div>
+              <div className="work-review__export-bar">
+                <label className="work-review__redact-toggle">
+                  <input
+                    type="checkbox"
+                    checked={redactExport}
+                    onChange={(event) => setRedactExport(event.target.checked)}
+                  />
+                  <span>{zh ? "脱敏" : "Redact"}</span>
+                </label>
+                <button
+                  type="button"
+                  className="work-review__export-btn"
+                  onClick={() => void copyExport("day")}
+                >
+                  {copiedMode === "day"
+                    ? (zh ? "已复制日报" : "Standup copied")
+                    : (zh ? "复制日报" : "Copy standup")}
+                </button>
+                <button
+                  type="button"
+                  className="work-review__export-btn"
+                  onClick={() => void copyExport("range")}
+                >
+                  {copiedMode === "range"
+                    ? (zh ? "已复制汇总" : "Summary copied")
+                    : (zh ? "复制周期汇总" : "Copy range summary")}
+                </button>
+              </div>
+            </div>
             <p>{selected.summaryText}</p>
             <div className="work-review__coverage" aria-label={t("workReview.coverage.label")}>
               <span className="work-review__coverage-label">{t("workReview.coverage.label")}</span>
@@ -470,6 +572,7 @@ export function WorkReviewPage({
             <EntryList
               items={selected.entries}
               emptyLabel={t("workReview.emptyItems")}
+              gitByProject={selectedDayGitByProject}
               onFocusSession={onFocusSession}
             />
           </section>

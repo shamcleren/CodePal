@@ -18,6 +18,8 @@ import { normalizeAppPath } from "./hook/commandBuilder";
 import { HOOK_CLI_NOT_HOOK_MODE, runHookCli } from "./hook/runHookCli";
 import { lineToSessionEvent, lineToUsageSnapshot } from "./ingress/hookIngress";
 import { createIntegrationService } from "./integrations/integrationService";
+import { auditAgentEnvironment } from "./integrations/environmentAuditService";
+import { createOtlpReceiver } from "./otel/otlpReceiver";
 import { ensureAgentWrapperFiles } from "./integrations/agentWrappers";
 import { createIpcHub } from "./ipc/ipcHub";
 import { startTcpListener } from "./ipc/startTcpListener";
@@ -28,7 +30,16 @@ import { analyzeSessionActivity } from "./history/sessionActivityAnalysis";
 import { createSessionStore } from "./session/sessionStore";
 import { startSessionWatchers } from "./sessionWatchersBootstrap";
 import { createQuotaTrayIcon, createTray } from "./tray/createTray";
+import {
+  formatTraySessionTitle,
+  formatTraySessionTooltipLine,
+  summarizeTraySessions,
+} from "./tray/trayStatusTitle";
 import { createFloatingWindow } from "./window/createFloatingWindow";
+import {
+  createTrayPopoverWindow,
+  positionTrayPopoverWindow,
+} from "./window/createTrayPopoverWindow";
 import { shouldApplyHistorySettingsAtRuntime } from "./settings/settingsChange";
 import type { SessionRecord } from "../shared/sessionTypes";
 import {
@@ -43,6 +54,7 @@ import { createUsageSnapshotCache, hydrateUsageStoreFromCache } from "./usage/us
 import { tokenUsageWriteFromUsageSnapshot } from "./usage/usageSnapshotTokenUsage";
 import { createUsageStore } from "./usage/usageStore";
 import { registerAccountQuotaIpc } from "./usage/accountQuotaRuntime";
+import { claudeSnapshotToAccountQuotaReading } from "./usage/claudeAccountQuota";
 import {
   scheduleMacShipItKickstart,
   schedulePendingMacShipItKickstart,
@@ -68,6 +80,7 @@ import { createNotificationService } from "./notification/notificationService";
 import type { NotificationService } from "./notification/notificationService";
 import { syncModelPricingFromRemote } from "./pricing/modelPricingSync";
 import { createSessionJumpService } from "./jump/sessionJumpService";
+import { createGitContextService } from "./git/gitContextService";
 import { createTerminalTextSender } from "./terminal/terminalTextSender";
 import { createActionBroker } from "./session/actionBroker";
 import { resolveSessionCapabilities } from "../shared/capabilityResolver";
@@ -78,6 +91,7 @@ import {
 
 let notificationServiceRef: NotificationService | null = null;
 const sessionJumpService = createSessionJumpService();
+const gitContextService = createGitContextService();
 const terminalTextSender = createTerminalTextSender();
 const sessionStore = createSessionStore({
   onStatusChange: (change) => {
@@ -103,11 +117,17 @@ if (requestedHomeDir) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let trayPopoverWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let trayQuotaImageKey = "[]";
+let traySessionTitle = "";
+let latestQuotaTooltip = "CodePal";
+let latestSessionTooltipLine: string | null = null;
+let trayLocale: "zh-CN" | "en" = "en";
 let accountQuotaRuntime: ReturnType<typeof registerAccountQuotaIpc> | undefined;
 let pendingExpirySweepTimer: ReturnType<typeof setInterval> | null = null;
 let sessionWatchers: ReturnType<typeof startSessionWatchers> | null = null;
+let otlpReceiver: ReturnType<typeof createOtlpReceiver> | null = null;
 let historyStore: ReturnType<typeof createAppHistoryStore> | null = null;
 let historyWriter: ReturnType<typeof createDeferredHistoryWriter> | null = null;
 let usageBackfillAbortController: AbortController | null = null;
@@ -128,9 +148,28 @@ function resolveHookScriptsRoot() {
   return app.getAppPath();
 }
 
+function syncTrayTooltip() {
+  if (!tray || tray.isDestroyed()) return;
+  const parts = [latestSessionTooltipLine, latestQuotaTooltip && latestQuotaTooltip !== "CodePal" ? latestQuotaTooltip : null]
+    .filter((item): item is string => Boolean(item));
+  tray.setToolTip(parts.length > 0 ? parts.join("\n\n") : "CodePal");
+}
+
+function updateTraySessionIndicator(sessions: SessionRecord[]) {
+  if (!tray || tray.isDestroyed()) return;
+  const summary = summarizeTraySessions(sessions);
+  latestSessionTooltipLine = formatTraySessionTooltipLine(summary, trayLocale);
+  if (process.platform === "darwin") {
+    const nextTitle = formatTraySessionTitle(summary);
+    if (nextTitle !== traySessionTitle) {
+      tray.setTitle(nextTitle, { fontType: "monospacedDigit" });
+      traySessionTitle = nextTitle;
+    }
+  }
+  syncTrayTooltip();
+}
+
 function broadcastSessions() {
-  const win = mainWindow;
-  if (!win || win.isDestroyed()) return;
   const payload: SessionRecord[] = sessionStore.getSessions();
   if (debugCodex) {
     console.log(
@@ -139,16 +178,27 @@ function broadcastSessions() {
       payload.map((session) => `${session.tool}:${session.status}:${session.id}`),
     );
   }
-  win.webContents.send("codepal:sessions", payload);
+  updateTraySessionIndicator(payload);
+  const win = mainWindow;
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("codepal:sessions", payload);
+  }
+  if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
+    trayPopoverWindow.webContents.send("codepal:sessions", payload);
+  }
 }
 
 const sessionBroadcastScheduler = createSessionBroadcastScheduler(broadcastSessions, 50);
 
 function broadcastUsageOverview() {
-  const win = mainWindow;
-  if (!win || win.isDestroyed()) return;
   const payload = usageOverviewForRenderer(historyStore);
-  win.webContents.send("codepal:usage-overview", payload);
+  const win = mainWindow;
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("codepal:usage-overview", payload);
+  }
+  if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
+    trayPopoverWindow.webContents.send("codepal:usage-overview", payload);
+  }
 }
 
 function usageOverviewForRenderer(currentHistoryStore: ReturnType<typeof createAppHistoryStore> | null) {
@@ -226,6 +276,7 @@ function wireActionResponseIpc(
   integrationService: ReturnType<typeof createIntegrationService>,
   updateService: ReturnType<typeof createUpdateService>,
   currentHistoryStore: ReturnType<typeof createAppHistoryStore> | null,
+  usageSnapshotCache?: ReturnType<typeof createUsageSnapshotCache>,
 ) {
   ipcMain.handle("codepal:get-sessions", () => {
     const sessions = sessionStore.getSessions();
@@ -244,9 +295,51 @@ function wireActionResponseIpc(
     sessionBroadcastScheduler.request();
     return sessions;
   });
+  ipcMain.handle("codepal:get-project-git-statuses", (_event, projectPaths: unknown) => {
+    const safePaths = Array.isArray(projectPaths)
+      ? projectPaths.filter((item): item is string => typeof item === "string")
+      : [];
+    return gitContextService.getProjectGitStatuses(safePaths);
+  });
+  ipcMain.handle(
+    "codepal:get-project-daily-git-activity",
+    (_event, projectPaths: unknown, startMs: unknown, endMs: unknown) => {
+      const safePaths = Array.isArray(projectPaths)
+        ? projectPaths.filter((item): item is string => typeof item === "string")
+        : [];
+      if (
+        typeof startMs !== "number" ||
+        typeof endMs !== "number" ||
+        !Number.isFinite(startMs) ||
+        !Number.isFinite(endMs) ||
+        endMs < startMs
+      ) {
+        return [];
+      }
+      return gitContextService.getProjectDailyGitActivity(safePaths, startMs, endMs);
+    },
+  );
   accountQuotaRuntime = registerAccountQuotaIpc({
     preferencesPath: path.join(app.getPath("userData"), "quota-menu-pins.json"),
     locale: () => resolveReportLocale(settingsService.getSettings().locale, app.getLocale()),
+    readClaudeQuota: () => {
+      const liveClaude = usageStore
+        .getOverview()
+        .sessions.find((session) => session.agent === "claude" && session.rateLimit);
+      if (liveClaude?.rateLimit) {
+        return claudeSnapshotToAccountQuotaReading({
+          agent: "claude",
+          sessionId: liveClaude.sessionId,
+          source: "statusline-derived",
+          updatedAt: liveClaude.updatedAt,
+          rateLimit: liveClaude.rateLimit,
+        });
+      }
+      return claudeSnapshotToAccountQuotaReading(usageSnapshotCache?.loadClaudeRateLimitSnapshot());
+    },
+    onQuotaAlert: (alert) => {
+      notificationServiceRef?.onQuotaAlert?.(alert);
+    },
     history: {
       record: (samples) => {
         if (currentHistoryStore && settingsService.getSettings().history.persistenceEnabled) {
@@ -262,6 +355,9 @@ function wireActionResponseIpc(
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("codepal:quota-menu-display", display);
       }
+      if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
+        trayPopoverWindow.webContents.send("codepal:quota-menu-display", display);
+      }
       if (!tray || tray.isDestroyed()) return;
       const { groups, tooltip } = display;
       if (process.platform === "darwin") {
@@ -271,8 +367,37 @@ function wireActionResponseIpc(
           trayQuotaImageKey = key;
         }
       }
-      tray.setToolTip(tooltip);
+      latestQuotaTooltip = tooltip;
+      syncTrayTooltip();
     },
+  });
+  ipcMain.handle("codepal:open-main-workspace", (_event, payload: unknown) => {
+    if (trayPopoverWindow && !trayPopoverWindow.isDestroyed() && trayPopoverWindow.isVisible()) {
+      trayPopoverWindow.hide();
+    }
+    const target = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+    const next = getOrCreateMainWindow();
+    if (next.isMinimized()) {
+      next.restore();
+    }
+    if (!next.isVisible()) {
+      next.show();
+    }
+    next.focus();
+    const deliver = () => {
+      if (target.openSettings === true) {
+        next.webContents.send("codepal:open-settings");
+      } else if (typeof target.sessionId === "string" && target.sessionId) {
+        next.webContents.send("codepal:focus-session", target.sessionId);
+      } else if (typeof target.view === "string" && target.view) {
+        next.webContents.send("codepal:navigate-view", target.view);
+      }
+    };
+    if (next.webContents.isLoading()) {
+      next.webContents.once("did-finish-load", deliver);
+    } else {
+      deliver();
+    }
   });
   ipcMain.handle("codepal:get-usage-overview", () => {
     return usageOverviewForRenderer(currentHistoryStore);
@@ -375,10 +500,44 @@ function wireActionResponseIpc(
     if (!currentHistoryStore) return;
     currentHistoryStore.upsertModelPricing(pricing);
   });
+  ipcMain.handle("codepal:get-environment-audit", () => {
+    const auditHomeDir = process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home");
+    return auditAgentEnvironment({ homeDir: auditHomeDir });
+  });
+  ipcMain.handle("codepal:get-otlp-status", () => {
+    const cfg = settingsService.getSettings().otlpReceiver;
+    return (
+      otlpReceiver?.getStatus() ?? {
+        enabled: cfg.enabled,
+        listening: false,
+        endpoint: `http://127.0.0.1:${cfg.port}`,
+        port: cfg.port,
+        acceptedSpans: 0,
+        acceptedLogs: 0,
+        acceptedMetrics: 0,
+      }
+    );
+  });
   ipcMain.handle("codepal:get-session-stats", (_event, startMs: number, endMs: number) => {
     if (!currentHistoryStore) return [];
     return currentHistoryStore.getSessionStats(startMs, endMs);
   });
+  ipcMain.handle(
+    "codepal:get-tool-observability",
+    (_event, startMs: unknown, endMs: unknown, filters?: { agent?: string; projectPath?: string }) => {
+      if (
+        !currentHistoryStore ||
+        typeof startMs !== "number" ||
+        typeof endMs !== "number" ||
+        !Number.isFinite(startMs) ||
+        !Number.isFinite(endMs) ||
+        endMs < startMs
+      ) {
+        return { totalCalls: 0, totalErrors: 0, mcpCalls: 0, mcpErrors: 0, tools: [] };
+      }
+      return currentHistoryStore.getGlobalToolObservability(startMs, endMs, filters ?? {});
+    },
+  );
   ipcMain.handle("codepal:generate-html-report", (_event, startMs: number, endMs: number, reportOptions?: import("../main/report/generateHtmlReport").ReportRedactionOptions) => {
     if (!currentHistoryStore) return "";
     const startDate = new Date(startMs).toISOString().slice(0, 10);
@@ -459,14 +618,23 @@ function wireActionResponseIpc(
     return settings;
   });
   ipcMain.handle("codepal:get-app-settings-path", () => settingsService.filePath);
-  ipcMain.handle("codepal:update-app-settings", (_event, payload: unknown) => {
+  ipcMain.handle("codepal:update-app-settings", async (_event, payload: unknown) => {
     const previousSettings = settingsService.getSettings();
     const settings = settingsService.updateSettings((payload ?? {}) as AppSettingsPatch);
+    trayLocale = resolveReportLocale(settings.locale, app.getLocale());
+    updateTraySessionIndicator(sessionStore.getSessions());
     if (
       currentHistoryStore &&
       shouldApplyHistorySettingsAtRuntime(previousSettings, settings)
     ) {
       applyHistorySettingsAtRuntimeSafely(currentHistoryStore, settings);
+    }
+    if (
+      otlpReceiver &&
+      (previousSettings.otlpReceiver.enabled !== settings.otlpReceiver.enabled ||
+        previousSettings.otlpReceiver.port !== settings.otlpReceiver.port)
+    ) {
+      await otlpReceiver.applyConfig(settings.otlpReceiver);
     }
     return settings;
   });
@@ -885,6 +1053,10 @@ async function wireIpcHub(
           usageSnapshot.rateLimit
         ) {
           usageSnapshotCache?.saveClaudeRateLimitSnapshot(usageSnapshot);
+          const claudeReading = claudeSnapshotToAccountQuotaReading(usageSnapshot);
+          if (claudeReading.status === "ready") {
+            accountQuotaRuntime?.ingestExternalReading("claude", claudeReading);
+          }
         }
         broadcastUsageOverview();
       }
@@ -1041,6 +1213,10 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
       historyStore?.close();
       historyStore = null;
 
+      if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
+        trayPopoverWindow.destroy();
+      }
+      trayPopoverWindow = null;
       if (tray && !tray.isDestroyed()) {
         tray.destroy();
       }
@@ -1190,6 +1366,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         integrationService,
         updateService,
         historyStore,
+        usageSnapshotCache,
       );
       const ipcResult = await wireIpcHub(
         integrationService,
@@ -1244,6 +1421,44 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
             }
           : undefined,
       });
+      otlpReceiver = createOtlpReceiver({
+        onSignal: (signal) => {
+          for (const event of signal.events) {
+            sessionStore.applyEvent(event);
+            integrationService.recordEvent(event.tool, event.status, event.timestamp);
+            if (historyWriter) {
+              queueAcceptedSessionEventWrite({
+                historyWriter,
+                event,
+                session: sessionStore.getSession(event.sessionId) ?? undefined,
+                persistenceEnabled: settingsService.getSettings().history.persistenceEnabled,
+              });
+            }
+          }
+          if (signal.events.length > 0) {
+            sessionBroadcastScheduler.request();
+          }
+          for (const snapshot of signal.usageSnapshots) {
+            usageStore.applySnapshot(snapshot);
+          }
+          for (const write of signal.tokenWrites) {
+            if (!historyStore) continue;
+            try {
+              historyStore.writeTokenUsage(write);
+            } catch (error) {
+              console.error("[CodePal OTLP] Failed to persist token usage:", (error as Error).message);
+            }
+          }
+          if (signal.usageSnapshots.length > 0 || signal.tokenWrites.length > 0) {
+            broadcastUsageOverview();
+          }
+        },
+      });
+      await otlpReceiver.applyConfig(appSettings.otlpReceiver);
+      app.once("before-quit", () => {
+        void otlpReceiver?.stop();
+      });
+
       broadcastUsageOverview();
       const win = getOrCreateMainWindow();
       win.webContents.once("dom-ready", () => {
@@ -1259,6 +1474,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
       });
       app.once("before-quit", updateService.stopAutomaticChecks);
       updateService.initialize();
+      trayLocale = resolveReportLocale(appSettings.locale, app.getLocale());
       tray = createTray({
         onOpenMain: () => {
           const next = getOrCreateMainWindow();
@@ -1275,7 +1491,24 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
           next.focus();
           next.webContents.send("codepal:open-settings");
         },
+        onTogglePopover: (bounds) => {
+          if (silentE2E) return;
+          if (trayPopoverWindow && !trayPopoverWindow.isDestroyed() && trayPopoverWindow.isVisible()) {
+            trayPopoverWindow.hide();
+            return;
+          }
+          if (!trayPopoverWindow || trayPopoverWindow.isDestroyed()) {
+            trayPopoverWindow = createTrayPopoverWindow();
+            trayPopoverWindow.on("closed", () => {
+              trayPopoverWindow = null;
+            });
+          }
+          positionTrayPopoverWindow(trayPopoverWindow, bounds);
+          trayPopoverWindow.show();
+          trayPopoverWindow.focus();
+        },
       });
+      updateTraySessionIndicator(sessionStore.getSessions());
       accountQuotaRuntime?.startMenu();
 
       pendingExpirySweepTimer = setInterval(sweepExpiredPendingActions, 1_000);

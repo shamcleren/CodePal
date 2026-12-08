@@ -53,6 +53,7 @@ export type NotificationSettings = {
   waiting: boolean;
   error: boolean;
   resumed: boolean;
+  quotaAlerts?: boolean;
 };
 
 export type ReportSettings = {
@@ -64,6 +65,23 @@ export type ReportSettings = {
 
 export type PricingSettings = {
   remoteUrl: string;
+};
+
+export type OtlpReceiverSettings = {
+  enabled: boolean;
+  port: number;
+};
+
+export type OtlpReceiverStatus = {
+  enabled: boolean;
+  listening: boolean;
+  endpoint: string;
+  port: number;
+  acceptedSpans: number;
+  acceptedLogs: number;
+  acceptedMetrics: number;
+  lastEventAt?: number;
+  error?: string;
 };
 
 export type ProviderGatewayAuthScheme = "bearer";
@@ -97,6 +115,7 @@ export type AppSettings = {
   notifications: NotificationSettings;
   reports: ReportSettings;
   pricing: PricingSettings;
+  otlpReceiver: OtlpReceiverSettings;
   providerGateway: ProviderGatewaySettings;
   codebuddy: CodeBuddySettings;
 };
@@ -109,6 +128,7 @@ export type AppSettingsPatch = {
   notifications?: Partial<NotificationSettings>;
   reports?: Partial<ReportSettings>;
   pricing?: Partial<PricingSettings>;
+  otlpReceiver?: Partial<OtlpReceiverSettings>;
   providerGateway?: Partial<ProviderGatewaySettings>;
   codebuddy?: Partial<Pick<CodeBuddySettings, "refreshIntervalMinutes">> & {
     code?: Partial<CodeBuddyEndpointSettings>;
@@ -225,6 +245,7 @@ export const defaultNotificationSettings: NotificationSettings = {
   waiting: true,
   error: true,
   resumed: true,
+  quotaAlerts: true,
 };
 
 export const defaultReportSettings: ReportSettings = {
@@ -234,6 +255,13 @@ export const defaultReportSettings: ReportSettings = {
 
 export const defaultPricingSettings: PricingSettings = {
   remoteUrl: DEFAULT_MODEL_PRICING_REMOTE_URL,
+};
+
+export const DEFAULT_OTLP_RECEIVER_PORT = 43180;
+
+export const defaultOtlpReceiverSettings: OtlpReceiverSettings = {
+  enabled: false,
+  port: DEFAULT_OTLP_RECEIVER_PORT,
 };
 
 export const defaultProviderGatewaySettings: ProviderGatewaySettings = {
@@ -403,6 +431,7 @@ export const defaultAppSettings: AppSettings = {
   notifications: { ...defaultNotificationSettings },
   reports: { ...defaultReportSettings },
   pricing: { ...defaultPricingSettings },
+  otlpReceiver: { ...defaultOtlpReceiverSettings },
   providerGateway: defaultProviderGatewaySettings,
   codebuddy: {
     refreshIntervalMinutes: DEFAULT_CODEBUDDY_QUOTA_REFRESH_INTERVAL_MINUTES,
@@ -442,6 +471,9 @@ export function cloneAppSettings(settings: AppSettings): AppSettings {
     },
     pricing: {
       ...settings.pricing,
+    },
+    otlpReceiver: {
+      ...settings.otlpReceiver,
     },
     providerGateway: {
       ...settings.providerGateway,
@@ -654,6 +686,7 @@ function normalizeNotificationSettings(value: unknown): NotificationSettings {
     waiting: typeof candidate.waiting === "boolean" ? candidate.waiting : defaultNotificationSettings.waiting,
     error: typeof candidate.error === "boolean" ? candidate.error : defaultNotificationSettings.error,
     resumed: typeof candidate.resumed === "boolean" ? candidate.resumed : defaultNotificationSettings.resumed,
+    quotaAlerts: typeof candidate.quotaAlerts === "boolean" ? candidate.quotaAlerts : defaultNotificationSettings.quotaAlerts,
   };
 }
 
@@ -874,6 +907,29 @@ export function normalizeCodeBuddyEndpointSettings(
   };
 }
 
+function normalizeOtlpReceiverSettings(value: unknown): OtlpReceiverSettings {
+  const candidate = asRecord(value);
+  if (!candidate) {
+    return { ...defaultOtlpReceiverSettings };
+  }
+  const rawPort = typeof candidate.port === "number"
+    ? candidate.port
+    : typeof candidate.port === "string"
+      ? Number(candidate.port)
+      : NaN;
+  const port =
+    Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535
+      ? rawPort
+      : defaultOtlpReceiverSettings.port;
+  return {
+    enabled:
+      typeof candidate.enabled === "boolean"
+        ? candidate.enabled
+        : defaultOtlpReceiverSettings.enabled,
+    port,
+  };
+}
+
 export function normalizeAppSettings(value: unknown): AppSettings {
   const candidate = asRecord(value);
   if (!candidate) {
@@ -885,6 +941,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
   const notifications = normalizeNotificationSettings(candidate.notifications);
   const reports = normalizeReportSettings(candidate.reports);
   const pricing = normalizePricingSettings(candidate.pricing);
+  const otlpReceiver = normalizeOtlpReceiverSettings(candidate.otlpReceiver);
   const providerGateway = normalizeProviderGatewaySettings(candidate.providerGateway);
   const codebuddy = asRecord(candidate.codebuddy);
 
@@ -896,6 +953,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     notifications,
     reports,
     pricing,
+    otlpReceiver,
     providerGateway,
     codebuddy: {
       refreshIntervalMinutes: normalizeCodeBuddyRefreshIntervalMinutes(
@@ -936,6 +994,10 @@ export function mergeAppSettings(
     pricing: {
       ...current.pricing,
       ...(incoming.pricing ?? {}),
+    },
+    otlpReceiver: {
+      ...current.otlpReceiver,
+      ...(incoming.otlpReceiver ?? {}),
     },
     providerGateway: {
       ...current.providerGateway,

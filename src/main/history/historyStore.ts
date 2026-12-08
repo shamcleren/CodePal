@@ -3,15 +3,18 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { HistoryRetentionPreset } from "../../shared/appSettings";
-import { SESSION_RANK_PAGE_SIZE, type RankedUsageSession, type SessionRankOrder, type SessionRankPage } from "../../shared/sessionAnalysisTypes";
+import { SESSION_RANK_PAGE_SIZE, type GlobalToolObservability, type RankedUsageSession, type SessionRankOrder, type SessionRankPage } from "../../shared/sessionAnalysisTypes";
 import { analyzeSessionActivity, type AnalysisEvent, type AnalysisGeneration } from "./sessionActivityAnalysis";
+import { aggregateGlobalToolObservability, type GlobalToolEvent } from "./globalToolObservability";
 import type { TokenTrendGranularity, TokenTrendPoint } from "../../shared/analyticsTypes";
 import type {
   HistoryDiagnostics,
   SessionHistoryPage,
   SessionHistoryPageRequest,
+  SessionMemorySearchHit,
   UserPromptSummary,
 } from "../../shared/historyTypes";
+import { isSessionStatus } from "../../shared/sessionTypes";
 import { computeSessionTiming } from "../../shared/sessionTiming";
 import {
   CODEX_AUTO_REVIEW_MODEL,
@@ -59,6 +62,7 @@ const USAGE_IMPORT_ANTIGRAVITY_ROWS_KEY = "usageImport.antigravityRowsImported";
 const USAGE_IMPORT_LAST_ERROR_KEY = "usageImport.lastError";
 const CODEX_CACHED_INPUT_NORMALIZED_KEY = "usage.codexCachedInputNormalized.v1";
 const TOKEN_USAGE_SEMANTIC_CLEANUP_KEY = "usage.semanticCleanup.v1";
+const ACTIVITY_FTS_INDEXED_KEY = "fts5.activityIndexed.v1";
 const SQLITE_SIDE_FILES = ["", "-wal", "-shm"] as const;
 
 const HISTORICAL_PRICING_JOIN = `
@@ -453,6 +457,51 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
   const codexCachedInputNormalized = db
     .prepare(`SELECT value FROM history_meta WHERE key = ?`)
     .get(CODEX_CACHED_INPUT_NORMALIZED_KEY);
+
+  let ftsEnabled = false;
+  try {
+    db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS session_activity_fts USING fts5(
+        title,
+        body,
+        tool_name,
+        content='session_activity_items',
+        content_rowid='insert_seq',
+        tokenize='trigram'
+      );
+
+      CREATE TRIGGER IF NOT EXISTS trg_session_activity_fts_ai
+      AFTER INSERT ON session_activity_items BEGIN
+        INSERT INTO session_activity_fts(rowid, title, body, tool_name)
+        VALUES (new.insert_seq, new.title, new.body, COALESCE(new.tool_name, ''));
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_session_activity_fts_ad
+      AFTER DELETE ON session_activity_items BEGIN
+        INSERT INTO session_activity_fts(session_activity_fts, rowid, title, body, tool_name)
+        VALUES ('delete', old.insert_seq, old.title, old.body, COALESCE(old.tool_name, ''));
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_session_activity_fts_au
+      AFTER UPDATE ON session_activity_items BEGIN
+        INSERT INTO session_activity_fts(session_activity_fts, rowid, title, body, tool_name)
+        VALUES ('delete', old.insert_seq, old.title, old.body, COALESCE(old.tool_name, ''));
+        INSERT INTO session_activity_fts(rowid, title, body, tool_name)
+        VALUES (new.insert_seq, new.title, new.body, COALESCE(new.tool_name, ''));
+      END;
+    `);
+    const ftsIndexed = db.prepare(`SELECT value FROM history_meta WHERE key = ?`).get(ACTIVITY_FTS_INDEXED_KEY);
+    if (!ftsIndexed) {
+      db.exec(`INSERT INTO session_activity_fts(session_activity_fts) VALUES('rebuild')`);
+      db.prepare(`INSERT OR REPLACE INTO history_meta (key, value) VALUES (?, ?)`).run(
+        ACTIVITY_FTS_INDEXED_KEY,
+        String(now()),
+      );
+    }
+    ftsEnabled = true;
+  } catch {
+    ftsEnabled = false;
+  }
   if (!codexCachedInputNormalized) {
     db.exec(`
       UPDATE token_usage
@@ -1864,6 +1913,40 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     return analysis;
   }
 
+  function getGlobalToolObservability(
+    startMs: number,
+    endMs: number,
+    filters: { agent?: string; projectPath?: string } = {},
+  ): GlobalToolObservability {
+    assertOpen();
+    const conditions = ["a.kind = 'tool'", "a.timestamp >= ?", "a.timestamp <= ?"];
+    const params: (string | number)[] = [startMs, endMs];
+    if (filters.agent && filters.agent.trim()) {
+      conditions.push("s.tool = ?");
+      params.push(filters.agent.trim());
+    }
+    if (filters.projectPath && filters.projectPath.trim()) {
+      conditions.push("s.project_path = ?");
+      params.push(filters.projectPath.trim());
+    }
+    const stmt = db.prepare(`
+      SELECT
+        a.session_id AS sessionId,
+        a.timestamp AS timestamp,
+        COALESCE(NULLIF(a.tool_name, ''), NULLIF(a.title, ''), 'Tool') AS name,
+        a.tool_phase AS phase,
+        a.tone AS tone,
+        json_extract(a.meta_json, '$.callId') AS callId
+      FROM session_activity_items a
+      JOIN sessions s ON s.id = a.session_id
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY a.timestamp ASC, a.insert_seq ASC
+      LIMIT 50000
+    `);
+    const rows = stmt.iterate(...params) as Iterable<GlobalToolEvent>;
+    return aggregateGlobalToolObservability(rows);
+  }
+
   function getSessionTokenUsage(sessionId: string): SessionTokenStats[] {
     assertOpen();
     const rows = sessionTokenUsageStmt.all(sessionId) as Array<{
@@ -2323,10 +2406,185 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       DELETE FROM sessions;
       DELETE FROM history_meta;
     `);
+    if (ftsEnabled) {
+      try {
+        db.exec(`INSERT INTO session_activity_fts(session_activity_fts) VALUES('rebuild')`);
+        db.prepare(`INSERT OR REPLACE INTO history_meta (key, value) VALUES (?, ?)`).run(
+          ACTIVITY_FTS_INDEXED_KEY,
+          String(now()),
+        );
+      } catch { /* ignore */ }
+    }
     checkpointWal("TRUNCATE");
     db.exec("VACUUM");
     checkpointWal("TRUNCATE");
     return getDiagnostics();
+  }
+
+  function makeSnippet(text: string, query: string): string {
+    const collapsed = text.replace(/\s+/g, " ").trim();
+    if (collapsed.length <= 160) return collapsed;
+    const lower = collapsed.toLowerCase();
+    const firstTerm = query.trim().toLowerCase().split(/\s+/)[0] ?? "";
+    const idx = firstTerm ? lower.indexOf(firstTerm) : -1;
+    if (idx < 0) return `${collapsed.slice(0, 159)}…`;
+    const start = Math.max(0, idx - 45);
+    const end = Math.min(collapsed.length, start + 155);
+    return `${start > 0 ? "…" : ""}${collapsed.slice(start, end)}${end < collapsed.length ? "…" : ""}`;
+  }
+
+  function searchSessionMemory(rawQuery: string, rawLimit = 20): SessionMemorySearchHit[] {
+    assertOpen();
+    const trimmed = rawQuery.trim();
+    if (!trimmed) return [];
+    const limit = Math.min(50, Math.max(1, Math.trunc(rawLimit)));
+    const terms = trimmed.split(/\s+/).filter(Boolean).slice(0, 6);
+    if (terms.length === 0) return [];
+
+    const hitsBySession = new Map<string, SessionMemorySearchHit>();
+
+    // 1. Search session metadata (title, latest_task, project_name, project_path, model)
+    const sessionConditions = terms.map(
+      () =>
+        `(lower(COALESCE(title,'')) LIKE ? OR lower(COALESCE(latest_task,'')) LIKE ? OR lower(COALESCE(project_name,'')) LIKE ? OR lower(COALESCE(project_path,'')) LIKE ? OR lower(COALESCE(model,'')) LIKE ?)`,
+    );
+    const sessionParams: (string | number)[] = [];
+    for (const term of terms) {
+      const pattern = `%${term.toLowerCase()}%`;
+      sessionParams.push(pattern, pattern, pattern, pattern, pattern);
+    }
+    sessionParams.push(limit);
+
+    const sessionRows = db
+      .prepare(
+        `
+        SELECT id, tool, status, title, latest_task, model, project_path, project_name, updated_at
+        FROM sessions
+        WHERE ${sessionConditions.join(" AND ")}
+        ORDER BY updated_at DESC
+        LIMIT ?
+        `,
+      )
+      .all(...sessionParams) as Array<{
+      id: string;
+      tool: string;
+      status: string;
+      title: string | null;
+      latest_task: string | null;
+      model: string | null;
+      project_path: string | null;
+      project_name: string | null;
+      updated_at: number;
+    }>;
+
+    for (const row of sessionRows) {
+      const displayTitle = row.title?.trim() || row.latest_task?.trim() || `${row.tool} session`;
+      hitsBySession.set(row.id, {
+        sessionId: row.id,
+        tool: row.tool,
+        status: isSessionStatus(row.status) ? row.status : "completed",
+        title: displayTitle,
+        ...(row.project_name ? { projectName: row.project_name } : {}),
+        ...(row.project_path ? { projectPath: row.project_path } : {}),
+        ...(row.model ? { model: row.model } : {}),
+        matchedAt: row.updated_at,
+        snippet: makeSnippet(row.latest_task || displayTitle, trimmed),
+        matchSource: "session",
+      });
+    }
+
+    // 2. Full-text search over activity titles, bodies, and tool names (FTS5 trigram when all terms >= 3 chars, else LIKE fallback)
+    const canUseTrigram = ftsEnabled && terms.every((term) => term.length >= 3);
+    let activityRows: Array<{
+      session_id: string;
+      timestamp: number;
+      title: string;
+      body: string;
+      tool: string;
+      status: string;
+      session_title: string | null;
+      latest_task: string | null;
+      model: string | null;
+      project_path: string | null;
+      project_name: string | null;
+    }> = [];
+
+    if (canUseTrigram) {
+      const ftsQuery = terms
+        .map((term) => `"${term.replace(/"/g, '""')}"`)
+        .join(" AND ");
+      try {
+        activityRows = db
+          .prepare(
+            `
+            SELECT a.session_id, a.timestamp, a.title, a.body,
+                   s.tool, s.status, s.title AS session_title, s.latest_task, s.model, s.project_path, s.project_name
+            FROM session_activity_fts f
+            JOIN session_activity_items a ON a.insert_seq = f.rowid
+            JOIN sessions s ON s.id = a.session_id
+            WHERE session_activity_fts MATCH ?
+            ORDER BY a.timestamp DESC
+            LIMIT ?
+            `,
+          )
+          .all(ftsQuery, limit * 4) as typeof activityRows;
+      } catch {
+        activityRows = [];
+      }
+    } else {
+      const likeConds = terms.map(
+        () => `(lower(a.title) LIKE ? OR lower(a.body) LIKE ? OR lower(COALESCE(a.tool_name,'')) LIKE ?)`,
+      );
+      const likeParams: (string | number)[] = [];
+      for (const term of terms) {
+        const pattern = `%${term.toLowerCase()}%`;
+        likeParams.push(pattern, pattern, pattern);
+      }
+      likeParams.push(limit * 4);
+      activityRows = db
+        .prepare(
+          `
+          SELECT a.session_id, a.timestamp, a.title, a.body,
+                 s.tool, s.status, s.title AS session_title, s.latest_task, s.model, s.project_path, s.project_name
+          FROM session_activity_items a
+          JOIN sessions s ON s.id = a.session_id
+          WHERE ${likeConds.join(" AND ")}
+          ORDER BY a.timestamp DESC
+          LIMIT ?
+          `,
+        )
+        .all(...likeParams) as typeof activityRows;
+    }
+
+    for (const row of activityRows) {
+      const existing = hitsBySession.get(row.session_id);
+      const snippet = makeSnippet(row.body || row.title, trimmed);
+      if (existing) {
+        if (existing.matchSource === "session") {
+          existing.snippet = snippet;
+          existing.matchSource = "activity";
+        }
+        continue;
+      }
+      const displayTitle =
+        row.session_title?.trim() || row.latest_task?.trim() || `${row.tool} session`;
+      hitsBySession.set(row.session_id, {
+        sessionId: row.session_id,
+        tool: row.tool,
+        status: isSessionStatus(row.status) ? row.status : "completed",
+        title: displayTitle,
+        ...(row.project_name ? { projectName: row.project_name } : {}),
+        ...(row.project_path ? { projectPath: row.project_path } : {}),
+        ...(row.model ? { model: row.model } : {}),
+        matchedAt: row.timestamp,
+        snippet,
+        matchSource: "activity",
+      });
+    }
+
+    return [...hitsBySession.values()]
+      .sort((a, b) => b.matchedAt - a.matchedAt)
+      .slice(0, limit);
   }
 
   function runCleanup(cleanup: CleanupOptions): HistoryDiagnostics {
@@ -2372,6 +2630,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     writeSessionEvent,
     getSessionHistoryPage,
     getRecentSessions,
+    searchSessionMemory,
     getDiagnostics,
     clearAll,
     runCleanup,
@@ -2387,6 +2646,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     getSessionTokenUsage,
     getRankedUsageSessions,
     getSessionActivityAnalysis,
+    getGlobalToolObservability,
     getTokenUsageTrend,
     getSessionStats,
     getUsageImportStatus,

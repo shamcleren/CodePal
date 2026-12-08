@@ -76,3 +76,17 @@ export type SessionActivityAnalysis = {
   turns: SessionAnalysisTurn[];
   lastSignal: { timestamp: number; tone: "waiting" | "error"; text: string } | null;
 };
+
+export type GlobalToolStat = SessionToolStat & {
+  sessionCount: number;
+  isMcp: boolean;
+  mcpServer?: string;
+};
+
+export type GlobalToolObservability = {
+  totalCalls: number;
+  totalErrors: number;
+  mcpCalls: number;
+  mcpErrors: number;
+  tools: GlobalToolStat[];
+};

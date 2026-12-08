@@ -3,6 +3,7 @@ import type { WheelEvent } from "react";
 import type { ActivityItem } from "../../shared/sessionTypes";
 import type { PendingAction } from "../../shared/sessionTypes";
 import { canUseSessionReply } from "../../shared/sessionTypes";
+import { buildCrossAgentHandoffPack } from "../../shared/handoffPack";
 import type { ModelPricing, SessionTokenUsageResult, UsageContext } from "../../shared/usageTypes";
 import { useI18n } from "../i18n";
 import { estimateTokenCost, formatUsageCost, formatUsageTokens, selectUsageCost } from "../usageFormat";
@@ -692,12 +693,18 @@ export function buildSessionSummaryText(
 
 export type SessionHistoryTimelineProps = {
   session: MonitorSessionRow;
+  contextPercent?: number;
+  gitBranch?: string;
+  gitDirtyFiles?: string[];
   expanded: boolean;
   onRespond: (sessionId: string, actionId: string, option: string) => void;
 };
 
 export function SessionHistoryTimeline({
   session,
+  contextPercent,
+  gitBranch,
+  gitDirtyFiles,
   expanded,
 }: SessionHistoryTimelineProps) {
   const i18n = useI18n();
@@ -716,6 +723,7 @@ export function SessionHistoryTimeline({
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
+  const [handoffCopied, setHandoffCopied] = useState(false);
   const [jumpError, setJumpError] = useState<string | null>(null);
   const jumpErrorTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const [localUserMessages, setLocalUserMessages] = useState<ActivityItem[]>([]);
@@ -1065,6 +1073,24 @@ export function SessionHistoryTimeline({
     }, 1200);
   }
 
+  async function copyHandoffPack() {
+    const rawItems = persistedItems.length > 0 ? persistedItems : (session.activityItems ?? []);
+    const handoff = buildCrossAgentHandoffPack({
+      session,
+      items: rawItems,
+      branch: gitBranch,
+      gitDirtyFiles,
+      contextPercent,
+      locale: i18n.locale,
+      redactSecrets: true,
+    });
+    await window.codepal.writeClipboardText(handoff);
+    setHandoffCopied(true);
+    window.setTimeout(() => {
+      setHandoffCopied(false);
+    }, 1500);
+  }
+
   const showTopHistoryLoadingHint =
     historyLoading &&
     persistedItems.length > 0 &&
@@ -1108,10 +1134,23 @@ export function SessionHistoryTimeline({
   return (
     <div className="session-row__details-shell">
       <div className="session-row__details-header">
-        <button type="button" className="session-insight-trigger" aria-haspopup="dialog" onClick={() => setAnalysisOpen(true)}>
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M2 2v11h12M5 9V7m3 2V4m3 5V6" /></svg>
-          {i18n.t("insight.title")}
-        </button>
+        <div className="session-row__details-header-left">
+          <button type="button" className="session-insight-trigger" aria-haspopup="dialog" onClick={() => setAnalysisOpen(true)}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M2 2v11h12M5 9V7m3 2V4m3 5V6" /></svg>
+            {i18n.t("insight.title")}
+          </button>
+          <button
+            type="button"
+            className="session-insight-trigger"
+            title={i18n.t("session.handoff.hint")}
+            onClick={() => {
+              void copyHandoffPack();
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M5 4h7v8H5zM3 6v6a1 1 0 0 0 1 1h6" /></svg>
+            {handoffCopied ? i18n.t("session.handoff.copied") : i18n.t("session.handoff.copy")}
+          </button>
+        </div>
         <SessionActionBar
           sessionId={session.id}
           capabilities={session.capabilities}

@@ -1,7 +1,9 @@
 import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
-import type { SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../../shared/sessionAnalysisTypes";
+import type { ProjectDailyGitActivity, ProjectGitStatus } from "../../shared/gitContextTypes";
+import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
+import type { GlobalToolObservability, SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../../shared/sessionAnalysisTypes";
 import { contextBridge, ipcRenderer } from "electron";
-import type { AppSettings, AppSettingsPatch } from "../../shared/appSettings";
+import type { AppSettings, AppSettingsPatch, OtlpReceiverStatus } from "../../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../../shared/analyticsTypes";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 import type {
@@ -15,6 +17,7 @@ import type {
   SessionHistoryPageRequest,
   SessionHistorySummary,
   SessionHistorySummaryRequest,
+  SessionMemorySearchHit,
 } from "../../shared/historyTypes";
 import type { SessionRecord, SessionJumpTarget } from "../../shared/sessionTypes";
 import type { SessionCapabilityManifest, SessionActionType } from "../../shared/capabilityTypes";
@@ -27,6 +30,19 @@ contextBridge.exposeInMainWorld("codepal", {
   },
   clearSessionHistory() {
     return ipcRenderer.invoke("codepal:clear-session-history") as Promise<SessionRecord[]>;
+  },
+  getProjectGitStatuses(projectPaths: string[]) {
+    return ipcRenderer.invoke("codepal:get-project-git-statuses", projectPaths) as Promise<
+      Record<string, ProjectGitStatus>
+    >;
+  },
+  getProjectDailyGitActivity(projectPaths: string[], startMs: number, endMs: number) {
+    return ipcRenderer.invoke(
+      "codepal:get-project-daily-git-activity",
+      projectPaths,
+      startMs,
+      endMs,
+    ) as Promise<ProjectDailyGitActivity[]>;
   },
   onSessions(handler: (sessions: SessionRecord[]) => void) {
     const channel = "codepal:sessions";
@@ -200,8 +216,21 @@ contextBridge.exposeInMainWorld("codepal", {
   clearHistoryStore() {
     return ipcRenderer.invoke("codepal:clear-history-store") as Promise<HistoryDiagnostics>;
   },
+  searchSessionMemory(query: string, limit = 20) {
+    return ipcRenderer.invoke("codepal:search-session-memory", query, limit) as Promise<
+      SessionMemorySearchHit[]
+    >;
+  },
   getSessionActivityAnalysis(sessionId: string) {
     return ipcRenderer.invoke("codepal:get-session-activity-analysis", sessionId) as Promise<SessionActivityAnalysis>;
+  },
+  getToolObservability(startMs: number, endMs: number, filters?: { agent?: string; projectPath?: string }) {
+    return ipcRenderer.invoke(
+      "codepal:get-tool-observability",
+      startMs,
+      endMs,
+      filters,
+    ) as Promise<GlobalToolObservability>;
   },
   getRankedUsageSessions(startMs: number, endMs: number, order: SessionRankOrder, page: number) {
     return ipcRenderer.invoke("codepal:get-ranked-usage-sessions", startMs, endMs, order, page) as Promise<SessionRankPage>;
@@ -239,6 +268,16 @@ contextBridge.exposeInMainWorld("codepal", {
       sessionId: string,
     ) => {
       handler(sessionId);
+    };
+    ipcRenderer.on(channel, listener);
+    return () => {
+      ipcRenderer.removeListener(channel, listener);
+    };
+  },
+  onNavigateView(handler: (view: string) => void) {
+    const channel = "codepal:navigate-view";
+    const listener = (_event: Electron.IpcRendererEvent, view: string) => {
+      handler(view);
     };
     ipcRenderer.on(channel, listener);
     return () => {
@@ -309,5 +348,14 @@ contextBridge.exposeInMainWorld("codepal", {
   },
   deleteSession(sessionId: string) {
     return ipcRenderer.invoke("codepal:delete-session", sessionId) as Promise<boolean>;
+  },
+  openMainWorkspace(target?: { view?: string; sessionId?: string; openSettings?: boolean }) {
+    return ipcRenderer.invoke("codepal:open-main-workspace", target ?? {}) as Promise<void>;
+  },
+  getEnvironmentAudit() {
+    return ipcRenderer.invoke("codepal:get-environment-audit") as Promise<EnvironmentAuditReport>;
+  },
+  getOtlpStatus() {
+    return ipcRenderer.invoke("codepal:get-otlp-status") as Promise<OtlpReceiverStatus>;
   },
 });

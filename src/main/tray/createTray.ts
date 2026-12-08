@@ -1,4 +1,5 @@
 import { Menu, Tray, nativeImage } from "electron";
+import type { Rectangle } from "electron";
 import { quotaTrayBitmap } from "./quotaTrayImage";
 import type { QuotaMenuGroup } from "../../shared/accountQuotaTypes";
 
@@ -11,6 +12,7 @@ const TRAY_TEMPLATE_PNG = Buffer.from(
 type CreateTrayOptions = {
   onOpenMain: () => void;
   onOpenSettings: () => void;
+  onTogglePopover?: (bounds: Rectangle) => void;
 };
 
 function createTrayIcon() {
@@ -32,13 +34,22 @@ export function createQuotaTrayIcon(groups: QuotaMenuGroup[]) {
 export function createTray(options: CreateTrayOptions): Tray {
   const tray = new Tray(createTrayIcon());
   tray.setToolTip("CodePal");
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: "打开 CodePal", click: options.onOpenMain },
-      { label: "设置", click: options.onOpenSettings },
-      { type: "separator" },
-      { label: "Quit CodePal", role: "quit" },
-    ]),
-  );
+  const contextMenu = Menu.buildFromTemplate([
+    { label: "打开 CodePal", click: options.onOpenMain },
+    { label: "设置", click: options.onOpenSettings },
+    { type: "separator" },
+    { label: "Quit CodePal", role: "quit" },
+  ]);
+
+  if (options.onTogglePopover) {
+    tray.on("click", (_event, bounds) => {
+      options.onTogglePopover?.(bounds);
+    });
+    tray.on("right-click", () => {
+      tray.popUpContextMenu(contextMenu);
+    });
+  } else {
+    tray.setContextMenu(contextMenu);
+  }
   return tray;
 }

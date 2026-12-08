@@ -207,6 +207,7 @@ describe("settingsService", () => {
         waiting: true,
         error: true,
         resumed: false,
+        quotaAlerts: false,
       },
     });
     expect(result.notifications).toEqual({
@@ -216,6 +217,7 @@ describe("settingsService", () => {
       waiting: true,
       error: true,
       resumed: false,
+      quotaAlerts: false,
     });
   });
 
@@ -228,6 +230,7 @@ describe("settingsService", () => {
       waiting: true,
       error: true,
       resumed: true,
+      quotaAlerts: true,
     });
   });
 

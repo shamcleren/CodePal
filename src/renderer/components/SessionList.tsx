@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import type { UsageContext, UsageOverview } from "../../shared/usageTypes";
+import type { ProjectGitStatus } from "../../shared/gitContextTypes";
+import type { SessionDiagnostic } from "../../shared/sessionDiagnostics";
 import type { WorkItem } from "../../shared/workItems";
 import { formatSessionDuration } from "../../shared/sessionTiming";
 import {
@@ -20,6 +22,8 @@ type SessionListProps = {
   label?: string;
   flat?: boolean;
   attentionById?: ReadonlyMap<string, WorkItem>;
+  diagnosticsById?: ReadonlyMap<string, SessionDiagnostic[]>;
+  gitStatusByProject?: Readonly<Record<string, ProjectGitStatus>>;
   onFocusHandled?: () => void;
   historyVersion: number;
   initiallyExpandedSessionId?: string;
@@ -197,6 +201,8 @@ export function SessionList({
   label,
   flat = false,
   attentionById,
+  diagnosticsById,
+  gitStatusByProject,
   onFocusHandled,
   historyVersion,
   initiallyExpandedSessionId,
@@ -440,12 +446,17 @@ export function SessionList({
     const durationLabel = sessionDurationLabel(session, clockNow, locale, t);
     const project = isUnknownProjectPath(session.projectPath)
       ? t("tokenStats.unknownProject") : session.projectName || projectDisplayName(session.projectPath);
+    const normalizedPath = session.projectPath?.trim().replace(/\/+$/, "");
+    const gitStatus = normalizedPath ? gitStatusByProject?.[normalizedPath] : undefined;
     return (
       <div key={session.id} className="session-list__session-shell">
         <SessionRow ref={registerRow(session.id)}
           session={durationLabel === session.durationLabel ? session : { ...session, durationLabel }}
           projectLabel={flat ? project : undefined}
-          attentionItem={attentionById?.get(session.id)} contextPercent={contextPercentBySession.get(session.id)}
+          attentionItem={attentionById?.get(session.id)}
+          diagnostics={diagnosticsById?.get(session.id)}
+          gitStatus={gitStatus}
+          contextPercent={contextPercentBySession.get(session.id)}
           historyVersion={historyVersion} expanded={expandedSessionId === session.id} deemphasized={false}
           onToggleExpanded={toggleExpanded} onRespond={onRespond} />
       </div>

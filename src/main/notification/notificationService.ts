@@ -1,5 +1,7 @@
 import { Notification } from "electron";
 import { execFile } from "node:child_process";
+import type { AccountQuotaAlert } from "../../shared/accountQuotaTypes";
+import { QUOTA_PROVIDER_NAMES } from "../../shared/accountQuotaTypes";
 import type { NotificationSettings } from "../../shared/appSettings";
 import { isUnknownProjectPath, projectDisplayName } from "../../shared/projectAttribution";
 import type { SessionStatus } from "../../shared/sessionTypes";
@@ -16,6 +18,9 @@ const KNOWN_TOOL_LABELS: Record<string, string> = {
   goland: "GoLand",
   pycharm: "PyCharm",
   jetbrains: "JetBrains",
+  antigravity: "Antigravity",
+  opencode: "OpenCode",
+  gemini: "Gemini CLI",
 };
 
 type NotifiableTransition = {
@@ -81,6 +86,7 @@ export interface NotificationService {
     projectName?: string;
   }): void;
   onPendingActionCreated(params: PendingActionCreated): void;
+  onQuotaAlert?(alert: AccountQuotaAlert): void;
 }
 
 function buildNotificationBody(params: {
@@ -232,6 +238,53 @@ export function createNotificationService(deps: {
       if (settings.soundEnabled) {
         const soundPath = `/System/Library/Sounds/Ping.aiff`;
         execFile("afplay", [soundPath], (err) => {
+          if (err) {
+            console.warn("[CodePal Notification] sound playback failed:", err.message);
+          }
+        });
+      }
+    },
+
+    onQuotaAlert(alert) {
+      const settings = deps.getNotificationSettings();
+      if (!settings.enabled || settings.quotaAlerts === false) return;
+
+      const debounceKey = `quota:${alert.provider}:${alert.windowId}:${alert.kind}`;
+      const now = Date.now();
+      const last = lastNotified.get(debounceKey);
+      if (last !== undefined && now - last < 5 * 60_000) return;
+      lastNotified.set(debounceKey, now);
+
+      const providerName = QUOTA_PROVIDER_NAMES[alert.provider];
+      const pct = `${Math.round(alert.remainingPercent)}%`;
+      const isLow = alert.kind === "low";
+      const title = isLow
+        ? `${providerName} 额度偏低 (${pct})`
+        : `${providerName} 额度已重置 (${pct})`;
+      const body = isLow
+        ? `${alert.label} 仅剩 ${pct}，建议关注燃速或切换其他 Agent。`
+        : `${alert.label} 已恢复至 ${pct}，可以继续使用。`;
+
+      const notification = new Notification({
+        title,
+        body,
+        silent: true,
+      });
+
+      notification.on("click", () => {
+        const win = deps.getMainWindow();
+        if (win && !win.isDestroyed()) {
+          win.show();
+          win.focus();
+          win.webContents.send("codepal:navigate-view", "quotas");
+        }
+      });
+
+      notification.show();
+
+      if (settings.soundEnabled) {
+        const sound = isLow ? "Sosumi" : "Glass";
+        execFile("afplay", [`/System/Library/Sounds/${sound}.aiff`], (err) => {
           if (err) {
             console.warn("[CodePal Notification] sound playback failed:", err.message);
           }

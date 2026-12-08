@@ -15,15 +15,19 @@ import type {
 import type { AppUpdateState } from "../shared/updateTypes";
 import type { ModelPricing, UsageOverview } from "../shared/usageTypes";
 import { DisplayPreferencesPanel } from "./components/DisplayPreferencesPanel";
+import { EnvironmentAuditPanel } from "./components/EnvironmentAuditPanel";
 import { HistorySettingsPanel } from "./components/HistorySettingsPanel";
 import { IntegrationPanel } from "./components/IntegrationPanel";
 import { AnalyticsPage } from "./components/AnalyticsPage";
 import { AccountQuotaDashboard } from "./components/AccountQuotaDashboard";
+import { CommandPalette } from "./components/CommandPalette";
 import { PinnedQuotaStrip } from "./components/PinnedQuotaStrip";
+import { SessionAnalysisDialog, type AnalysisTarget } from "./components/SessionAnalysisDialog";
 import { SessionWorkspace } from "./components/SessionWorkspace";
 import { WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceNavigation";
 import { MainUpdateButton } from "./components/MainUpdateButton";
 import { NotificationPreferencesPanel } from "./components/NotificationPreferencesPanel";
+import { OtlpReceiverPanel } from "./components/OtlpReceiverPanel";
 import { UpdatePanel } from "./components/UpdatePanel";
 import { SupportPanel } from "./components/SupportPanel";
 import { WorkReviewPage } from "./components/WorkReviewPage";
@@ -143,6 +147,8 @@ export function App() {
   const [homeDir, setHomeDir] = useState("");
   const [updateState, setUpdateState] = useState<AppUpdateState | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [historyInspectTarget, setHistoryInspectTarget] = useState<AnalysisTarget | null>(null);
   const [sessionFocus, setSessionFocus] = useState<{ id?: string; sequence: number }>({ sequence: 0 });
   const focusSession = useCallback((id: string) => {
     setSettingsOpen(false);
@@ -150,6 +156,26 @@ export function App() {
     setSessionFocus((current) => ({ id, sequence: current.sequence + 1 }));
   }, []);
   useEffect(() => window.codepal.onFocusSession(focusSession), [focusSession]);
+  useEffect(() => {
+    if (!window.codepal.onNavigateView) return undefined;
+    return window.codepal.onNavigateView((view) => {
+      if (view === "sessions" || view === "quotas" || view === "analytics" || view === "review") {
+        setSettingsOpen(false);
+        setActiveView(view);
+      }
+    });
+  }, []);
+  useEffect(() => {
+    function handleShortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "k") return;
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      setCommandPaletteOpen((open) => !open);
+    }
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
   const workReviewTokenRefreshKey = workReviewUsageRefreshKey(usageOverview);
   const appSettingsSaveSequence = useRef(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -613,7 +639,11 @@ export function App() {
             <h1 className="app-title">CodePal</h1>
           </div>
         </div>
-        <WorkspaceNavigation view={activeView} onNavigate={navigate} />
+        <WorkspaceNavigation
+          view={activeView}
+          onNavigate={navigate}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        />
         <div className="app-header__actions workspace-utilities">
           <MainUpdateButton
             state={updateState}
@@ -658,6 +688,7 @@ export function App() {
             usageOverview={usageOverview}
             tokenTrendPoints={workReviewTokenTrendPoints}
             pricing={workReviewPricing}
+            homeDir={homeDir}
             onFocusSession={focusSession}
           />
         )}
@@ -739,17 +770,20 @@ export function App() {
                 </div>
               ) : null}
               {activeSettingsSection === "integrations" ? (
-                <IntegrationPanel
-                  showHeader={false}
-                  diagnostics={integrationDiagnostics}
-                  loading={integrationLoading}
-                  installingAgentId={installingAgentId}
-                  feedbackMessage={integrationFeedback}
-                  errorMessage={integrationError}
-                  onRefresh={refreshIntegrations}
-                  onInstall={(agentId) => applyIntegrationMutation(agentId, window.codepal.installIntegrationHooks)}
-                  onRestore={(agentId) => applyIntegrationMutation(agentId, window.codepal.restoreIntegrationHooks)}
-                />
+                <div className="settings-stack">
+                  <IntegrationPanel
+                    showHeader={false}
+                    diagnostics={integrationDiagnostics}
+                    loading={integrationLoading}
+                    installingAgentId={installingAgentId}
+                    feedbackMessage={integrationFeedback}
+                    errorMessage={integrationError}
+                    onRefresh={refreshIntegrations}
+                    onInstall={(agentId) => applyIntegrationMutation(agentId, window.codepal.installIntegrationHooks)}
+                    onRestore={(agentId) => applyIntegrationMutation(agentId, window.codepal.restoreIntegrationHooks)}
+                  />
+                  <EnvironmentAuditPanel />
+                </div>
               ) : null}
               {activeSettingsSection === "preferences" ? (
                 <div className="settings-stack">
@@ -812,6 +846,14 @@ export function App() {
                       }}
                       onClearSkipped={() => {
                         void runUpdateAction(() => window.codepal.clearSkippedUpdateVersion());
+                      }}
+                    />
+                    <OtlpReceiverPanel
+                      settings={appSettings.otlpReceiver}
+                      onUpdate={(patch) => {
+                        void updateAppSettings({
+                          otlpReceiver: patch,
+                        });
                       }}
                     />
                     <div
@@ -895,6 +937,28 @@ export function App() {
           </div>
         </div>
       </aside>
+      <CommandPalette
+        open={commandPaletteOpen}
+        rows={rows}
+        onClose={() => setCommandPaletteOpen(false)}
+        onNavigate={navigate}
+        onOpenSettings={openSettingsDrawer}
+        onFocusSession={focusSession}
+        onInspectHistorySession={(hit) => {
+          setHistoryInspectTarget({
+            sessionId: hit.sessionId,
+            title: hit.title,
+            agent: hit.tool,
+            projectName: hit.projectName,
+          });
+        }}
+      />
+      {historyInspectTarget ? (
+        <SessionAnalysisDialog
+          target={historyInspectTarget}
+          onClose={() => setHistoryInspectTarget(null)}
+        />
+      ) : null}
     </div>
     </I18nProvider>
   );

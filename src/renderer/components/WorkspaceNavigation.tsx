@@ -10,12 +10,14 @@ const icons: Record<WorkspaceView, ReactNode> = {
   review: <><rect x="5" y="4" width="14" height="16" rx="2" /><path d="M9 8h6m-6 4h6m-6 4h4" /></>,
 };
 
-export function WorkspaceNavigation({ view, onNavigate }: {
+export function WorkspaceNavigation({ view, onNavigate, onOpenCommandPalette }: {
   view: WorkspaceView;
   onNavigate: (view: WorkspaceView) => void;
+  onOpenCommandPalette?: () => void;
 }) {
   const i18n = useI18n();
   const zh = i18n.locale.startsWith("zh");
+  const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
   const items: Array<[WorkspaceView, string]> = [
     ["sessions", i18n.t("nav.sessions")],
     ["quotas", zh ? "订阅额度" : "Quotas"],
@@ -33,6 +35,22 @@ export function WorkspaceNavigation({ view, onNavigate }: {
           <span>{label}</span>
         </button>
       ))}
+      {onOpenCommandPalette ? (
+        <button
+          type="button"
+          className="workspace-nav__command"
+          onClick={onOpenCommandPalette}
+          aria-keyshortcuts="Meta+K Control+K"
+          title={zh ? "全局搜索记忆与命令" : "Search session memory & commands"}
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="5.5" />
+            <path d="m13 13 4 4" />
+          </svg>
+          <span>{zh ? "记忆检索" : "Search"}</span>
+          <kbd>{isMac ? "⌘K" : "Ctrl K"}</kbd>
+        </button>
+      ) : null}
       <span className="workspace-nav__privacy">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="4" y="8" width="12" height="9" rx="2" /><path d="M7 8V6a3 3 0 0 1 6 0v2" /></svg>
         {zh ? "用量历史存于本机" : "Usage history stays local"}

@@ -8,9 +8,15 @@ import type { UsageSnapshot, TokenUsageWrite } from "../../shared/usageTypes";
 import type { ProjectAttribution } from "../../shared/projectAttribution";
 import { createAdaptivePollScheduler } from "../session/createAdaptivePollScheduler";
 import { resolveProjectAttribution } from "../history/projectAttribution";
+import {
+  applyClaudeSubagentFolding,
+  loadClaudeTeamRegistry,
+  resolveClaudeSubagentContext,
+} from "./claudeAgentTeams";
 
 type ClaudeSessionWatcherOptions = {
   projectsRoot: string;
+  teamsRoot?: string;
   onEvent: (event: SessionEvent) => void;
   onUsageSnapshot?: (snapshot: UsageSnapshot) => void;
   onTokenUsage?: (entry: TokenUsageWrite) => void;
@@ -220,6 +226,8 @@ export function createClaudeSessionWatcher(options: ClaudeSessionWatcherOptions)
     options.initialBootstrapLookbackMs ?? ACTIVE_SESSION_STALENESS_MS;
   const cursors = new Map<string, FileCursor>();
   const stateBySessionId = new Map<string, SessionToolState>();
+  const knownSubagentsByParent = new Map<string, Set<string>>();
+  const teamsRoot = options.teamsRoot ?? path.join(path.dirname(options.projectsRoot), "teams");
   const scheduler = createAdaptivePollScheduler({
     poll: () => api.pollOnce(),
     fastIntervalMs: pollIntervalMs,
@@ -230,7 +238,11 @@ export function createClaudeSessionWatcher(options: ClaudeSessionWatcherOptions)
   });
   let didInitialBootstrap = false;
 
-  async function pollFile(filePath: string, initialCutoffMs: number | null): Promise<boolean> {
+  async function pollFile(
+    filePath: string,
+    initialCutoffMs: number | null,
+    teamRegistry: ReturnType<typeof loadClaudeTeamRegistry>,
+  ): Promise<boolean> {
     const stat = fs.statSync(filePath);
     const existing = cursors.get(filePath) ?? { offset: 0, remainder: "" };
     const offset = stat.size < existing.offset ? 0 : existing.offset;
@@ -245,19 +257,29 @@ export function createClaudeSessionWatcher(options: ClaudeSessionWatcherOptions)
       const trimmed = line.trim();
       if (!trimmed) continue;
 
+      const parsedEntry = parseLine(trimmed);
       if (initialCutoffMs !== null) {
-        const entry = parseLine(trimmed);
         const parsedTimestamp =
-          typeof entry?.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
+          typeof parsedEntry?.timestamp === "string" ? Date.parse(parsedEntry.timestamp) : NaN;
         if (Number.isFinite(parsedTimestamp) && parsedTimestamp < initialCutoffMs) {
           continue;
         }
       }
 
+      const subagentCtx = resolveClaudeSubagentContext(parsedEntry, filePath, teamRegistry);
+
       const usageResult = extractUsageSnapshot(trimmed, filePath, options.projectsRoot);
       if (usageResult) {
-        options.onUsageSnapshot?.(usageResult.snapshot);
-        options.onTokenUsage?.(usageResult.tokenWrite);
+        const snapshotSessionId = subagentCtx.foldIntoSessionId ?? usageResult.snapshot.sessionId;
+        const tokenSessionId = subagentCtx.foldIntoSessionId ?? usageResult.tokenWrite.sessionId;
+        options.onUsageSnapshot?.({
+          ...usageResult.snapshot,
+          sessionId: snapshotSessionId,
+        });
+        options.onTokenUsage?.({
+          ...usageResult.tokenWrite,
+          sessionId: tokenSessionId,
+        });
       }
 
       const normalized = normalizeClaudeLogEvent(trimmed, filePath);
@@ -276,19 +298,24 @@ export function createClaudeSessionWatcher(options: ClaudeSessionWatcherOptions)
       }
 
       const rewritten = rewriteToolResultNames(normalized, sessionState.toolNamesByCallId);
+      const folded = applyClaudeSubagentFolding(
+        {
+          type: rewritten.type,
+          sessionId: rewritten.sessionId,
+          tool: rewritten.tool,
+          status: rewritten.status,
+          task: rewritten.task,
+          timestamp: rewritten.timestamp,
+          ...(rewritten.meta !== undefined ? { meta: rewritten.meta } : {}),
+          ...(rewritten.activityItems !== undefined
+            ? { activityItems: rewritten.activityItems }
+            : {}),
+        },
+        subagentCtx,
+        knownSubagentsByParent,
+      );
 
-      options.onEvent({
-        type: rewritten.type,
-        sessionId: rewritten.sessionId,
-        tool: rewritten.tool,
-        status: rewritten.status,
-        task: rewritten.task,
-        timestamp: rewritten.timestamp,
-        ...(rewritten.meta !== undefined ? { meta: rewritten.meta } : {}),
-        ...(rewritten.activityItems !== undefined
-          ? { activityItems: rewritten.activityItems }
-          : {}),
-      });
+      options.onEvent(folded);
     }
 
     if (remainder) {
@@ -306,9 +333,10 @@ export function createClaudeSessionWatcher(options: ClaudeSessionWatcherOptions)
           ? Date.now() - initialBootstrapLookbackMs
           : null;
       const files = listJsonlFiles(options.projectsRoot);
+      const teamRegistry = loadClaudeTeamRegistry(teamsRoot);
       let hadActivity = false;
       for (const filePath of files) {
-        hadActivity = (await pollFile(filePath, initialCutoffMs)) || hadActivity;
+        hadActivity = (await pollFile(filePath, initialCutoffMs, teamRegistry)) || hadActivity;
       }
       didInitialBootstrap = true;
       return hadActivity;

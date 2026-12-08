@@ -21,9 +21,47 @@
 .account-quotas__header button { flex: none; }
 .account-quotas__grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   align-items: start;
   gap: 12px;
+}
+.account-quotas__navigator {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: 10px;
+  background: var(--workspace-panel);
+  font-size: 12px;
+}
+.account-quotas__nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.account-quotas__nav-item > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.account-quotas__nav-item--safe > strong {
+  color: var(--status-running, var(--text));
+}
+.account-quotas__nav-item--warn > strong {
+  color: var(--status-waiting, var(--status-error, var(--text)));
+}
+.account-quotas__pacing {
+  font-variant-numeric: tabular-nums;
+}
+.account-quotas__pacing[data-status="fast"] {
+  color: var(--status-waiting, var(--text));
+}
+.account-quotas__pacing[data-status="critical"],
+.account-quotas__pacing[data-status="depleted"] {
+  color: var(--status-error, var(--text));
+}
+.account-quotas__pacing[data-status="safe"] {
+  color: var(--status-running, var(--muted));
 }
 .account-quotas__card {
   display: grid;

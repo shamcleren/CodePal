@@ -1751,4 +1751,64 @@ describe("createHistoryStore", () => {
       { id: "a1", body: "hello" },
     ]);
   });
+
+  it("supports FTS5 trigram memory search across English and Chinese session transcripts", () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-history-fts-"));
+    const dbPath = path.join(tmpDir, "history.sqlite");
+    store = createHistoryStore({ dbPath });
+
+    store.writeSessionEvent({
+      session: {
+        id: "s-sign",
+        tool: "claude",
+        status: "completed",
+        title: "Repair macOS ShipIt updater",
+        projectName: "CodePal",
+        projectPath: "/repo/CodePal",
+        updatedAt: 2_000,
+        hasPendingActions: false,
+      },
+      activityItems: [
+        makeActivityItem({
+          id: "a-sign",
+          timestamp: 2_000,
+          title: "Bash",
+          body: "Verified codesign --deep and 修复了签名校验问题 in release hook",
+          toolName: "Bash",
+        }),
+      ],
+    });
+
+    store.writeSessionEvent({
+      session: {
+        id: "s-other",
+        tool: "codex",
+        status: "completed",
+        title: "Unrelated CSS tweak",
+        updatedAt: 1_000,
+        hasPendingActions: false,
+      },
+      activityItems: [
+        makeActivityItem({ id: "a-other", timestamp: 1_000, body: "Adjusted button padding" }),
+      ],
+    });
+
+    const englishHits = store.searchSessionMemory("codesign", 10);
+    expect(englishHits).toHaveLength(1);
+    expect(englishHits[0]).toMatchObject({
+      sessionId: "s-sign",
+      tool: "claude",
+      projectName: "CodePal",
+      matchSource: "activity",
+    });
+
+    const chineseHits = store.searchSessionMemory("签名校验", 10);
+    expect(chineseHits).toHaveLength(1);
+    expect(chineseHits[0].sessionId).toBe("s-sign");
+
+    // Short 2-char fallback also matches cleanly.
+    const shortChineseHits = store.searchSessionMemory("签名", 10);
+    expect(shortChineseHits).toHaveLength(1);
+    expect(shortChineseHits[0].sessionId).toBe("s-sign");
+  });
 });

@@ -8,13 +8,14 @@ type NotificationPreferencesPanelProps = {
 };
 
 const STATE_TOGGLES: Array<{
-  key: keyof Pick<NotificationSettings, "completed" | "waiting" | "error" | "resumed">;
+  key: keyof Pick<NotificationSettings, "completed" | "waiting" | "error" | "resumed" | "quotaAlerts">;
   i18nKey: string;
 }> = [
   { key: "completed", i18nKey: "notifications.completed" },
   { key: "waiting", i18nKey: "notifications.waiting" },
   { key: "error", i18nKey: "notifications.error" },
   { key: "resumed", i18nKey: "notifications.resumed" },
+  { key: "quotaAlerts", i18nKey: "notifications.quotaAlerts" },
 ];
 
 export function NotificationPreferencesPanel({
@@ -64,7 +65,7 @@ export function NotificationPreferencesPanel({
                   <label key={key} className="display-panel__toggle">
                     <input
                       type="checkbox"
-                      checked={settings[key]}
+                      checked={key === "quotaAlerts" ? settings.quotaAlerts !== false : Boolean(settings[key])}
                       onChange={(event) => onUpdate({ [key]: event.target.checked })}
                     />
                     <span>{t(i18nKey)}</span>

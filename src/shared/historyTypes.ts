@@ -49,3 +49,16 @@ export type HistoryDiagnostics = {
   estimatedActivityCount: number;
   lastCleanupAt: number | null;
 };
+
+export type SessionMemorySearchHit = {
+  sessionId: string;
+  tool: string;
+  status: SessionStatus;
+  title: string;
+  projectName?: string;
+  projectPath?: string;
+  model?: string;
+  matchedAt: number;
+  snippet: string;
+  matchSource: "session" | "activity";
+};

@@ -7,10 +7,13 @@ import cursorAppIcon from "../assets/cursor-app-icon.png";
 import jetbrainsAppIcon from "../assets/jetbrains-app-icon.png";
 import pycharmAppIcon from "../assets/pycharm-app-icon.png";
 import { formatSessionDuration } from "../../shared/sessionTiming";
+import type { ProjectGitStatus } from "../../shared/gitContextTypes";
+import type { SessionDiagnostic } from "../../shared/sessionDiagnostics";
 import type { WorkItem } from "../../shared/workItems";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
 import { toolDisplay } from "../agentDisplay";
+import { formatUsageCost } from "../usageFormat";
 import { SessionHistoryTimeline } from "./SessionHistoryTimeline";
 
 function ToolGlyph({ tool }: { tool: string }) {
@@ -82,6 +85,8 @@ type SessionRowProps = {
   session: MonitorSessionRow;
   projectLabel?: string;
   attentionItem?: WorkItem;
+  diagnostics?: SessionDiagnostic[];
+  gitStatus?: ProjectGitStatus;
   historyVersion?: number;
   expanded: boolean;
   deemphasized: boolean;
@@ -89,6 +94,29 @@ type SessionRowProps = {
   onToggleExpanded: (sessionId: string) => void;
   onRespond: (sessionId: string, actionId: string, option: string) => void;
 };
+
+function formatDiagnosticPill(
+  diag: SessionDiagnostic,
+  { locale, t }: ReturnType<typeof useI18n>,
+): string | null {
+  switch (diag.kind) {
+    case "workspace_collision":
+      return t("diag.workspaceCollision", { count: diag.peerCount ?? 2 });
+    case "tool_thrash":
+      return t("diag.toolThrash", {
+        tool: diag.toolName ?? "tool",
+        count: diag.errorCount ?? 3,
+      });
+    case "cache_drop":
+      return t("diag.cacheDrop", { percent: diag.percent ?? 0 });
+    case "cost_spike":
+      return t("diag.costSpike", {
+        cost: formatUsageCost(diag.costUsd ?? 0, { currency: "USD", locale }),
+      });
+    case "context_cliff":
+      return null;
+  }
+}
 
 function contextPercentTone(percent: number): "normal" | "notice" | "warning" | "danger" {
   if (percent >= 95) return "danger";
@@ -101,6 +129,8 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   session,
   projectLabel,
   attentionItem,
+  diagnostics,
+  gitStatus,
   historyVersion = 0,
   expanded,
   deemphasized,
@@ -120,6 +150,10 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   const reason = attentionItem ? attentionReason(attentionItem, session, i18n) : undefined;
   const showCollapsedSummary =
     normalizeComparableText(session.collapsedSummary) !== normalizeComparableText(session.titleLabel);
+  const visibleDiagnostics = (diagnostics ?? [])
+    .map((diag) => ({ diag, label: formatDiagnosticPill(diag, i18n) }))
+    .filter((entry): entry is { diag: SessionDiagnostic; label: string } => Boolean(entry.label))
+    .slice(0, 2);
 
   return (
     <article
@@ -156,6 +190,17 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
                 <span className={`tool-name tool-name--${meta.key}`}>{meta.label}</span>
               )}
               {projectLabel && <span className="session-row__project-name">{projectLabel}</span>}
+              {gitStatus?.isGitRepo && gitStatus.branch ? (
+                <span
+                  className={`session-row__branch ${gitStatus.dirtyCount > 0 ? "session-row__branch--dirty" : ""}`}
+                  title={[
+                    gitStatus.isWorktree ? `worktree: ${gitStatus.branch}` : `branch: ${gitStatus.branch}`,
+                    gitStatus.dirtyCount > 0 ? `${gitStatus.dirtyCount} uncommitted changes` : undefined,
+                  ].filter(Boolean).join(" · ")}
+                >
+                  {gitStatus.branch}
+                </span>
+              ) : null}
               {reason ? <span className={`session-row__reason session-row__reason--${attentionItem?.state}`}>{reason}</span> : showCollapsedSummary ? (
                 <span className="session-row__summary-text">{session.collapsedSummary}</span>
               ) : null}
@@ -164,6 +209,15 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
                   {i18n.t("session.pending", { count: session.pendingCount })}
                 </span>
               ) : null}
+              {visibleDiagnostics.map(({ diag, label }) => (
+                <span
+                  key={diag.kind}
+                  className={`session-row__diag session-row__diag--${diag.severity}`}
+                  title={label}
+                >
+                  {label}
+                </span>
+              ))}
             </span>
           </span>
           <span className="session-row__rail">
@@ -223,6 +277,9 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
         <SessionHistoryTimeline
           key={`${session.id}:${historyVersion}`}
           session={session}
+          contextPercent={contextPercent}
+          gitBranch={gitStatus?.branch}
+          gitDirtyFiles={gitStatus?.dirtyFiles}
           expanded={expanded}
           onRespond={onRespond}
         />

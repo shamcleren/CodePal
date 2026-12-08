@@ -1,4 +1,4 @@
-export type AccountQuotaProvider = "codex" | "cursor" | "antigravity";
+export type AccountQuotaProvider = "codex" | "cursor" | "antigravity" | "claude";
 
 export interface AccountQuotaWindow {
   id: string;
@@ -55,7 +55,7 @@ export function quotaSamplesFromReading(
     }));
 }
 
-export const ACCOUNT_QUOTA_PROVIDERS = ["codex", "cursor", "antigravity"] as const;
+export const ACCOUNT_QUOTA_PROVIDERS = ["codex", "cursor", "antigravity", "claude"] as const;
 export const MAX_QUOTA_MENU_ITEMS = 12;
 
 export const QUOTA_REFRESH_OPTIONS: readonly number[] = [5, 10, 15, 30, 60];
@@ -76,7 +76,21 @@ export function formatQuotaResetDay(date: NonNullable<AccountQuotaWindow["resetD
 
 export type QuotaMenuColumn = { top?: string; bottom?: string; center?: string };
 export type QuotaMenuGroup = { provider: AccountQuotaProvider; columns: QuotaMenuColumn[]; stale?: boolean };
-export const QUOTA_PROVIDER_NAMES = { codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" } as const;
+export const QUOTA_PROVIDER_NAMES = {
+  codex: "Codex",
+  cursor: "Cursor",
+  antigravity: "Antigravity",
+  claude: "Claude",
+} as const;
+
+export type AccountQuotaAlert = {
+  kind: "low" | "reset";
+  provider: AccountQuotaProvider;
+  windowId: string;
+  label: string;
+  remainingPercent: number;
+  resetAt?: number;
+};
 export type QuotaDisplayWindow = { id: string; label: string; value: string; resetAt?: number };
 export type QuotaMenuDisplay = {
   groups: QuotaMenuGroup[];
@@ -97,7 +111,7 @@ export function normalizeQuotaMenuItems(value: unknown): AccountQuotaMenuItem[] 
   for (const item of value) {
     if (!item || typeof item !== "object") continue;
     const { provider, windowId, label } = item as Partial<AccountQuotaMenuItem>;
-    if ((provider !== "codex" && provider !== "antigravity" && provider !== "cursor") || typeof windowId !== "string"
+    if ((provider !== "codex" && provider !== "antigravity" && provider !== "cursor" && provider !== "claude") || typeof windowId !== "string"
         || !/^[\w.:-]{1,96}$/.test(windowId) || typeof label !== "string"
         || output.some((row) => row.provider === provider && row.windowId === windowId)) continue;
     if (provider === "cursor" && !Object.hasOwn(CURSOR_QUOTA_LABELS, windowId)) continue;

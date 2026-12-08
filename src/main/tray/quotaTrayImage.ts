@@ -13,6 +13,7 @@ const marks = {
   codex: Buffer.from(quotaProviderMarks.codex, "base64"),
   cursor: Buffer.from(quotaProviderMarks.cursor, "base64"),
   antigravity: Buffer.from(quotaProviderMarks.antigravity, "base64"),
+  claude: Buffer.from(quotaProviderMarks.claude, "base64"),
 } satisfies Record<AccountQuotaProvider, Buffer>;
 
 function decodeAtlas(atlas: typeof quotaGlyphAtlas.stacked | typeof quotaGlyphAtlas.single) {
