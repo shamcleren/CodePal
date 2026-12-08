@@ -65,7 +65,7 @@ describe("MainUpdateButton", () => {
   it("shows install and error labels", () => {
     expect(
       renderButton(createState({ phase: "downloaded", availableVersion: "1.0.3" })),
-    ).toContain("Install update");
+    ).toContain("Restart to update");
     expect(renderButton(createState({ phase: "error", errorMessage: "network" }))).toContain(
       "Update failed",
     );

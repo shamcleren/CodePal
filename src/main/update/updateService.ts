@@ -249,6 +249,9 @@ export function createUpdateService(options: UpdateServiceOptions) {
       errorMessage: null,
       lastCheckedAt: Date.now(),
     });
+    if (nextPhase === "available") {
+      downloadInBackground();
+    }
   });
 
   autoUpdater.on("download-progress", (progress) => {
@@ -321,6 +324,17 @@ export function createUpdateService(options: UpdateServiceOptions) {
     return state;
   }
 
+  function downloadInBackground() {
+    if (!options.isPackaged) return;
+    void downloadUpdate().catch((error) => {
+      if (state.phase === "error") return;
+      setPhase("error", {
+        errorMessage: error == null ? "Unknown update error" : String(error.message || error),
+        downloadPercent: null,
+      });
+    });
+  }
+
   function installUpdate() {
     if (!ensureSupported()) {
       return state;
@@ -351,6 +365,9 @@ export function createUpdateService(options: UpdateServiceOptions) {
       skippedVersion,
       phase: nextPhase,
     });
+    if (nextPhase === "available") {
+      downloadInBackground();
+    }
     return state;
   }
 

@@ -7,7 +7,7 @@ import { isSessionStatus, type ActivityItem } from "../../shared/sessionTypes";
 import type { UsageSnapshot, TokenUsageWrite } from "../../shared/usageTypes";
 import type { ProjectAttribution } from "../../shared/projectAttribution";
 import { createAdaptivePollScheduler } from "../session/createAdaptivePollScheduler";
-import { codexInputTokensForStorage, makeCodexTokenUsageSourceKey } from "./codexUsage";
+import { codexCacheWriteTokens, codexInputTokensForStorage, makeCodexTokenUsageSourceKey } from "./codexUsage";
 import { resolveProjectAttribution } from "../history/projectAttribution";
 
 type CodexSessionWatcherOptions = {
@@ -221,6 +221,7 @@ function usageSnapshotFromLine(
   const inputTokens = inputTokensValue(preferredUsage);
   const outputTokens = numberValue(preferredUsage.output_tokens);
   const cachedInput = cachedInputValue(preferredUsage);
+  const cacheWrite = codexCacheWriteTokens(preferredUsage);
   const reasoningOutput = reasoningOutputValue(preferredUsage);
   const totalInputTokens = inputTokensValue(totalUsage);
   const totalOutputTokens = numberValue(totalUsage.output_tokens);
@@ -263,9 +264,10 @@ function usageSnapshotFromLine(
       agent: "codex",
       model,
       timestamp,
-      inputTokens: codexInputTokensForStorage(inputTokens, cachedInput),
+      inputTokens: codexInputTokensForStorage(inputTokens, cachedInput, cacheWrite),
       outputTokens,
       cacheReadTokens: cachedInput,
+      cacheCreationTokens: cacheWrite,
       reasoningTokens: reasoningOutput,
       sourceKind: "codex-jsonl",
       sourceKey: makeCodexTokenUsageSourceKey(sessionId, {

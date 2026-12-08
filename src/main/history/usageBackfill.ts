@@ -2,13 +2,18 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import type { TokenUsageWrite, UsageImportStatus } from "../../shared/usageTypes";
-import { codexInputTokensForStorage, makeCodexTokenUsageSourceKey } from "../codex/codexUsage";
+import { codexCacheWriteTokens, codexInputTokensForStorage, makeCodexTokenUsageSourceKey } from "../codex/codexUsage";
 import {
   listAntigravityConversationFiles,
   readAntigravityConversationMeta,
   readAntigravityConversationUsage,
 } from "../antigravity/antigravityUsage";
 import { type ProjectAttribution } from "../../shared/projectAttribution";
+import {
+  codexUsageRecordResponse,
+  importMagpieGapUsage,
+  type CodexZeroUsageResponse,
+} from "../magpie/magpieUsage";
 import type { createHistoryStore } from "./historyStore";
 import { resolveProjectAttribution } from "./projectAttribution";
 
@@ -31,6 +36,8 @@ type RunUsageBackfillOptions = {
   claudeProjectsPath: string;
   codexSessionsPath: string;
   antigravityRoots?: string[];
+  /** magpie's usage.jsonl; fills Codex requests that Codex logged with zero usage. */
+  magpieUsagePath?: string;
   now?: () => number;
 };
 
@@ -415,6 +422,7 @@ function codexUsageFromLine(
   const inputTokens = inputTokensValue(usage);
   const outputTokens = numberValue(usage.output_tokens);
   const cacheReadTokens = cachedInputValue(usage);
+  const cacheCreationTokens = codexCacheWriteTokens(usage);
   const reasoningTokens = reasoningOutputValue(usage);
   const totalInputTokens = inputTokensValue(totalUsage);
   const totalOutputTokens = numberValue(totalUsage.output_tokens);
@@ -426,9 +434,10 @@ function codexUsageFromLine(
     agent: "codex",
     model,
     timestamp,
-    inputTokens: codexInputTokensForStorage(inputTokens, cacheReadTokens),
+    inputTokens: codexInputTokensForStorage(inputTokens, cacheReadTokens, cacheCreationTokens),
     outputTokens,
     cacheReadTokens,
+    cacheCreationTokens,
     reasoningTokens,
     sourceKind: "codex-jsonl",
     sourceKey: makeCodexTokenUsageSourceKey(sessionId, {
@@ -570,6 +579,7 @@ async function importCodexUsageAsync(
   root: string,
   fallbackNow: number,
   context: AsyncBackfillContext,
+  zeroResponses?: Map<string, CodexZeroUsageResponse>,
 ): Promise<number> {
   let rows = 0;
   const summaries = new Map<string, ParsedSessionSummary>();
@@ -591,6 +601,18 @@ async function importCodexUsageAsync(
           model = payload.model.trim();
         }
         project = resolveProjectAttribution({ cwd: stringValue(payload?.cwd) }) ?? project;
+      }
+      const usageRecord = zeroResponses && parsed ? codexUsageRecordResponse(parsed) : null;
+      if (usageRecord && zeroResponses) {
+        if (usageRecord.zero) {
+          zeroResponses.set(usageRecord.responseId, {
+            sessionId: sessionIdFromCodexPath(filePath),
+            model: usageRecord.model ?? model,
+            ...projectFields(project),
+          });
+        } else {
+          zeroResponses.delete(usageRecord.responseId);
+        }
       }
       keepFirstSummary(summaries, codexSummaryFromLine(trimmed, filePath, project, fallbackNow));
       const entry = codexUsageFromLine(trimmed, filePath, model, project, fallbackNow);
@@ -720,12 +742,19 @@ export async function runUsageBackfillAsync(
       completedAt,
       context,
     );
-    const codexRowsImported = await importCodexUsageAsync(
+    const zeroResponses = new Map<string, CodexZeroUsageResponse>();
+    const codexJsonlRowsImported = await importCodexUsageAsync(
       options.historyStore,
       options.codexSessionsPath,
       completedAt,
       context,
+      zeroResponses,
     );
+    const magpieRowsImported = options.magpieUsagePath
+      ? await importMagpieGapUsage(options.historyStore, options.magpieUsagePath, zeroResponses)
+      : 0;
+    const codexRowsImported = codexJsonlRowsImported + magpieRowsImported;
+    assertNotAborted(options.signal);
     const antigravityRowsImported = await importAntigravityUsageAsync(
       options.historyStore,
       options.antigravityRoots ?? [],

@@ -80,7 +80,7 @@ describe("createUpdateService", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(2);
     expect(service.getState()).toMatchObject({ phase: "available", availableVersion: "1.0.1" });
-    expect(updaterMocks.downloadUpdate).not.toHaveBeenCalled();
+    expect(updaterMocks.downloadUpdate).toHaveBeenCalledTimes(1);
     expect(updaterMocks.quitAndInstall).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
@@ -104,12 +104,13 @@ describe("createUpdateService", () => {
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
     expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(1);
 
-    emit("update-available", { version: "1.0.1" });
     const download = Promise.withResolvers<undefined>();
     updaterMocks.downloadUpdate.mockReturnValueOnce(download.promise);
+    emit("update-available", { version: "1.0.1" });
     const request = service.downloadUpdate();
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
     expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(updaterMocks.downloadUpdate).toHaveBeenCalledTimes(1);
 
     emit("update-downloaded", { version: "1.0.1" });
     download.resolve(undefined);
@@ -117,6 +118,40 @@ describe("createUpdateService", () => {
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
     expect(updaterMocks.checkForUpdates).toHaveBeenCalledTimes(1);
     expect(service.getState().phase).toBe("downloaded");
+  });
+
+  it("downloads a new version in the background so it is ready to restart", async () => {
+    const service = createUpdateService({ isPackaged: true, currentVersion: "1.0.0", stateFilePath });
+    updaterMocks.downloadUpdate.mockImplementationOnce(async () => {
+      emit("download-progress", { percent: 50 });
+      emit("update-downloaded", { version: "1.0.1" });
+    });
+
+    emit("update-available", { version: "1.0.1" });
+    await vi.waitFor(() => expect(service.getState().phase).toBe("downloaded"));
+    expect(updaterMocks.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(updaterMocks.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-download a skipped version until the skip is cleared", () => {
+    fs.writeFileSync(stateFilePath, JSON.stringify({ skippedVersion: "1.0.1" }), "utf8");
+    const service = createUpdateService({ isPackaged: true, currentVersion: "1.0.0", stateFilePath });
+
+    emit("update-available", { version: "1.0.1" });
+    expect(updaterMocks.downloadUpdate).not.toHaveBeenCalled();
+
+    service.clearSkippedVersion();
+    expect(updaterMocks.downloadUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces a failed background download as an error", async () => {
+    const service = createUpdateService({ isPackaged: true, currentVersion: "1.0.0", stateFilePath });
+    updaterMocks.downloadUpdate.mockImplementationOnce(async () => {
+      throw new Error("Network down");
+    });
+
+    emit("update-available", { version: "1.0.1" });
+    await vi.waitFor(() => expect(service.getState()).toMatchObject({ phase: "error", errorMessage: "Network down" }));
   });
 
   it("configures the GitHub updater feed for packaged builds", () => {

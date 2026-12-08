@@ -57,6 +57,7 @@ import {
 } from "./history/historyRuntime";
 import { runUsageBackfillAsync } from "./history/usageBackfill";
 import { antigravityDataRoots, createAntigravityUsageRefresher } from "./antigravity/antigravityUsage";
+import { createMagpieUsageRefresher, magpieUsageFilePath } from "./magpie/magpieUsage";
 import { installMainProcessFileLogger } from "./logging/appLogger";
 import { createNotificationService } from "./notification/notificationService";
 import type { NotificationService } from "./notification/notificationService";
@@ -733,6 +734,7 @@ function scheduleUsageBackfillAfterStartup(options: {
       claudeProjectsPath: path.join(options.homeDir, ".claude", "projects"),
       codexSessionsPath: path.join(options.homeDir, ".codex", "sessions"),
       antigravityRoots: antigravityDataRoots(options.homeDir),
+      magpieUsagePath: magpieUsageFilePath(options.homeDir),
       signal: controller.signal,
     })
       .then((status) => {
@@ -816,6 +818,16 @@ async function wireIpcHub(
     onImported: broadcastUsageOverview,
   });
   app.once("before-quit", antigravityUsageRefresher.dispose);
+  const usageHomeDir = process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home");
+  const magpieUsageRefresher = createMagpieUsageRefresher({
+    homeDir: usageHomeDir,
+    codexSessionsPath: path.join(usageHomeDir, ".codex", "sessions"),
+    getWriter: () =>
+      currentHistoryStore && settingsService.getSettings().history.persistenceEnabled ? currentHistoryStore : null,
+    onImported: broadcastUsageOverview,
+  });
+  magpieUsageRefresher.start();
+  app.once("before-quit", magpieUsageRefresher.dispose);
   const hub = createIpcHub({
     onMessage: (line) => {
       const usageSnapshot = lineToUsageSnapshot(line);

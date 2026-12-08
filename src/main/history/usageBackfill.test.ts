@@ -261,6 +261,49 @@ describe("runUsageBackfill", () => {
     ]);
   });
 
+  it("stores Codex prompt-cache writes separately from fresh input", () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-usage-backfill-codex-cache-write-"));
+    const codexRoot = path.join(tmpDir, ".codex", "sessions", "2026", "12");
+    fs.mkdirSync(codexRoot, { recursive: true });
+    const usage = {
+      input_tokens: 95_848,
+      cached_input_tokens: 94_635,
+      cache_write_input_tokens: 1_211,
+      output_tokens: 2_047,
+      reasoning_output_tokens: 0,
+      total_tokens: 97_895,
+    };
+    fs.writeFileSync(
+      path.join(codexRoot, "12345678-1234-1234-1234-1234567890ab.jsonl"),
+      [
+        JSON.stringify({ type: "turn_context", payload: { model: "cursor/claude-opus-5-5@300k" } }),
+        JSON.stringify({
+          type: "event_msg",
+          timestamp: "2026-12-07T08:00:00.000Z",
+          payload: { type: "token_count", info: { total_token_usage: usage, last_token_usage: usage } },
+        }),
+        "",
+      ].join("\n"),
+    );
+    store = createHistoryStore({ dbPath: path.join(tmpDir, "history.sqlite") });
+
+    runUsageBackfill({
+      historyStore: store,
+      claudeProjectsPath: path.join(tmpDir, ".claude", "projects"),
+      codexSessionsPath: path.join(tmpDir, ".codex", "sessions"),
+    });
+
+    expect(store.getTokenUsageByModel(0, Date.parse("2026-12-08T00:00:00.000Z"))).toEqual([
+      expect.objectContaining({
+        inputTokens: 2,
+        cacheReadTokens: 94_635,
+        cacheCreationTokens: 1_211,
+        outputTokens: 2_047,
+        totalTokens: 97_895,
+      }),
+    ]);
+  });
+
   it("imports history cooperatively so large backfills can yield after startup", async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-usage-backfill-async-"));
     const dbPath = path.join(tmpDir, "history.sqlite");

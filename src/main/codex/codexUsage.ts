@@ -16,14 +16,18 @@ function keyNumber(value: number | undefined): number {
 export function codexInputTokensForStorage(
   inputTokens: number | undefined,
   cacheReadTokens: number | undefined,
+  cacheWriteTokens?: number,
 ): number | undefined {
   if (inputTokens === undefined) {
     return undefined;
   }
-  if (cacheReadTokens === undefined) {
-    return inputTokens;
-  }
-  return Math.max(0, inputTokens - cacheReadTokens);
+  return Math.max(0, inputTokens - (cacheReadTokens ?? 0) - (cacheWriteTokens ?? 0));
+}
+
+/** Codex counts prompt-cache writes inside input_tokens; Cursor-routed models report them separately. */
+export function codexCacheWriteTokens(usage: Record<string, unknown>): number | undefined {
+  const value = usage.cache_write_input_tokens ?? usage.cache_creation_input_tokens;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 export function makeCodexTokenUsageSourceKey(
