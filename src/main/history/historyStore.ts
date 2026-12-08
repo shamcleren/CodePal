@@ -1312,6 +1312,16 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     WHERE sampled_at >= ? AND sampled_at <= ?
     ORDER BY provider, window_id, sampled_at
   `);
+  const tokenUsageSessionIdsStmt = db.prepare(`
+    SELECT DISTINCT session_id AS sessionId
+    FROM token_usage
+    WHERE agent = ?
+      AND (? = '' OR source_key IS NULL OR substr(source_key, 1, length(?)) != ?)
+  `);
+  const deleteTokenUsageBySourceKeyPrefixStmt = db.prepare(`
+    DELETE FROM token_usage
+    WHERE agent = ? AND session_id = ? AND substr(source_key, 1, length(?)) = ?
+  `);
   const getCurrentModelIdsStmt = db.prepare(`
     SELECT model_id
     FROM (
@@ -2253,6 +2263,33 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     }));
   }
 
+  /** Sessions that already have token usage for `agent`, ignoring rows whose source key starts with the prefix. */
+  function listTokenUsageSessionIds(agent: string, options: { excludeSourceKeyPrefix?: string } = {}): string[] {
+    assertOpen();
+    const prefix = options.excludeSourceKeyPrefix ?? "";
+    return (tokenUsageSessionIdsStmt.all(agent, prefix, prefix, prefix) as Array<{ sessionId: string }>).map(
+      (row) => row.sessionId,
+    );
+  }
+
+  function deleteTokenUsageBySourceKeyPrefix(agent: string, prefix: string, sessionIds: Iterable<string>): number {
+    assertOpen();
+    if (!prefix) return 0;
+    let deleted = 0;
+    db.exec("BEGIN");
+    try {
+      for (const sessionId of sessionIds) {
+        const result = deleteTokenUsageBySourceKeyPrefixStmt.run(agent, sessionId, prefix, prefix);
+        deleted += typeof result.changes === "number" ? result.changes : 0;
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return deleted;
+  }
+
   function clearAll(): HistoryDiagnostics {
     assertOpen();
     db.exec(`
@@ -2345,5 +2382,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     replaceModelPricingHistory,
     writeQuotaSamples,
     getQuotaSamples,
+    listTokenUsageSessionIds,
+    deleteTokenUsageBySourceKeyPrefix,
   };
 }

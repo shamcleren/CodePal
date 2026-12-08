@@ -5,13 +5,15 @@ import type { TokenUsageWrite } from "../../shared/usageTypes";
 import { resolveProjectAttribution } from "../history/projectAttribution";
 
 /**
- * magpie is a local model gateway. Some providers it routes Codex to (Cursor today) never send
- * usage back to Codex, so Codex logs those requests as zero tokens while magpie still records
- * what the upstream billed. CodePal only fills those holes: a magpie row is imported when Codex
- * logged the very same response id with zero usage. Every other request is already counted from
- * Codex's own session files, so importing it again would double count.
+ * magpie is a local model gateway that logs every Codex request it proxies. CodePal uses it to fill
+ * two kinds of holes without double counting:
+ * - Codex logged the very same response id with zero usage (Cursor never sends usage back).
+ * - The whole Codex session is unknown to CodePal (rollout deleted, archived, or never written), so
+ *   magpie is the only record. Sessions Codex already reports stay authoritative, so the dedupe is
+ *   per session: once Codex knows a session, its magpie-only rows are dropped again.
  */
 export const MAGPIE_USAGE_SOURCE_KIND = "magpie-usage";
+export const MAGPIE_SESSION_SOURCE_KEY_PREFIX = "magpie-session:";
 const PENDING_RETRY_MS = 15 * 60_000;
 
 export type CodexZeroUsageResponse = {
@@ -33,7 +35,22 @@ export type MagpieUsageCandidate = {
   reasoningTokens: number;
 };
 
-type UsageWriter = { writeTokenUsage: (entry: TokenUsageWrite) => void };
+/** What the Codex import learned about requests and sessions, for deduping magpie rows. */
+export type CodexUsageIndex = {
+  zeroResponses: Map<string, CodexZeroUsageResponse>;
+  seenResponses: Set<string>;
+  sessions: Set<string>;
+};
+
+export function createCodexUsageIndex(): CodexUsageIndex {
+  return { zeroResponses: new Map(), seenResponses: new Set(), sessions: new Set() };
+}
+
+type UsageWriter = {
+  writeTokenUsage: (entry: TokenUsageWrite) => void;
+  listTokenUsageSessionIds?: (agent: string, options?: { excludeSourceKeyPrefix?: string }) => string[];
+  deleteTokenUsageBySourceKeyPrefix?: (agent: string, prefix: string, sessionIds: Iterable<string>) => number;
+};
 
 export function magpieUsageFilePath(homeDir: string): string {
   return path.join(homeDir, ".config", "magpie", "usage.jsonl");
@@ -113,6 +130,31 @@ export function magpieTokenUsageWrite(candidate: MagpieUsageCandidate, codex: Co
   };
 }
 
+/** A request from a session Codex never reported; `codex/` is magpie's route prefix, not part of the model. */
+export function magpieSessionTokenUsageWrite(candidate: MagpieUsageCandidate): TokenUsageWrite {
+  return {
+    sessionId: candidate.session,
+    agent: "codex",
+    model: candidate.model?.replace(/^codex\//, ""),
+    timestamp: candidate.timestamp,
+    inputTokens: candidate.inputTokens,
+    outputTokens: candidate.outputTokens,
+    cacheReadTokens: candidate.cacheReadTokens,
+    cacheCreationTokens: candidate.cacheCreationTokens,
+    reasoningTokens: candidate.reasoningTokens,
+    sourceKind: MAGPIE_USAGE_SOURCE_KIND,
+    sourceKey: `${MAGPIE_SESSION_SOURCE_KEY_PREFIX}${candidate.responseId}`,
+  };
+}
+
+/** Codex sessions with their own usage in CodePal, plus `extra` (session files seen on disk). */
+function knownCodexSessions(writer: UsageWriter, extra: Iterable<string> = []): Set<string> {
+  const known = new Set(extra);
+  const stored = writer.listTokenUsageSessionIds?.("codex", { excludeSourceKeyPrefix: MAGPIE_SESSION_SOURCE_KEY_PREFIX });
+  for (const sessionId of stored ?? []) known.add(sessionId);
+  return known;
+}
+
 /** Reads magpie's usage log from `start` and returns the byte offset after the last complete line. */
 async function readMagpieCandidates(
   filePath: string,
@@ -130,26 +172,36 @@ async function readMagpieCandidates(
   return offset;
 }
 
-/** Backfill: `zeroResponses` comes from the Codex import, which already reads every session file. */
-export async function importMagpieGapUsage(
+/** Backfill: `index` comes from the Codex import, which already reads every session file. */
+export async function importMagpieUsage(
   writer: UsageWriter,
   filePath: string,
-  zeroResponses: Map<string, CodexZeroUsageResponse>,
+  index: CodexUsageIndex,
 ): Promise<number> {
-  if (zeroResponses.size === 0 || !fs.existsSync(filePath)) return 0;
+  if (!fs.existsSync(filePath)) return 0;
+  const known = knownCodexSessions(writer, index.sessions);
+  writer.deleteTokenUsageBySourceKeyPrefix?.("codex", MAGPIE_SESSION_SOURCE_KEY_PREFIX, known);
   let rows = 0;
   await readMagpieCandidates(filePath, 0, (candidate) => {
-    const codex = zeroResponses.get(candidate.responseId);
-    if (!codex) return;
-    writer.writeTokenUsage(magpieTokenUsageWrite(candidate, codex));
+    const codex = index.zeroResponses.get(candidate.responseId);
+    if (codex) {
+      writer.writeTokenUsage(magpieTokenUsageWrite(candidate, codex));
+    } else if (index.seenResponses.has(candidate.responseId) || known.has(candidate.session)) {
+      return;
+    } else {
+      writer.writeTokenUsage(magpieSessionTokenUsageWrite(candidate));
+    }
     rows += 1;
   });
   return rows;
 }
 
-function findCodexSessionFile(root: string, sessionId: string): string | null {
+/** One walk of the Codex sessions tree that resolves every wanted session id it can. */
+function findCodexSessionFiles(root: string, sessionIds: Set<string>): Map<string, string> {
+  const found = new Map<string, string>();
+  if (sessionIds.size === 0) return found;
   const stack = [root];
-  while (stack.length > 0) {
+  while (stack.length > 0 && found.size < sessionIds.size) {
     const dir = stack.pop()!;
     let entries: fs.Dirent[];
     try {
@@ -159,11 +211,15 @@ function findCodexSessionFile(root: string, sessionId: string): string | null {
     }
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) stack.push(full);
-      else if (entry.isFile() && entry.name.endsWith(`${sessionId}.jsonl`)) return full;
+      if (entry.isDirectory()) {
+        stack.push(full);
+        continue;
+      }
+      const sessionId = entry.isFile() ? /([0-9a-f-]{36})\.jsonl$/i.exec(entry.name)?.[1] : undefined;
+      if (sessionId && sessionIds.has(sessionId)) found.set(sessionId, full);
     }
   }
-  return null;
+  return found;
 }
 
 function readCodexUsageRecords(filePath: string, sessionId: string) {
@@ -193,8 +249,9 @@ function readCodexUsageRecords(filePath: string, sessionId: string) {
 }
 
 /**
- * Live refresh: follows magpie's log from its current end and fills Codex zero-usage holes as
- * they appear. A row whose Codex record is not written yet is retried for a while.
+ * Live refresh: follows magpie's log from its current end and fills holes as they appear. A row
+ * whose Codex record is not written yet is retried for a while; if no Codex session file shows up
+ * by then and CodePal has no usage for that session, magpie's row is imported on its own.
  */
 export function createMagpieUsageRefresher(options: {
   homeDir: string;
@@ -233,21 +290,33 @@ export function createMagpieUsageRefresher(options: {
       const bySession = new Map<string, MagpieUsageCandidate[]>();
       for (const candidate of candidates) bySession.set(candidate.session, [...(bySession.get(candidate.session) ?? []), candidate]);
       const stillPending: MagpieUsageCandidate[] = [];
+      let known: Set<string> | null = null;
       let rows = 0;
+      const missing = new Set(
+        [...bySession.keys()].filter((session) => {
+          const file = sessionFiles.get(session);
+          if (file && fs.existsSync(file)) return false;
+          sessionFiles.delete(session);
+          return true;
+        }),
+      );
+      for (const [session, file] of findCodexSessionFiles(options.codexSessionsPath, missing)) sessionFiles.set(session, file);
       for (const [session, rowsForSession] of bySession) {
-        let codexFile = sessionFiles.get(session) ?? null;
-        if (!codexFile || !fs.existsSync(codexFile)) {
-          codexFile = findCodexSessionFile(options.codexSessionsPath, session);
-          if (codexFile) sessionFiles.set(session, codexFile);
-        }
+        const codexFile = sessionFiles.get(session) ?? null;
         const records = codexFile ? readCodexUsageRecords(codexFile, session) : null;
         for (const candidate of rowsForSession) {
           const codex = records?.zero.get(candidate.responseId);
+          const fresh = now() - candidate.timestamp < PENDING_RETRY_MS;
           if (codex) {
             writer.writeTokenUsage(magpieTokenUsageWrite(candidate, codex));
             rows += 1;
-          } else if (!records?.seen.has(candidate.responseId) && now() - candidate.timestamp < PENDING_RETRY_MS) {
+          } else if (records) {
+            if (fresh && !records.seen.has(candidate.responseId)) stillPending.push(candidate);
+          } else if (fresh) {
             stillPending.push(candidate);
+          } else if (!(known ??= knownCodexSessions(writer)).has(session)) {
+            writer.writeTokenUsage(magpieSessionTokenUsageWrite(candidate));
+            rows += 1;
           }
         }
       }

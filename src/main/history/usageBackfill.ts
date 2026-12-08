@@ -11,8 +11,9 @@ import {
 import { type ProjectAttribution } from "../../shared/projectAttribution";
 import {
   codexUsageRecordResponse,
-  importMagpieGapUsage,
-  type CodexZeroUsageResponse,
+  createCodexUsageIndex,
+  importMagpieUsage,
+  type CodexUsageIndex,
 } from "../magpie/magpieUsage";
 import type { createHistoryStore } from "./historyStore";
 import { resolveProjectAttribution } from "./projectAttribution";
@@ -20,7 +21,13 @@ import { resolveProjectAttribution } from "./projectAttribution";
 type HistoryStoreForBackfill = Pick<
   ReturnType<typeof createHistoryStore>,
   "writeTokenUsage" | "writeUsageSessionSummary" | "setUsageImportStatus"
-> & Partial<Pick<ReturnType<typeof createHistoryStore>, "repairTokenUsageProjectAttribution">>;
+> &
+  Partial<
+    Pick<
+      ReturnType<typeof createHistoryStore>,
+      "repairTokenUsageProjectAttribution" | "listTokenUsageSessionIds" | "deleteTokenUsageBySourceKeyPrefix"
+    >
+  >;
 
 type ParsedSessionSummary = {
   sessionId: string;
@@ -36,7 +43,7 @@ type RunUsageBackfillOptions = {
   claudeProjectsPath: string;
   codexSessionsPath: string;
   antigravityRoots?: string[];
-  /** magpie's usage.jsonl; fills Codex requests that Codex logged with zero usage. */
+  /** magpie's usage.jsonl; fills zero-usage Codex requests and sessions Codex never reported. */
   magpieUsagePath?: string;
   now?: () => number;
 };
@@ -579,12 +586,13 @@ async function importCodexUsageAsync(
   root: string,
   fallbackNow: number,
   context: AsyncBackfillContext,
-  zeroResponses?: Map<string, CodexZeroUsageResponse>,
+  codexIndex?: CodexUsageIndex,
 ): Promise<number> {
   let rows = 0;
   const summaries = new Map<string, ParsedSessionSummary>();
   for (const filePath of await listJsonlFilesAsync(root, context)) {
     assertNotAborted(context.signal);
+    codexIndex?.sessions.add(sessionIdFromCodexPath(filePath));
     let model: string | undefined;
     let project: ProjectAttribution | null = null;
     await readLinesFromFileAsync(filePath, async (line) => {
@@ -602,16 +610,17 @@ async function importCodexUsageAsync(
         }
         project = resolveProjectAttribution({ cwd: stringValue(payload?.cwd) }) ?? project;
       }
-      const usageRecord = zeroResponses && parsed ? codexUsageRecordResponse(parsed) : null;
-      if (usageRecord && zeroResponses) {
+      const usageRecord = codexIndex && parsed ? codexUsageRecordResponse(parsed) : null;
+      if (usageRecord && codexIndex) {
+        codexIndex.seenResponses.add(usageRecord.responseId);
         if (usageRecord.zero) {
-          zeroResponses.set(usageRecord.responseId, {
+          codexIndex.zeroResponses.set(usageRecord.responseId, {
             sessionId: sessionIdFromCodexPath(filePath),
             model: usageRecord.model ?? model,
             ...projectFields(project),
           });
         } else {
-          zeroResponses.delete(usageRecord.responseId);
+          codexIndex.zeroResponses.delete(usageRecord.responseId);
         }
       }
       keepFirstSummary(summaries, codexSummaryFromLine(trimmed, filePath, project, fallbackNow));
@@ -742,16 +751,16 @@ export async function runUsageBackfillAsync(
       completedAt,
       context,
     );
-    const zeroResponses = new Map<string, CodexZeroUsageResponse>();
+    const codexIndex = createCodexUsageIndex();
     const codexJsonlRowsImported = await importCodexUsageAsync(
       options.historyStore,
       options.codexSessionsPath,
       completedAt,
       context,
-      zeroResponses,
+      codexIndex,
     );
     const magpieRowsImported = options.magpieUsagePath
-      ? await importMagpieGapUsage(options.historyStore, options.magpieUsagePath, zeroResponses)
+      ? await importMagpieUsage(options.historyStore, options.magpieUsagePath, codexIndex)
       : 0;
     const codexRowsImported = codexJsonlRowsImported + magpieRowsImported;
     assertNotAborted(options.signal);

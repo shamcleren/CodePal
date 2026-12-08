@@ -8,6 +8,8 @@ import { runUsageBackfillAsync } from "../history/usageBackfill";
 import { createMagpieUsageRefresher, magpieUsageCandidateFromLine, magpieUsageFilePath } from "./magpieUsage";
 
 const SESSION = "01a24f4a-e601-7142-8e16-b694afbcbef9";
+const LOST_SESSION = "01a18ae6-f689-74f0-95e3-e46d0afb8fbe";
+const STORED_SESSION = "01a19a0e-cc9a-7312-ac75-67221addada0";
 const ZERO = { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0, total_tokens: 0 };
 
 function usageRecord(responseId: string, usage: Record<string, number>, timestamp = "2026-12-08T02:00:00.000Z") {
@@ -133,6 +135,89 @@ describe("magpie usage gap fill", () => {
       expect.objectContaining({ sessionId: SESSION, sourceKind: "magpie-usage", sourceKey: "magpie:resp_new" }),
     ]);
     expect(imported).toBe(1);
+    expect(await refresher.refreshNow()).toBe(0);
+  });
+
+  it("imports sessions Codex never reported and dedupes by session", async () => {
+    const { sessions, codexFile } = setup();
+    fs.writeFileSync(codexFile, `${usageRecord("resp_counted", { ...ZERO, input_tokens: 9, total_tokens: 9 })}\n`);
+    fs.writeFileSync(magpieUsageFilePath(tmpDir), [
+      magpieLine("resp_known_session"),
+      magpieLine("resp_counted", { session: LOST_SESSION }),
+      magpieLine("resp_lost_1", { session: LOST_SESSION, req: "codex/gpt-6.1-sol", in: 1_000, out: 10, cache_read: 0, cache_write: 0 }),
+      magpieLine("resp_lost_2", { session: LOST_SESSION, req: "codex/gpt-6.1-sol", in: 2_000, out: 20, cache_read: 0, cache_write: 0 }),
+      magpieLine("resp_stored", { session: STORED_SESSION }),
+      "",
+    ].join("\n"));
+    store = createHistoryStore({ dbPath: path.join(tmpDir, "history.sqlite") });
+    store.writeTokenUsage({
+      sessionId: STORED_SESSION,
+      agent: "codex",
+      model: "gpt-6.2-sol",
+      timestamp: Date.parse("2026-12-07T02:00:00.000Z"),
+      inputTokens: 5,
+      sourceKind: "codex-jsonl",
+      sourceKey: `codex:${STORED_SESSION}:total:5:0:0:0:last:5:0:0:0`,
+    });
+    const backfill = () =>
+      runUsageBackfillAsync({
+        historyStore: store!,
+        claudeProjectsPath: path.join(tmpDir, ".claude", "projects"),
+        codexSessionsPath: sessions,
+        magpieUsagePath: magpieUsageFilePath(tmpDir),
+        yieldToEventLoop: async () => undefined,
+      });
+    const lostSessionUsage = () =>
+      store!.getTokenUsageByModel(0, Date.parse("2026-12-09T00:00:00.000Z")).filter((row) => row.model === "gpt-6.1-sol");
+
+    await backfill();
+    await backfill();
+    expect(lostSessionUsage()).toEqual([
+      expect.objectContaining({ agent: "codex", inputTokens: 3_000, outputTokens: 30, requestCount: 2 }),
+    ]);
+
+    fs.writeFileSync(
+      path.join(path.dirname(codexFile), `rollout-2026-12-08T08-00-00-${LOST_SESSION}.jsonl`),
+      `${JSON.stringify({ type: "session_meta", payload: { id: LOST_SESSION } })}\n`,
+    );
+    await backfill();
+    expect(lostSessionUsage()).toEqual([]);
+  });
+
+  it("imports a live row once no Codex session shows up and the session is unknown", async () => {
+    const { sessions } = setup();
+    const usagePath = magpieUsageFilePath(tmpDir);
+    fs.writeFileSync(usagePath, "");
+    const writes: TokenUsageWrite[] = [];
+    let nowMs = Date.parse("2026-12-08T02:05:00.000Z");
+    const refresher = createMagpieUsageRefresher({
+      homeDir: tmpDir,
+      codexSessionsPath: sessions,
+      getWriter: () => ({
+        writeTokenUsage: (entry) => writes.push(entry),
+        listTokenUsageSessionIds: () => [STORED_SESSION],
+      }),
+      onImported: () => undefined,
+      now: () => nowMs,
+    });
+
+    expect(await refresher.refreshNow()).toBe(0);
+    fs.appendFileSync(
+      usagePath,
+      `${magpieLine("resp_lost", { session: LOST_SESSION, req: "codex/gpt-6.2-sol" })}\n${magpieLine("resp_stored", { session: STORED_SESSION })}\n`,
+    );
+    expect(await refresher.refreshNow()).toBe(0);
+
+    nowMs = Date.parse("2026-12-08T02:30:00.000Z");
+    expect(await refresher.refreshNow()).toBe(1);
+    expect(writes).toEqual([
+      expect.objectContaining({
+        sessionId: LOST_SESSION,
+        model: "gpt-6.2-sol",
+        sourceKind: "magpie-usage",
+        sourceKey: "magpie-session:resp_lost",
+      }),
+    ]);
     expect(await refresher.refreshNow()).toBe(0);
   });
 });
