@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../i18n";
-import { ModelPricingTrendChart } from "./ModelPricingTrendChart";
+import { inferVendorId, ModelPricingTrendChart } from "./ModelPricingTrendChart";
 
 describe("ModelPricingTrendChart", () => {
+  it("groups Gemini models under Google instead of Other", () => {
+    expect(inferVendorId({ modelId: "gemini-4-carbon", displayName: "Gemini 4 Carbon" })).toBe("google");
+    expect(inferVendorId({ modelId: "gemini-3.8-flash", displayName: "Gemini 3.8 Flash" })).toBe("google");
+    expect(inferVendorId({ modelId: "claude-opus-5-5", displayName: "Claude Opus 5.5" })).toBe("anthropic");
+  });
+
   it("renders the selected model pricing series and range events", () => {
     const html = renderToStaticMarkup(
         <I18nProvider locale="en">

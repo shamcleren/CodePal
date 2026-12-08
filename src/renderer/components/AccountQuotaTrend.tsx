@@ -8,42 +8,70 @@ import { useI18n } from "../i18n";
 
 export type QuotaTrendRange = "24h" | "7d" | "30d";
 export const QUOTA_TREND_RANGES: readonly QuotaTrendRange[] = ["24h", "7d", "30d"];
+export type QuotaTrendSelection = AccountQuotaProvider | "all";
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 const RANGE_MS: Record<QuotaTrendRange, number> = { "24h": DAY_MS, "7d": 7 * DAY_MS, "30d": 30 * DAY_MS };
 export const QUOTA_TREND_GAP_MS = 3 * HOUR_MS;
 const SERIES_COLORS = 6;
+const LINE_STYLES = 3;
 const HEIGHT = 190;
 const PAD = { left: 40, right: 14, top: 12, bottom: 24 };
 
 export type QuotaTrendPoint = { t: number; v: number };
 export type QuotaTrendSeries = {
   key: string;
+  provider: AccountQuotaProvider;
   label: string;
   colorIndex: number;
+  lineStyle: number;
   segments: QuotaTrendPoint[][];
   latest: QuotaTrendPoint;
 };
 
-/** Groups one provider's samples into per-window lines, breaking where CodePal was not watching. */
+function shortWindowLabel(provider: AccountQuotaProvider, label: string): string {
+  const prefix = `${QUOTA_PROVIDER_NAMES[provider]} · `;
+  return label.startsWith(prefix) && label.length > prefix.length ? label.slice(prefix.length) : label;
+}
+
+/**
+ * Groups samples into per-window lines, breaking where CodePal was not watching.
+ * With "all", each provider keeps one colour and its windows differ by line style.
+ */
 export function buildQuotaTrendSeries(
   samples: AccountQuotaSample[],
-  provider: AccountQuotaProvider,
-  options: { startMs: number; endMs: number; windowOrder?: string[]; gapMs?: number },
+  selection: QuotaTrendSelection,
+  options: {
+    startMs: number;
+    endMs: number;
+    windowOrder?: Partial<Record<AccountQuotaProvider, string[]>>;
+    gapMs?: number;
+  },
 ): QuotaTrendSeries[] {
   const gapMs = options.gapMs ?? QUOTA_TREND_GAP_MS;
-  const byWindow = new Map<string, AccountQuotaSample[]>();
+  const all = selection === "all";
+  const groups = new Map<string, { provider: AccountQuotaProvider; windowId: string; rows: AccountQuotaSample[] }>();
   for (const sample of samples) {
-    if (sample.provider !== provider || sample.sampledAt < options.startMs || sample.sampledAt > options.endMs) continue;
-    const rows = byWindow.get(sample.windowId) ?? [];
-    rows.push(sample);
-    byWindow.set(sample.windowId, rows);
+    if (!all && sample.provider !== selection) continue;
+    if (sample.sampledAt < options.startMs || sample.sampledAt > options.endMs) continue;
+    const key = `${sample.provider}:${sample.windowId}`;
+    const group = groups.get(key) ?? { provider: sample.provider, windowId: sample.windowId, rows: [] };
+    group.rows.push(sample);
+    groups.set(key, group);
   }
-  const order = options.windowOrder ?? [];
-  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
-  return [...byWindow.entries()]
-    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-    .map(([windowId, rows], index) => {
+  const providerRank = (provider: AccountQuotaProvider) => ACCOUNT_QUOTA_PROVIDERS.indexOf(provider);
+  const windowRank = (provider: AccountQuotaProvider, id: string) => {
+    const order = options.windowOrder?.[provider] ?? [];
+    return order.includes(id) ? order.indexOf(id) : order.length;
+  };
+  const perProvider = new Map<AccountQuotaProvider, number>();
+  return [...groups.values()]
+    .sort((a, b) => providerRank(a.provider) - providerRank(b.provider)
+      || windowRank(a.provider, a.windowId) - windowRank(b.provider, b.windowId)
+      || a.windowId.localeCompare(b.windowId))
+    .map(({ provider, windowId, rows }, index) => {
+      const providerIndex = perProvider.get(provider) ?? 0;
+      perProvider.set(provider, providerIndex + 1);
       const sorted = [...rows].sort((a, b) => a.sampledAt - b.sampledAt);
       const segments: QuotaTrendPoint[][] = [];
       let previous: number | undefined;
@@ -55,13 +83,30 @@ export function buildQuotaTrendSeries(
       }
       const last = sorted[sorted.length - 1];
       return {
-        key: windowId,
-        label: last.label,
-        colorIndex: index % SERIES_COLORS,
+        key: all ? `${provider}:${windowId}` : windowId,
+        provider,
+        label: all ? shortWindowLabel(provider, last.label) : last.label,
+        colorIndex: (all ? providerRank(provider) : index) % SERIES_COLORS,
+        lineStyle: all ? providerIndex % LINE_STYLES : 0,
         segments,
         latest: { t: last.sampledAt, v: last.remainingPercent },
       };
     });
+}
+
+function groupByProvider(series: QuotaTrendSeries[]): [AccountQuotaProvider, QuotaTrendSeries[]][] {
+  const groups = new Map<AccountQuotaProvider, QuotaTrendSeries[]>();
+  for (const row of series) groups.set(row.provider, [...(groups.get(row.provider) ?? []), row]);
+  return [...groups.entries()];
+}
+
+function SeriesSwatch({ row }: { row: QuotaTrendSeries }) {
+  return (
+    <svg className={`quota-trend__swatch quota-trend__series--${row.colorIndex} quota-trend__style--${row.lineStyle}`}
+      width={18} height={6} aria-hidden="true">
+      <line className="quota-trend__line" x1={2} x2={16} y1={3} y2={3} />
+    </svg>
+  );
 }
 
 /** Value shown at time `t`: the last reading in the segment covering it, if any. */
@@ -106,7 +151,7 @@ export function AccountQuotaTrend({
   const zh = locale.startsWith("zh");
   const api = typeof window !== "undefined" ? window.codepal : undefined;
   const [range, setRange] = useState<QuotaTrendRange>("24h");
-  const [provider, setProvider] = useState<AccountQuotaProvider | null>(null);
+  const [selection, setSelection] = useState<QuotaTrendSelection>("all");
   const [history, setHistory] = useState<AccountQuotaHistory | null>(null);
   const [failed, setFailed] = useState(false);
   const [endMs, setEndMs] = useState(() => Date.now());
@@ -133,13 +178,12 @@ export function AccountQuotaTrend({
   }, [history]);
 
   const samples = history?.samples ?? [];
-  const providersWithData = ACCOUNT_QUOTA_PROVIDERS.filter((id) => samples.some((sample) => sample.provider === id));
-  const activeProvider = provider ?? providersWithData[0] ?? "codex";
   const startMs = endMs - RANGE_MS[range];
   const series = useMemo(
-    () => buildQuotaTrendSeries(samples, activeProvider, { startMs, endMs, windowOrder: windowOrder[activeProvider] }),
-    [samples, activeProvider, startMs, endMs, windowOrder],
+    () => buildQuotaTrendSeries(samples, selection, { startMs, endMs, windowOrder }),
+    [samples, selection, startMs, endMs, windowOrder],
   );
+  const showProviders = selection === "all";
 
   if (!api?.getAccountQuotaHistory) return null;
 
@@ -166,6 +210,9 @@ export function AccountQuotaTrend({
   }
 
   const rangeLabel = (value: QuotaTrendRange) => (value === "24h" ? (zh ? "24 小时" : "24h") : value === "7d" ? (zh ? "7 天" : "7d") : (zh ? "30 天" : "30d"));
+  const selectionLabel = (value: QuotaTrendSelection) => (value === "all" ? (zh ? "全部" : "All") : QUOTA_PROVIDER_NAMES[value]);
+  const hoverGroups = groupByProvider(hoverValues.map(({ row }) => row));
+  const hoverValueOf = new Map(hoverValues.map(({ row, value }) => [row.key, value]));
   const emptyMessage = history && !history.enabled
     ? (zh ? "开启「本地历史」后才会记录额度趋势。" : "Turn on local history to record quota trends.")
     : (zh ? "这段时间还没有记录。CodePal 每次读到额度都会记一笔；固定到菜单栏的额度会按刷新间隔在后台持续记录。"
@@ -180,11 +227,11 @@ export function AccountQuotaTrend({
         </div>
         <div className="quota-trend__controls">
           <div className="analytics-page__segmented" role="group" aria-label={zh ? "额度来源" : "Quota provider"}>
-            {ACCOUNT_QUOTA_PROVIDERS.map((id) => (
-              <button key={id} type="button" aria-pressed={activeProvider === id}
-                className={`analytics-page__segment ${activeProvider === id ? "analytics-page__segment--active" : ""}`}
-                onClick={() => { setProvider(id); setHoverT(null); }}>
-                {QUOTA_PROVIDER_NAMES[id]}
+            {(["all", ...ACCOUNT_QUOTA_PROVIDERS] as QuotaTrendSelection[]).map((id) => (
+              <button key={id} type="button" aria-pressed={selection === id}
+                className={`analytics-page__segment ${selection === id ? "analytics-page__segment--active" : ""}`}
+                onClick={() => { setSelection(id); setHoverT(null); }}>
+                {selectionLabel(id)}
               </button>
             ))}
           </div>
@@ -206,7 +253,7 @@ export function AccountQuotaTrend({
         <>
           <div ref={wrapRef} className="quota-trend__chart">
             <svg width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} role="img"
-              aria-label={series.map((row) => `${row.label} ${percent(row.latest.v)}`).join(", ")}
+              aria-label={series.map((row) => `${showProviders ? `${QUOTA_PROVIDER_NAMES[row.provider]} ` : ""}${row.label} ${percent(row.latest.v)}`).join(", ")}
               onMouseMove={handleMove} onMouseLeave={() => setHoverT(null)}>
               {[0, 25, 50, 75, 100].map((value) => (
                 <g key={value}>
@@ -222,7 +269,8 @@ export function AccountQuotaTrend({
                 const lastPoint = segment[segment.length - 1];
                 const extend = isLast && endMs - lastPoint.t <= QUOTA_TREND_GAP_MS ? endMs : undefined;
                 return (
-                  <g key={`${row.key}:${segment[0].t}`} className={`quota-trend__series quota-trend__series--${row.colorIndex}`}>
+                  <g key={`${row.key}:${segment[0].t}`}
+                    className={`quota-trend__series quota-trend__series--${row.colorIndex} quota-trend__style--${row.lineStyle}`}>
                     <path className="quota-trend__line" d={linePath(segment, extend)} />
                     {segment.length === 1 && extend === undefined
                       ? <circle className="quota-trend__dot" cx={x(segment[0].t)} cy={y(segment[0].v)} r={2.5} /> : null}
@@ -239,24 +287,36 @@ export function AccountQuotaTrend({
               ) : null}
             </svg>
             {hoverT !== null && hoverValues.length > 0 ? (
-              <div className="quota-trend__tooltip" role="status"
-                style={{ left: Math.min(Math.max(x(hoverT) + 12, 0), width - 190) }}>
+              <div className={`quota-trend__tooltip ${showProviders ? "quota-trend__tooltip--wide" : ""}`} role="status"
+                style={{ left: x(hoverT) > width / 2 ? Math.max(x(hoverT) - (showProviders ? 262 : 190), 0) : x(hoverT) + 12 }}>
                 <strong>{formatDateTime(hoverT, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</strong>
-                {hoverValues.map(({ row, value }) => (
-                  <span key={row.key}><i className={`quota-trend__swatch quota-trend__series--${row.colorIndex}`} />{row.label}<b>{percent(value)}</b></span>
+                {hoverGroups.map(([groupProvider, rows]) => (
+                  <div key={groupProvider} className="quota-trend__tooltip-group">
+                    {showProviders ? <em>{QUOTA_PROVIDER_NAMES[groupProvider]}</em> : null}
+                    {rows.map((row) => (
+                      <span key={row.key}><SeriesSwatch row={row} /><i>{row.label}</i><b>{percent(hoverValueOf.get(row.key) ?? 0)}</b></span>
+                    ))}
+                  </div>
                 ))}
               </div>
             ) : null}
           </div>
-          <ul className="quota-trend__legend">
-            {series.map((row) => (
-              <li key={row.key}>
-                <i className={`quota-trend__swatch quota-trend__series--${row.colorIndex}`} aria-hidden="true" />
-                <span>{row.label}</span>
-                <b>{zh ? `最近 ${percent(row.latest.v)}` : `Latest ${percent(row.latest.v)}`}</b>
-              </li>
+          <div className="quota-trend__legend">
+            {groupByProvider(series).map(([groupProvider, rows]) => (
+              <div key={groupProvider} className="quota-trend__legend-group">
+                {showProviders ? <strong>{QUOTA_PROVIDER_NAMES[groupProvider]}</strong> : null}
+                <ul>
+                  {rows.map((row) => (
+                    <li key={row.key} title={row.label}>
+                      <SeriesSwatch row={row} />
+                      <span>{row.label}</span>
+                      <b>{zh ? `最近 ${percent(row.latest.v)}` : `Latest ${percent(row.latest.v)}`}</b>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         </>
       )}
     </section>

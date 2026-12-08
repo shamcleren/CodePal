@@ -121,9 +121,10 @@
 .quota-trend__series--3 { color: var(--trend-line-cache); }
 .quota-trend__series--4 { color: var(--analytics-output-fill); }
 .quota-trend__series--5 { color: var(--muted); }
+.quota-trend__style--1 .quota-trend__line { stroke-dasharray: 6 4; }
+.quota-trend__style--2 .quota-trend__line { stroke-dasharray: 1.5 3.5; }
 .quota-trend__swatch {
-  display: inline-block; flex: none; width: 10px; height: 3px; border-radius: 2px;
-  background: currentColor;
+  display: inline-block; flex: none; overflow: visible;
 }
 .quota-trend__tooltip {
   position: absolute; top: 8px; display: grid; gap: 4px; width: 178px;
@@ -131,10 +132,18 @@
   background: var(--trend-tooltip-bg, var(--workspace-panel)); color: var(--text);
   font-size: 11px; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
 }
+.quota-trend__tooltip--wide { width: 250px; }
+.quota-trend__tooltip-group { display: grid; gap: 3px; }
+.quota-trend__tooltip-group em { margin-top: 2px; color: var(--muted); font-style: normal; font-size: 10px; letter-spacing: .02em; }
 .quota-trend__tooltip span { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.quota-trend__tooltip span i { overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
 .quota-trend__tooltip b { margin-left: auto; font-variant-numeric: tabular-nums; }
-.quota-trend__legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
-.quota-trend__legend li { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.quota-trend__legend { display: grid; gap: 8px; font-size: 12px; }
+.quota-trend__legend-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; min-width: 0; }
+.quota-trend__legend-group strong { min-width: 76px; color: var(--text); font-size: 12px; font-weight: 600; }
+.quota-trend__legend ul { display: flex; flex-wrap: wrap; gap: 6px 16px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.quota-trend__legend li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
+.quota-trend__legend li span { overflow: hidden; max-width: 260px; text-overflow: ellipsis; white-space: nowrap; }
 .quota-trend__legend b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 @container quotas (max-width: 600px) {
   .quota-trend { padding: 12px 14px; }

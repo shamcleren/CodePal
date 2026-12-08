@@ -21,6 +21,7 @@ type PricingVendor = {
 const VENDOR_LABELS: Record<string, string> = {
   anthropic: "Anthropic / Claude",
   openai: "OpenAI / Codex",
+  google: "Google / Gemini",
   mimo: "MiMo",
   deepseek: "DeepSeek",
   minimax: "MiniMax",
@@ -58,12 +59,13 @@ function formatUpdatedAt(value: string | undefined, locale: ResolvedLocale): str
   }).format(parsed);
 }
 
-function inferVendorId(row: Pick<ModelPricing, "modelId" | "displayName">): string {
+export function inferVendorId(row: Pick<ModelPricing, "modelId" | "displayName">): string {
   const text = `${row.modelId} ${row.displayName}`.toLowerCase();
   if (text.includes("siliconflow")) return "siliconflow";
   if (text.includes("openrouter")) return "openrouter";
   if (text.includes("claude")) return "anthropic";
   if (text.includes("gpt") || text.includes("codex")) return "openai";
+  if (text.includes("gemini")) return "google";
   if (text.includes("mimo")) return "mimo";
   if (text.includes("deepseek")) return "deepseek";
   if (text.includes("minimax")) return "minimax";

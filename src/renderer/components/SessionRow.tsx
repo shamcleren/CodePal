@@ -1,5 +1,5 @@
 import { forwardRef, memo, useState } from "react";
-import antigravityAppIcon from "../assets/antigravity-app-icon.png";
+import antigravityAppIcon from "../assets/antigravity-app-icon.png?no-inline";
 import claudeAppIcon from "../assets/claude-app-icon.png";
 import codebuddyAppIcon from "../assets/codebuddy-app-icon.png";
 import codexAppIcon from "../assets/codex-app-icon.png";
