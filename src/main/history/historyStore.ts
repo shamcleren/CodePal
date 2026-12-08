@@ -4,7 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { HistoryRetentionPreset } from "../../shared/appSettings";
 import { SESSION_RANK_PAGE_SIZE, type RankedUsageSession, type SessionRankOrder, type SessionRankPage } from "../../shared/sessionAnalysisTypes";
-import { analyzeSessionActivity, type AnalysisEvent } from "./sessionActivityAnalysis";
+import { analyzeSessionActivity, type AnalysisEvent, type AnalysisGeneration } from "./sessionActivityAnalysis";
 import type { TokenTrendGranularity, TokenTrendPoint } from "../../shared/analyticsTypes";
 import type {
   HistoryDiagnostics,
@@ -1222,6 +1222,16 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     FROM session_activity_items WHERE session_id = ?
     ORDER BY timestamp, insert_seq
   `);
+  const analysisGenerationsStmt = db.prepare(`
+    SELECT token_usage.timestamp AS timestamp, token_usage.model AS model,
+           token_usage.input_tokens AS inputTokens, token_usage.output_tokens AS outputTokens,
+           token_usage.cache_read_tokens AS cacheReadTokens, token_usage.cache_creation_tokens AS cacheCreationTokens,
+           CASE WHEN mph.model_id IS NULL THEN NULL ELSE ${HISTORICAL_ROW_COST_SQL} END AS cost
+    FROM token_usage
+    ${HISTORICAL_PRICING_JOIN}
+    WHERE token_usage.session_id = ?
+    ORDER BY token_usage.timestamp
+  `);
   const analysisTitleStmt = db.prepare(`
     SELECT substr(COALESCE(NULLIF(title, ''), NULLIF(latest_task, '')), 1, 240) AS title
     FROM sessions WHERE id = ?
@@ -1847,7 +1857,8 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
   function getSessionActivityAnalysis(sessionId: string, liveItems?: ActivityItem[]) {
     assertOpen();
     const events = analysisEventsStmt.iterate(sessionId) as Iterable<AnalysisEvent>;
-    const analysis = analyzeSessionActivity(events, liveItems);
+    const generations = analysisGenerationsStmt.iterate(sessionId) as Iterable<AnalysisGeneration>;
+    const analysis = analyzeSessionActivity(events, liveItems, generations);
     const record = analysisTitleStmt.get(sessionId) as { title: string | null } | undefined;
     if (record?.title) analysis.title = record.title;
     return analysis;

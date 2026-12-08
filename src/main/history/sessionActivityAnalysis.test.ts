@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityItem } from "../../shared/sessionTypes";
-import { analyzeSessionActivity, type AnalysisEvent } from "./sessionActivityAnalysis";
+import { analyzeSessionActivity, summarizeToolSpans, type AnalysisEvent, type AnalysisGeneration } from "./sessionActivityAnalysis";
 
 function tool(id: string, timestamp: number, phase: "call" | "result", callId?: string): AnalysisEvent {
   return { id, kind: "tool", source: "tool", timestamp, phase, callId, name: "read_file", excerpt: id };
@@ -10,7 +10,48 @@ function prompt(id: string, timestamp: number): AnalysisEvent {
   return { id, timestamp, kind: "message", source: "user", excerpt: id };
 }
 
+function generation(timestamp: number, model: string, cost: number | null): AnalysisGeneration {
+  return { timestamp, model, inputTokens: 100, outputTokens: 20, cacheReadTokens: 1000, cacheCreationTokens: 0, cost };
+}
+
 describe("session activity analysis", () => {
+  it("attributes LLM requests, errors, tool stats and first response to each turn", () => {
+    const result = analyzeSessionActivity([
+      prompt("p1", 1000), { ...tool("a", 1400, "call", "a"), name: "shell" },
+      { ...tool("a-out", 3400, "result", "a"), name: "shell", tone: "error" },
+      { ...tool("b", 3500, "call", "b"), name: "shell" }, { ...tool("b-out", 4500, "result", "b"), name: "shell" },
+      prompt("p2", 10_000),
+      { id: "oops", timestamp: 10_500, kind: "note", source: "system", tone: "error", excerpt: "stream failed" },
+      { ...prompt("reply", 12_000), source: "assistant" },
+    ], [], [
+      generation(500, "before", 1), generation(1200, "opus", 0.5), generation(4600, "opus", 0.25),
+      generation(11_000, "Hy4", null),
+    ]);
+    const [first, second] = result.turns;
+    expect(first.firstResponseMs).toBe(200);
+    expect(first.trace.generations).toMatchObject({ requests: 2, tokens: 2240, cost: 0.75, unpriced: 0, models: ["opus"] });
+    expect(first.trace.errors).toBe(1);
+    expect(first.trace.end).toBe(4600);
+    expect(first.trace.tools).toEqual([
+      { name: "shell", calls: 2, errors: 1, timed: 2, totalMs: 3000, p50Ms: 1000, p95Ms: 2000, maxMs: 2000 },
+    ]);
+    expect(second.firstResponseMs).toBe(1000);
+    expect(second.trace).toMatchObject({ errors: 1, generations: { requests: 1, cost: 0, unpriced: 1, models: ["Hy4"] } });
+    expect(result.trace.generations).toMatchObject({ requests: 4, cost: 1.75, unpriced: 1 });
+    expect(result.trace.errors).toBe(2);
+    expect(result.trace.start).toBe(500);
+  });
+
+  it("ranks tools by total time and reports nearest-rank percentiles", () => {
+    const span = (name: string, ms?: number) => ({ id: name + ms, name, start: 0, end: ms, input: "", error: false });
+    const stats = summarizeToolSpans([
+      ...[10, 20, 30, 40, 1000].map((ms) => span("read", ms)), span("edit", 5000), span("edit"),
+    ]);
+    expect(stats.map((s) => [s.name, s.calls, s.timed, s.p50Ms, s.p95Ms])).toEqual([
+      ["edit", 2, 1, 5000, 5000], ["read", 5, 5, 30, 1000],
+    ]);
+  });
+
   it("times overlapping calls by ID, attributing a delayed return to the turn that made the call", () => {
     const result = analyzeSessionActivity([
       prompt("p1", 10), tool("a", 11, "call", "a"), tool("b", 12, "call", "b"),

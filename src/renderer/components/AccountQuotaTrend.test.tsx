@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { quotaSamplesFromReading, type AccountQuotaSample } from "../../shared/accountQuotaTypes";
-import { AccountQuotaTrend, buildQuotaTrendSeries, quotaValueAt, QUOTA_TREND_GAP_MS } from "./AccountQuotaTrend";
+import {
+  AccountQuotaTrend, beijingDayStart, buildQuotaTrendSeries, quotaTrendWindow, quotaValueAt, timeTicks, QUOTA_TREND_GAP_MS,
+} from "./AccountQuotaTrend";
 
 const HOUR = 60 * 60_000;
 
@@ -17,6 +19,18 @@ function sample(
 }
 
 describe("AccountQuotaTrend", () => {
+  it("aligns Chinese windows to Beijing midnight and keeps English windows rolling", () => {
+    const now = Date.UTC(2026, 11, 8, 3, 30);
+    const today = Date.UTC(2026, 11, 7, 16);
+    expect(beijingDayStart(now)).toBe(today);
+    expect(beijingDayStart(Date.UTC(2026, 11, 7, 15, 59))).toBe(today - 24 * HOUR);
+    expect(quotaTrendWindow("24h", now, true)).toEqual({ startMs: today, endMs: today + 24 * HOUR, nowMs: now, calendar: true });
+    expect(quotaTrendWindow("7d", now, true).startMs).toBe(today - 6 * 24 * HOUR);
+    expect(quotaTrendWindow("24h", now, false)).toEqual({ startMs: now - 24 * HOUR, endMs: now, nowMs: now, calendar: false });
+    expect(timeTicks(today, today + 24 * HOUR, "24h", true)).toEqual([0, 6, 12, 18, 24].map((h) => today + h * HOUR));
+    expect(timeTicks(today - 6 * 24 * HOUR, today + 24 * HOUR, "7d", true)).toHaveLength(7);
+  });
+
   it("turns only fresh readings into clamped samples", () => {
     const windows = [{ id: "5h", label: "5h", remainingPercent: -3 }];
     expect(quotaSamplesFromReading("codex", { status: "ready", checkedAt: 10, windows }, 99)).toEqual([

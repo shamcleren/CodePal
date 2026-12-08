@@ -13,6 +13,26 @@ const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 const RANGE_MS: Record<QuotaTrendRange, number> = { "24h": DAY_MS, "7d": 7 * DAY_MS, "30d": 30 * DAY_MS };
 export const QUOTA_TREND_GAP_MS = 3 * HOUR_MS;
+const BEIJING_OFFSET_MS = 8 * HOUR_MS;
+export const BEIJING_TIME_ZONE = "Asia/Shanghai";
+const RANGE_DAYS: Record<QuotaTrendRange, number> = { "24h": 1, "7d": 7, "30d": 30 };
+
+/** Midnight in Beijing time (UTC+8, no daylight saving) of the day containing `ms`. */
+export function beijingDayStart(ms: number): number {
+  return Math.floor((ms + BEIJING_OFFSET_MS) / DAY_MS) * DAY_MS - BEIJING_OFFSET_MS;
+}
+
+export type QuotaTrendWindow = { startMs: number; endMs: number; nowMs: number; calendar: boolean };
+
+/**
+ * The plotted window. Calendar windows follow Beijing days: "24h" is today from 00:00,
+ * "7d"/"30d" end with today, and the axis runs to the coming midnight while lines stop at now.
+ */
+export function quotaTrendWindow(range: QuotaTrendRange, nowMs: number, calendar: boolean): QuotaTrendWindow {
+  if (!calendar) return { startMs: nowMs - RANGE_MS[range], endMs: nowMs, nowMs, calendar };
+  const today = beijingDayStart(nowMs);
+  return { startMs: today - (RANGE_DAYS[range] - 1) * DAY_MS, endMs: today + DAY_MS, nowMs, calendar };
+}
 const SERIES_COLORS = 6;
 const LINE_STYLES = 3;
 const HEIGHT = 190;
@@ -125,7 +145,13 @@ export function quotaValueAt(series: QuotaTrendSeries, t: number, endMs: number,
   return undefined;
 }
 
-function timeTicks(startMs: number, endMs: number, range: QuotaTrendRange): number[] {
+export function timeTicks(startMs: number, endMs: number, range: QuotaTrendRange, calendar = false): number[] {
+  if (calendar) {
+    const step = range === "24h" ? 6 * HOUR_MS : range === "7d" ? DAY_MS : 5 * DAY_MS;
+    const ticks: number[] = [];
+    for (let tick = startMs; tick <= endMs; tick += step) ticks.push(tick);
+    return range === "24h" ? ticks : ticks.filter((tick) => tick < endMs);
+  }
   const ticks: number[] = [];
   const cursor = new Date(startMs);
   if (range === "24h") {
@@ -154,7 +180,7 @@ export function AccountQuotaTrend({
   const [selection, setSelection] = useState<QuotaTrendSelection>("all");
   const [history, setHistory] = useState<AccountQuotaHistory | null>(null);
   const [failed, setFailed] = useState(false);
-  const [endMs, setEndMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [hoverT, setHoverT] = useState<number | null>(null);
   const [width, setWidth] = useState(560);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -164,7 +190,7 @@ export function AccountQuotaTrend({
     let active = true;
     const now = Date.now();
     void api.getAccountQuotaHistory(now - RANGE_MS["30d"], now)
-      .then((result) => { if (active) { setHistory(result); setEndMs(now); setFailed(false); } })
+      .then((result) => { if (active) { setHistory(result); setNowMs(now); setFailed(false); } })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [api, refreshKey]);
@@ -178,10 +204,11 @@ export function AccountQuotaTrend({
   }, [history]);
 
   const samples = history?.samples ?? [];
-  const startMs = endMs - RANGE_MS[range];
+  const { startMs, endMs } = quotaTrendWindow(range, nowMs, zh);
+  const timeZone = zh ? BEIJING_TIME_ZONE : undefined;
   const series = useMemo(
-    () => buildQuotaTrendSeries(samples, selection, { startMs, endMs, windowOrder }),
-    [samples, selection, startMs, endMs, windowOrder],
+    () => buildQuotaTrendSeries(samples, selection, { startMs, endMs: nowMs, windowOrder }),
+    [samples, selection, startMs, nowMs, windowOrder],
   );
   const showProviders = selection === "all";
 
@@ -197,19 +224,20 @@ export function AccountQuotaTrend({
     if (extendTo !== undefined) path += ` H ${x(extendTo).toFixed(1)}`;
     return path;
   };
-  const tickFormat = (t: number) => formatDateTime(t, range === "24h" ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric" });
+  const tickFormat = (t: number) => zh && range === "24h" && t === endMs ? "24:00"
+    : formatDateTime(t, range === "24h" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone } : { month: "numeric", day: "numeric", timeZone });
   const percent = (v: number) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(v)}%`;
   const hoverValues = hoverT === null ? [] : series
-    .map((row) => ({ row, value: quotaValueAt(row, hoverT, endMs) }))
+    .map((row) => ({ row, value: quotaValueAt(row, hoverT, nowMs) }))
     .filter((item): item is { row: QuotaTrendSeries; value: number } => item.value !== undefined);
 
   function handleMove(event: MouseEvent<SVGSVGElement>) {
     const box = event.currentTarget.getBoundingClientRect();
     const ratio = (event.clientX - box.left - PAD.left) / plotW;
-    setHoverT(ratio < 0 || ratio > 1 ? null : startMs + ratio * (endMs - startMs));
+    setHoverT(ratio < 0 || ratio > 1 ? null : Math.min(nowMs, startMs + ratio * (endMs - startMs)));
   }
 
-  const rangeLabel = (value: QuotaTrendRange) => (value === "24h" ? (zh ? "24 小时" : "24h") : value === "7d" ? (zh ? "7 天" : "7d") : (zh ? "30 天" : "30d"));
+  const rangeLabel = (value: QuotaTrendRange) => (value === "24h" ? (zh ? "今天" : "24h") : value === "7d" ? (zh ? "7 天" : "7d") : (zh ? "30 天" : "30d"));
   const selectionLabel = (value: QuotaTrendSelection) => (value === "all" ? (zh ? "全部" : "All") : QUOTA_PROVIDER_NAMES[value]);
   const hoverGroups = groupByProvider(hoverValues.map(({ row }) => row));
   const hoverValueOf = new Map(hoverValues.map(({ row, value }) => [row.key, value]));
@@ -223,7 +251,7 @@ export function AccountQuotaTrend({
       <div className="quota-trend__header">
         <div>
           <h4 id="quota-trend-title">{zh ? "额度趋势" : "Quota trend"}</h4>
-          <p>{zh ? "剩余百分比随时间的变化，跳回高位表示额度已重置。" : "Remaining allowance over time. A jump back up means the quota reset."}</p>
+          <p>{zh ? "剩余百分比随时间的变化，跳回高位表示额度已重置。按北京时间自然日统计。" : "Remaining allowance over time. A jump back up means the quota reset."}</p>
         </div>
         <div className="quota-trend__controls">
           <div className="analytics-page__segmented" role="group" aria-label={zh ? "额度来源" : "Quota provider"}>
@@ -261,13 +289,19 @@ export function AccountQuotaTrend({
                   <text className="quota-trend__axis" x={PAD.left - 8} y={y(value) + 4} textAnchor="end">{value}%</text>
                 </g>
               ))}
-              {timeTicks(startMs, endMs, range).map((tick) => (
-                <text key={tick} className="quota-trend__axis" x={x(tick)} y={HEIGHT - 6} textAnchor="middle">{tickFormat(tick)}</text>
+              {timeTicks(startMs, endMs, range, zh).map((tick, index, ticks) => (
+                <text key={tick} className="quota-trend__axis" x={x(tick)} y={HEIGHT - 6}
+                  textAnchor={zh && index === 0 ? "start" : zh && range === "24h" && index === ticks.length - 1 ? "end" : "middle"}>
+                  {tickFormat(tick)}
+                </text>
               ))}
+              {nowMs < endMs ? (
+                <line className="quota-trend__now" x1={x(nowMs)} x2={x(nowMs)} y1={PAD.top} y2={PAD.top + plotH} />
+              ) : null}
               {series.map((row) => row.segments.map((segment, index) => {
                 const isLast = index === row.segments.length - 1;
                 const lastPoint = segment[segment.length - 1];
-                const extend = isLast && endMs - lastPoint.t <= QUOTA_TREND_GAP_MS ? endMs : undefined;
+                const extend = isLast && nowMs - lastPoint.t <= QUOTA_TREND_GAP_MS ? nowMs : undefined;
                 return (
                   <g key={`${row.key}:${segment[0].t}`}
                     className={`quota-trend__series quota-trend__series--${row.colorIndex} quota-trend__style--${row.lineStyle}`}>
@@ -289,7 +323,7 @@ export function AccountQuotaTrend({
             {hoverT !== null && hoverValues.length > 0 ? (
               <div className={`quota-trend__tooltip ${showProviders ? "quota-trend__tooltip--wide" : ""}`} role="status"
                 style={{ left: x(hoverT) > width / 2 ? Math.max(x(hoverT) - (showProviders ? 262 : 190), 0) : x(hoverT) + 12 }}>
-                <strong>{formatDateTime(hoverT, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</strong>
+                <strong>{formatDateTime(hoverT, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone })}</strong>
                 {hoverGroups.map(([groupProvider, rows]) => (
                   <div key={groupProvider} className="quota-trend__tooltip-group">
                     {showProviders ? <em>{QUOTA_PROVIDER_NAMES[groupProvider]}</em> : null}

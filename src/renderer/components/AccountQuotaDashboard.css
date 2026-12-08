@@ -115,6 +115,7 @@
 .quota-trend__dot, .quota-trend__hover-dot { fill: currentColor; }
 .quota-trend__hover-dot { stroke: var(--workspace-panel); stroke-width: 2; }
 .quota-trend__cursor { stroke: var(--line-strong); stroke-dasharray: 3 3; }
+.quota-trend__now { stroke: var(--workspace-ink); stroke-opacity: .45; stroke-dasharray: 2 4; }
 .quota-trend__series--0 { color: var(--trend-line-total); }
 .quota-trend__series--1 { color: var(--trend-line-input); }
 .quota-trend__series--2 { color: var(--trend-line-output); }

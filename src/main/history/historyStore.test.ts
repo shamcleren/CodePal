@@ -87,6 +87,9 @@ describe("createHistoryStore", () => {
     expect(store.getSessionTokenUsage("s")[0].estimatedCost).toBeCloseTo(7.0005, 6);
     store.writeTokenUsage({ sessionId: "u", agent: "codex", model: "unpriced-model", timestamp: 30, inputTokens: 100, sourceKind: "test", sourceKey: "unpriced" });
     expect(store.getSessionTokenUsage("u")[0].estimatedCost).toBeUndefined();
+    expect(store.getSessionActivityAnalysis("s").trace.generations).toMatchObject({ requests: 3, unpriced: 0, models: ["a"] });
+    expect(store.getSessionActivityAnalysis("s").trace.generations.cost).toBeCloseTo(7.0005, 6);
+    expect(store.getSessionActivityAnalysis("u").trace.generations).toMatchObject({ requests: 1, cost: 0, unpriced: 1 });
   });
 
   it("prices provider-prefixed and context-suffixed model ids through their canonical pricing", () => {

@@ -1,11 +1,25 @@
 import type { ActivityItem } from "../../shared/sessionTypes";
-import type { SessionActivityAnalysis, SessionToolSpan, SessionTraceScope } from "../../shared/sessionAnalysisTypes";
+import type {
+  SessionActivityAnalysis, SessionGenerationStats, SessionToolSpan, SessionToolStat, SessionTraceScope,
+} from "../../shared/sessionAnalysisTypes";
 
 // Only short excerpts of the selected session cross the renderer bridge.
 const MAX_VISIBLE_CALLS = 6;
 // Every turn stays selectable; the cap only guards pathological sessions.
 export const MAX_VISIBLE_TURNS = 500;
 const EXCERPT_LENGTH = 240;
+const MAX_TOOL_STATS = 12;
+
+/** One LLM request from token usage. `cost` is USD, or null when the model has no price. */
+export type AnalysisGeneration = {
+  timestamp: number;
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  cost: number | null;
+};
 
 export type AnalysisEvent = Pick<ActivityItem, "id" | "timestamp" | "kind" | "source"> & {
   tone?: string | null;
@@ -47,8 +61,49 @@ function* mergeActivity(stored: Iterable<AnalysisEvent>, liveItems: ActivityItem
   }
 }
 
+function emptyGenerations(): SessionGenerationStats {
+  return { requests: 0, tokens: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0, unpriced: 0, models: [] };
+}
+
 function emptyTrace(): SessionTraceScope {
-  return { start: null, end: null, calls: 0, timed: 0, longest: [], recent: [] };
+  return { start: null, end: null, calls: 0, timed: 0, errors: 0, longest: [], recent: [], tools: [], generations: emptyGenerations() };
+}
+
+function recordGeneration(trace: SessionTraceScope, row: AnalysisGeneration) {
+  const stats = trace.generations;
+  stats.requests++;
+  stats.inputTokens += row.inputTokens;
+  stats.outputTokens += row.outputTokens;
+  stats.cacheReadTokens += row.cacheReadTokens;
+  stats.cacheWriteTokens += row.cacheCreationTokens;
+  stats.tokens += row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheCreationTokens;
+  if (row.cost === null) stats.unpriced++;
+  else stats.cost += row.cost;
+  const model = row.model?.trim();
+  if (model && model !== "unknown" && !stats.models.includes(model)) stats.models.push(model);
+  recordTime(trace, row.timestamp);
+}
+
+function percentile(sorted: number[], ratio: number): number | null {
+  return sorted.length ? sorted[Math.max(0, Math.ceil(ratio * sorted.length) - 1)] : null;
+}
+
+export function summarizeToolSpans(spans: SessionToolSpan[]): SessionToolStat[] {
+  const byName = new Map<string, { calls: number; errors: number; durations: number[] }>();
+  for (const span of spans) {
+    const stat = byName.get(span.name) ?? { calls: 0, errors: 0, durations: [] };
+    stat.calls++;
+    if (span.error) stat.errors++;
+    if (span.end !== undefined) stat.durations.push(Math.max(0, span.end - span.start));
+    byName.set(span.name, stat);
+  }
+  return [...byName.entries()].map(([name, { calls, errors, durations }]) => {
+    durations.sort((a, b) => a - b);
+    return {
+      name, calls, errors, timed: durations.length, totalMs: durations.reduce((sum, ms) => sum + ms, 0),
+      p50Ms: percentile(durations, 0.5), p95Ms: percentile(durations, 0.95), maxMs: durations.at(-1) ?? null,
+    };
+  }).sort((a, b) => b.totalMs - a.totalMs || b.calls - a.calls || a.name.localeCompare(b.name)).slice(0, MAX_TOOL_STATS);
 }
 
 function recordTime(trace: SessionTraceScope, at: number) {
@@ -56,8 +111,13 @@ function recordTime(trace: SessionTraceScope, at: number) {
   trace.end = Math.max(trace.end ?? at, at);
 }
 
+const scopeSpans = new WeakMap<SessionTraceScope, SessionToolSpan[]>();
+
 function recordCall(trace: SessionTraceScope, span: SessionToolSpan) {
   trace.calls++;
+  const spans = scopeSpans.get(trace) ?? [];
+  spans.push(span);
+  scopeSpans.set(trace, spans);
   trace.recent.unshift(span);
   if (trace.recent.length > MAX_VISIBLE_CALLS) trace.recent.pop();
 }
@@ -70,9 +130,21 @@ function recordResult(trace: SessionTraceScope, span: SessionToolSpan) {
   if (trace.longest.length > MAX_VISIBLE_CALLS) trace.longest.pop();
 }
 
-export function analyzeSessionActivity(stored: Iterable<AnalysisEvent>, liveItems: ActivityItem[] = []): SessionActivityAnalysis {
+function finishScope(trace: SessionTraceScope) {
+  const spans = scopeSpans.get(trace) ?? [];
+  trace.errors += spans.filter((span) => span.error).length;
+  trace.tools = summarizeToolSpans(spans);
+  scopeSpans.delete(trace);
+}
+
+export function analyzeSessionActivity(
+  stored: Iterable<AnalysisEvent>,
+  liveItems: ActivityItem[] = [],
+  generations: Iterable<AnalysisGeneration> = [],
+): SessionActivityAnalysis {
   const all = emptyTrace();
   const turns: SessionActivityAnalysis["turns"] = [];
+  const turnStarts: number[] = [];
   const seen = new Set<string>();
   const pending = new Map<string, { span: SessionToolSpan; turn?: SessionTraceScope }>();
   // Coarse timestamps can put the result just before its call at the same instant.
@@ -99,9 +171,15 @@ export function analyzeSessionActivity(stored: Iterable<AnalysisEvent>, liveItem
     recordTime(all, event.timestamp);
     if (event.kind === "message" && event.source === "user") {
       turns.push({ id: event.id, number: ++turnCount, prompt: event.excerpt, trace: emptyTrace() });
-      if (turns.length > MAX_VISIBLE_TURNS) turns.shift();
+      turnStarts.push(event.timestamp);
+      if (turns.length > MAX_VISIBLE_TURNS) { turns.shift(); turnStarts.shift(); }
     }
     const currentTurn = turns.at(-1);
+    const responds = (event.kind === "message" && (event.source === "assistant" || event.source === "agent"))
+      || (event.kind === "tool" && event.phase === "call");
+    if (currentTurn && currentTurn.firstResponseMs === undefined && responds) {
+      currentTurn.firstResponseMs = Math.max(0, event.timestamp - turnStarts[turnStarts.length - 1]);
+    }
     if (currentTurn && event.kind === "message" && (event.source === "assistant" || event.source === "agent") && event.excerpt) {
       currentTurn.reply = event.excerpt;
     }
@@ -109,6 +187,10 @@ export function analyzeSessionActivity(stored: Iterable<AnalysisEvent>, liveItem
     if (turn && !(event.kind === "tool" && event.phase === "result")) recordTime(turn, event.timestamp);
     if (event.tone === "error" || event.tone === "waiting") {
       lastSignal = { timestamp: event.timestamp, tone: event.tone, text: event.excerpt };
+    }
+    if (event.tone === "error" && event.kind !== "tool") {
+      all.errors++;
+      if (turn) turn.errors++;
     }
     if (event.kind !== "tool") continue;
     const key = event.callId?.trim();
@@ -134,5 +216,23 @@ export function analyzeSessionActivity(stored: Iterable<AnalysisEvent>, liveItem
       }
     }
   }
+  for (const row of generations) {
+    if (!Number.isFinite(row.timestamp)) continue;
+    recordGeneration(all, row);
+    let low = 0;
+    let high = turnStarts.length - 1;
+    let index = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (turnStarts[mid] <= row.timestamp) { index = mid; low = mid + 1; } else high = mid - 1;
+    }
+    if (index < 0) continue;
+    const turn = turns[index];
+    recordGeneration(turn.trace, row);
+    const delay = row.timestamp - turnStarts[index];
+    if (turn.firstResponseMs === undefined || delay < turn.firstResponseMs) turn.firstResponseMs = delay;
+  }
+  finishScope(all);
+  for (const turn of turns) finishScope(turn.trace);
   return { trace: all, turnCount, lastSignal, turns };
 }

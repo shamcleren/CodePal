@@ -119,6 +119,12 @@ test("opens the same session analysis from the timeline and ranking and preserve
     const calls = dialog.locator(".session-trace__row");
     await expect(calls).toHaveCount(6);
     await expect(calls.first()).toContainText("run_browser");
+    await expect(dialog.locator(".session-insight__metrics")).toContainText("LLM 请求");
+    await expect(dialog.locator(".session-turns__bar")).toHaveCount(3);
+    const toolStats = dialog.getByRole("region", { name: "工具统计" });
+    await expect(toolStats.getByRole("row").filter({ hasText: "trace_checkout" })).toContainText("2");
+    await toolStats.scrollIntoViewIfNeeded();
+    await screenshot(page, "工具统计");
     await dialog.getByRole("combobox").selectOption("user220");
     await expect(dialog.locator(".session-turn__excerpts p").first()).toContainText("改成并行加载，验证失败时还能显示订单摘要。");
     await expect(calls).toHaveCount(3);
