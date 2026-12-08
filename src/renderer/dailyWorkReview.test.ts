@@ -99,7 +99,7 @@ describe("buildDailyWorkReview", () => {
       totalTokens: 4_000,
       estimatedCost: 0.07,
       costCurrency: "USD",
-      summaryText: "2 个事项：完成 1、跟进 1；1 个 agent；消耗 4千 token，估算费用 US$0.07。",
+      summaryText: "2 个事项：完成 1、跟进 1；1 个 agent；消耗 4千 token，估算费用 ¥0.50。",
     });
     expect(days[0].completed[0]?.title).toBe("托管 CLI 体验修复");
     expect(days[0].completed[0]?.detail).toBe("");
@@ -151,7 +151,7 @@ describe("buildDailyWorkReview", () => {
       totalTokens: 1_600_000,
       estimatedCost: 4.5375,
       costCurrency: "USD",
-      summaryText: "1 个事项：完成 1；1 个 agent；消耗 160万 token，估算费用 US$4.54。",
+      summaryText: "1 个事项：完成 1；1 个 agent；消耗 160万 token，估算费用 ¥32.67。",
     });
   });
 
@@ -198,7 +198,7 @@ describe("buildDailyWorkReview", () => {
       totalTokens: 170_000,
       estimatedCost: 0.4575,
       costCurrency: "USD",
-      summaryText: "1 个事项：完成 1；1 个 agent；消耗 17万 token，估算费用 US$0.46。",
+      summaryText: "1 个事项：完成 1；1 个 agent；消耗 17万 token，估算费用 ¥3.29。",
     });
   });
 
@@ -256,7 +256,7 @@ describe("buildDailyWorkReview", () => {
       totalTokens: 750_000,
       estimatedCost: 1.96875,
       costCurrency: "USD",
-      summaryText: "1 个事项：完成 1；1 个 agent；消耗 75万 token，估算费用 US$1.97。",
+      summaryText: "1 个事项：完成 1；1 个 agent；消耗 75万 token，估算费用 ¥14.18。",
     });
   });
 

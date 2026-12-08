@@ -1,6 +1,7 @@
 import {
   isValidElement,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,7 +43,18 @@ type PrimaryDisplayItem =
 
 const PRIMARY_ITEM_GAP_PX = 10;
 const PRIMARY_VIRTUALIZATION_THRESHOLD = 24;
-const PRIMARY_OVERSCAN_PX = 360;
+const PRIMARY_OVERSCAN_PX = 720;
+
+type ScrollMetrics = { scrollTop: number; viewportHeight: number; sectionOffsetTop: number };
+
+/** The slice of the virtual list (in section coordinates) that should be mounted. */
+export function virtualBounds(metrics: ScrollMetrics): { top: number; bottom: number } {
+  const top = Math.max(0, metrics.scrollTop - metrics.sectionOffsetTop - PRIMARY_OVERSCAN_PX);
+  const bottom = metrics.viewportHeight > 0
+    ? Math.max(top, metrics.scrollTop + metrics.viewportHeight - metrics.sectionOffsetTop + PRIMARY_OVERSCAN_PX)
+    : Number.POSITIVE_INFINITY;
+  return { top, bottom };
+}
 
 function extractCodeText(node: unknown): string {
   if (typeof node === "string") return node;
@@ -803,9 +815,14 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
   const primarySectionRef = useRef<HTMLDivElement | null>(null);
   const itemNodesRef = useRef(new Map<string, HTMLElement>());
   const measuredHeightsRef = useRef<Record<string, number>>({});
+  const layoutRef = useRef<{ keys: string[]; offsets: number[]; heights: number[] }>({ keys: [], offsets: [], heights: [] });
+  const renderedRangeRef = useRef({ startIndex: 0, endIndex: -1 });
+  const scrollCorrectionRef = useRef(0);
+  const pinBottomRef = useRef(false);
+  const scheduleSyncRef = useRef<(() => void) | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const [metricsVersion, setMetricsVersion] = useState(0);
-  const [scrollMetrics, setScrollMetrics] = useState({
+  const [scrollMetrics, setScrollMetrics] = useState<ScrollMetrics>({
     scrollTop: 0,
     viewportHeight: 0,
     sectionOffsetTop: 0,
@@ -843,6 +860,11 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
 
     const observer = new ResizeObserver((entries) => {
       let changed = false;
+      const container = scrollContainerRef?.current;
+      const viewportTop = container?.getBoundingClientRect().top;
+      const atBottom = container
+        ? container.scrollHeight - container.scrollTop - container.clientHeight <= 4
+        : false;
       for (const entry of entries) {
         const key = entry.target.getAttribute("data-render-key");
         if (!key) {
@@ -850,6 +872,20 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
         }
         const nextHeight = Math.ceil(entry.contentRect.height);
         if (nextHeight > 0 && measuredHeightsRef.current[key] !== nextHeight) {
+          const index = layoutRef.current.keys.indexOf(key);
+          const laidOut = index >= 0 ? layoutRef.current.heights[index] : undefined;
+          // An item above the viewport changing height would push the content the reader
+          // is looking at; keep it in place by moving the scroll position by the same amount.
+          // A reader parked at the bottom stays at the bottom instead.
+          if (atBottom) {
+            pinBottomRef.current = true;
+          } else if (
+            laidOut !== undefined &&
+            viewportTop !== undefined &&
+            entry.target.getBoundingClientRect().top < viewportTop
+          ) {
+            scrollCorrectionRef.current += nextHeight - laidOut;
+          }
           measuredHeightsRef.current[key] = nextHeight;
           changed = true;
         }
@@ -865,7 +901,7 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
       resizeObserverRef.current = null;
       observer.disconnect();
     };
-  }, []);
+  }, [scrollContainerRef]);
 
   useEffect(() => {
     const activeKeys = new Set(
@@ -880,6 +916,20 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
     }
   }, [primaryDisplayItems]);
 
+  useLayoutEffect(() => {
+    const correction = scrollCorrectionRef.current;
+    scrollCorrectionRef.current = 0;
+    const pinBottom = pinBottomRef.current;
+    pinBottomRef.current = false;
+    const container = scrollContainerRef?.current;
+    if (pinBottom && container && shouldVirtualize) {
+      container.scrollTop = container.scrollHeight;
+    } else if (correction !== 0 && container && shouldVirtualize) {
+      container.scrollTop += correction;
+    }
+    scheduleSyncRef.current?.();
+  }, [metricsVersion, scrollContainerRef, shouldVirtualize]);
+
   useEffect(() => {
     if (!shouldVirtualize) {
       return;
@@ -891,31 +941,50 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
       return;
     }
 
+    let frame = 0;
     const syncMetrics = () => {
-      setScrollMetrics({
+      frame = 0;
+      const next = {
         scrollTop: container.scrollTop,
         viewportHeight: container.clientHeight,
         sectionOffsetTop: section.offsetTop,
-      });
+      };
+      // Re-render only when the mounted slice actually changes, not on every scrolled pixel.
+      const { offsets, heights } = layoutRef.current;
+      const bounds = virtualBounds(next);
+      const range = Number.isFinite(bounds.bottom)
+        ? calculateVirtualWindow(offsets, heights, bounds.top, bounds.bottom)
+        : { startIndex: 0, endIndex: offsets.length - 1 };
+      const rendered = renderedRangeRef.current;
+      if (range.startIndex === rendered.startIndex && range.endIndex === rendered.endIndex) return;
+      setScrollMetrics(next);
     };
+    const scheduleSync = () => {
+      if (frame === 0) frame = window.requestAnimationFrame(syncMetrics);
+    };
+    scheduleSyncRef.current = scheduleSync;
 
-    syncMetrics();
+    setScrollMetrics({
+      scrollTop: container.scrollTop,
+      viewportHeight: container.clientHeight,
+      sectionOffsetTop: section.offsetTop,
+    });
 
-    container.addEventListener("scroll", syncMetrics, { passive: true });
+    container.addEventListener("scroll", scheduleSync, { passive: true });
     const observer =
       typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(() => {
-            syncMetrics();
-          })
+        ? new ResizeObserver(scheduleSync)
         : null;
     observer?.observe(container);
     observer?.observe(section);
 
     return () => {
-      container.removeEventListener("scroll", syncMetrics);
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+      scheduleSyncRef.current = null;
+      container.removeEventListener("scroll", scheduleSync);
       observer?.disconnect();
     };
-  }, [scrollContainerRef, shouldVirtualize, primaryDisplayItems.length, metricsVersion]);
+  }, [scrollContainerRef, shouldVirtualize, primaryDisplayItems.length]);
 
   function registerPrimaryItemNode(renderKey: string) {
     return (node: HTMLDivElement | null) => {
@@ -986,24 +1055,17 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
       cursor += heights[index] + (index < heights.length - 1 ? PRIMARY_ITEM_GAP_PX : 0);
     }
     const totalHeight = cursor;
-    const visibleTop = Math.max(
-      0,
-      scrollMetrics.scrollTop - scrollMetrics.sectionOffsetTop - PRIMARY_OVERSCAN_PX,
-    );
-    const visibleBottom =
-      scrollMetrics.viewportHeight > 0
-        ? Math.max(
-            visibleTop,
-            scrollMetrics.scrollTop +
-              scrollMetrics.viewportHeight -
-              scrollMetrics.sectionOffsetTop +
-              PRIMARY_OVERSCAN_PX,
-          )
-        : Number.POSITIVE_INFINITY;
+    const { top: visibleTop, bottom: visibleBottom } = virtualBounds(scrollMetrics);
     const { startIndex, endIndex } =
       Number.isFinite(visibleBottom)
         ? calculateVirtualWindow(offsets, heights, visibleTop, visibleBottom)
         : { startIndex: 0, endIndex: primaryEntries.length - 1 };
+    layoutRef.current = {
+      keys: primaryDisplayItems.map((entry) => (entry.kind === "item" ? entry.entry.renderKey : entry.renderKey)),
+      offsets,
+      heights,
+    };
+    renderedRangeRef.current = { startIndex, endIndex };
     const visibleEntries = primaryDisplayItems.slice(startIndex, endIndex + 1);
 
     primaryContent = (

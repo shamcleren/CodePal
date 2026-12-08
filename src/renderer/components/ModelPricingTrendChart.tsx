@@ -4,6 +4,7 @@ import type { ModelPricing, PricingChangeEvent } from "../../shared/usageTypes";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 import { useI18n } from "../i18n";
 import { formatUsageCost } from "../usageFormat";
+import { toDisplayCurrency } from "../../shared/currency";
 
 type SortField = "model" | "input" | "output" | "cacheRead" | "cacheWrite";
 type SortDirection = "asc" | "desc";
@@ -87,11 +88,12 @@ function priceValue(value: string): number {
 function priceCell(value: string, locale: ResolvedLocale): string {
   const parsed = Number.parseFloat(value);
   if (!Number.isFinite(parsed)) return value;
+  const digits = toDisplayCurrency(parsed, locale).amount >= 10 ? 0 : 2;
   return formatUsageCost(parsed, {
     currency: "USD",
     locale,
-    minimumFractionDigits: parsed >= 10 ? 0 : 2,
-    maximumFractionDigits: parsed >= 10 ? 0 : 2,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   });
 }
 

@@ -2930,6 +2930,7 @@ body {
   left: 0;
   right: 0;
   display: flex;
+  contain: layout style;
 }
 
 .session-stream__section--footer {

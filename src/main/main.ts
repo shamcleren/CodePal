@@ -57,6 +57,11 @@ import {
 } from "./history/historyRuntime";
 import { runUsageBackfillAsync } from "./history/usageBackfill";
 import { antigravityDataRoots, createAntigravityUsageRefresher } from "./antigravity/antigravityUsage";
+import {
+  ANTIGRAVITY_TRANSCRIPT_OFFSET_KEY_PREFIX,
+  antigravityTranscriptOffset,
+  createAntigravityTranscriptSync,
+} from "./antigravity/antigravityTranscript";
 import { createMagpieUsageRefresher, magpieUsageFilePath } from "./magpie/magpieUsage";
 import { installMainProcessFileLogger } from "./logging/appLogger";
 import { createNotificationService } from "./notification/notificationService";
@@ -818,6 +823,39 @@ async function wireIpcHub(
     onImported: broadcastUsageOverview,
   });
   app.once("before-quit", antigravityUsageRefresher.dispose);
+  const historyPersistenceEnabled = () =>
+    Boolean(currentHistoryStore && settingsService.getSettings().history.persistenceEnabled);
+  const antigravityTranscriptSync = createAntigravityTranscriptSync({
+    homeDir: process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home"),
+    getOffset: (conversationId) =>
+      currentHistoryStore && historyPersistenceEnabled() ? antigravityTranscriptOffset(currentHistoryStore, conversationId) : 0,
+    setOffset: (conversationId, offset) => {
+      if (!currentHistoryStore || !historyPersistenceEnabled()) return;
+      currentHistoryStore.setHistoryMetaValue(`${ANTIGRAVITY_TRANSCRIPT_OFFSET_KEY_PREFIX}${conversationId}`, String(offset));
+    },
+    onItems: (sessionId, read) => {
+      const existing = sessionStore.getSession(sessionId);
+      const event = {
+        sessionId,
+        tool: "antigravity",
+        status: existing?.status ?? ("completed" as const),
+        timestamp: Math.max(read.lastTimestamp ?? 0, existing?.updatedAt ?? 0) || Date.now(),
+        activityItems: read.items,
+        ...(read.model ? { meta: { model: read.model } } : {}),
+      };
+      sessionStore.applyEvent(event);
+      sessionBroadcastScheduler.request();
+      if (historyWriter) {
+        queueAcceptedSessionEventWrite({
+          historyWriter,
+          event,
+          session: sessionStore.getSession(sessionId) ?? undefined,
+          persistenceEnabled: settingsService.getSettings().history.persistenceEnabled,
+        });
+      }
+    },
+  });
+  app.once("before-quit", antigravityTranscriptSync.dispose);
   const usageHomeDir = process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home");
   const magpieUsageRefresher = createMagpieUsageRefresher({
     homeDir: usageHomeDir,
@@ -857,6 +895,7 @@ async function wireIpcHub(
         sessionBroadcastScheduler.request();
         if (event.tool === "antigravity") {
           antigravityUsageRefresher.schedule(event.sessionId);
+          antigravityTranscriptSync.schedule(event.sessionId);
         }
         const session = sessionStore.getSession(event.sessionId) ?? undefined;
         if (!historyWriter) {

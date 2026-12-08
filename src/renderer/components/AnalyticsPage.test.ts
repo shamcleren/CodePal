@@ -139,10 +139,11 @@ describe("AnalyticsPage helpers", () => {
     expect(html.indexOf("Pinned quotas")).toBeLessThan(html.indexOf("analytics-page__toolbar"));
   });
 
-  it("formats the analytics estimated cost card as a compact whole-dollar value", () => {
-    expect(formatAnalyticsHeroCost(56.49, "zh-CN")).toBe("$56");
+  it("formats the analytics estimated cost card as a whole amount in the locale currency", () => {
+    expect(formatAnalyticsHeroCost(56.49, "zh-CN")).toBe("¥407");
     expect(formatAnalyticsHeroCost(56.5, "en")).toBe("$57");
-    expect(formatAnalyticsHeroCost(0.42, "zh-CN")).toBe("<$1");
+    expect(formatAnalyticsHeroCost(0.1, "zh-CN")).toBe("<¥1");
+    expect(formatAnalyticsHeroCost(0.42, "en")).toBe("<$1");
     expect(formatAnalyticsHeroCost(0, "en")).toBe("$0");
   });
 

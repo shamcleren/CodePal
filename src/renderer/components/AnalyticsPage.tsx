@@ -14,6 +14,7 @@ import { ModelPricingTrendChart } from "./ModelPricingTrendChart";
 import { formatPricingChangeNotice } from "../pricingNotice";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 import { formatCompactCount } from "../../shared/compactNumber";
+import { formatMoney, toDisplayCurrency } from "../../shared/currency";
 
 type RangePreset = "today" | "7d" | "30d" | "custom";
 type BreakdownMode = "project" | "model" | "agent";
@@ -142,12 +143,7 @@ function estimateCost(
 }
 
 export function formatAnalyticsHeroCost(value: number, locale: ResolvedLocale): string {
-  if (value > 0 && value < 1) {
-    return "<$1";
-  }
-  const rounded = Math.round(value);
-  const amount = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(rounded);
-  return `$${amount}`;
+  return formatMoney(value, locale, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
 
 export function formatAnalyticsHeroTokens(value: number, locale: ResolvedLocale): string {
@@ -239,9 +235,8 @@ function formatSharePercent(ratio: number, locale: ResolvedLocale): string {
 }
 
 function formatOverviewUsd(value: number, locale: ResolvedLocale): string {
-  if (value > 0 && value < 0.01) return "<$0.01";
-  const digits = value >= 100 ? 0 : 2;
-  return `$${new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)}`;
+  const digits = toDisplayCurrency(value, locale).amount >= 100 ? 0 : 2;
+  return formatMoney(value, locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
 const OVERVIEW_SEGMENT_LABEL_KEYS: Record<AnalyticsOverviewSegmentKey, string> = {

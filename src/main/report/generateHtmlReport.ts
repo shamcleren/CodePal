@@ -6,6 +6,7 @@ import type {
 } from "../../shared/analyticsTypes";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 import { formatCompactCount } from "../../shared/compactNumber";
+import { formatMoney } from "../../shared/currency";
 import type {
   AgentTokenStats,
   DailyTokenStats,
@@ -302,15 +303,11 @@ function fmtTokens(n: number, locale: ResolvedLocale = "en"): string {
 }
 
 function fmtCost(usd: number, locale: ResolvedLocale = "en"): string {
-  return locale === "zh-CN" ? `US$${usd.toFixed(2)}` : `$${usd.toFixed(2)}`;
+  return formatMoney(usd, locale);
 }
 
 function fmtHeroCost(usd: number, locale: ResolvedLocale = "en"): string {
-  if (usd > 0 && usd < 1) {
-    return locale === "zh-CN" ? "<US$1" : "<$1";
-  }
-  const rounded = Math.round(usd);
-  return locale === "zh-CN" ? `US$${rounded}` : `$${rounded}`;
+  return formatMoney(usd, locale, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
 
 function fmtHeroTokens(n: number, locale: ResolvedLocale = "en"): string {

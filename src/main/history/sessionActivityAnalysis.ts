@@ -3,7 +3,8 @@ import type { SessionActivityAnalysis, SessionToolSpan, SessionTraceScope } from
 
 // Only short excerpts of the selected session cross the renderer bridge.
 const MAX_VISIBLE_CALLS = 6;
-const MAX_VISIBLE_TURNS = 20;
+// Every turn stays selectable; the cap only guards pathological sessions.
+export const MAX_VISIBLE_TURNS = 500;
 const EXCERPT_LENGTH = 240;
 
 export type AnalysisEvent = Pick<ActivityItem, "id" | "timestamp" | "kind" | "source"> & {

@@ -51,7 +51,8 @@ describe("session activity analysis", () => {
     expect(trace.longest.map((s) => s.id)).toEqual(["c0", "c1", "c2", "c3", "c4", "c5"]);
     expect(trace.recent.map((s) => s.id)).toEqual(["c34", "c33", "c32", "c31", "c30", "c29"]);
     expect(turnCount).toBe(35);
-    expect(turns).toHaveLength(20);
-    expect(turns[0].number).toBe(16);
+    expect(turns).toHaveLength(35);
+    expect(turns[0].number).toBe(1);
+    expect(turns[34].number).toBe(35);
   });
 });

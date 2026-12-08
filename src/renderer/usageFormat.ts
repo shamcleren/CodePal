@@ -2,6 +2,7 @@ import type { AnalyticsMetric, TokenTrendPoint } from "../shared/analyticsTypes"
 import type { ModelPricing, UsageCost } from "../shared/usageTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
 import { formatCompactCount } from "../shared/compactNumber";
+import { formatMoney, toDisplayCurrency } from "../shared/currency";
 import {
   estimateTokenCost as estimateSharedTokenCost,
   type TokenCostInput,
@@ -32,16 +33,15 @@ export function formatUsageCost(
 ): string {
   const minimumFractionDigits = options.minimumFractionDigits ?? 2;
   const maximumFractionDigits = options.maximumFractionDigits ?? 2;
-  const formatterOptions: Intl.NumberFormatOptions = {
-    minimumFractionDigits,
-    maximumFractionDigits,
-  };
   if (options.currency) {
-    formatterOptions.style = "currency";
-    formatterOptions.currency = options.currency;
+    return formatMoney(value, options.locale, {
+      from: options.currency,
+      minimumFractionDigits,
+      maximumFractionDigits,
+    });
   }
 
-  const formatter = new Intl.NumberFormat(options.locale, formatterOptions);
+  const formatter = new Intl.NumberFormat(options.locale, { minimumFractionDigits, maximumFractionDigits });
   if (value > 0 && value < 0.01 && maximumFractionDigits >= 2) {
     return `<${formatter.format(0.01)}`;
   }
@@ -54,7 +54,7 @@ export function formatMetricValue(
   locale: ResolvedLocale,
 ): string {
   if (metric === "cost") {
-    const fractionDigits = value >= 10 ? 0 : 2;
+    const fractionDigits = toDisplayCurrency(value, locale).amount >= 10 ? 0 : 2;
     return formatUsageCost(value, {
       currency: "USD",
       locale,

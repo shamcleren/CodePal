@@ -774,6 +774,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
         ELSE sessions.status
       END,
       title = CASE
+        WHEN (sessions.title IS NULL OR sessions.title = '') AND excluded.title IS NOT NULL THEN excluded.title
         WHEN excluded.updated_at >= sessions.updated_at AND excluded.title IS NOT NULL THEN excluded.title
         ELSE sessions.title
       END,
@@ -2263,6 +2264,17 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     }));
   }
 
+  function getHistoryMetaValue(key: string): string | null {
+    assertOpen();
+    const row = getHistoryMetaStmt.get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  }
+
+  function setHistoryMetaValue(key: string, value: string) {
+    assertOpen();
+    upsertHistoryMetaStmt.run(key, value);
+  }
+
   /** Sessions that already have token usage for `agent`, ignoring rows whose source key starts with the prefix. */
   function listTokenUsageSessionIds(agent: string, options: { excludeSourceKeyPrefix?: string } = {}): string[] {
     assertOpen();
@@ -2384,5 +2396,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     getQuotaSamples,
     listTokenUsageSessionIds,
     deleteTokenUsageBySourceKeyPrefix,
+    getHistoryMetaValue,
+    setHistoryMetaValue,
   };
 }

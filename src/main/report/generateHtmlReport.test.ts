@@ -382,7 +382,7 @@ describe("generateHtmlReport", () => {
     expect(html).toContain("<th>项目</th>");
     expect(html).toContain("bk-aidev-team");
     expect(html).toContain("CodePal");
-    expect(html).toContain("US$108.06");
+    expect(html).toContain("¥778.03");
     expect(html).not.toContain("Cache 读取</div><div class=\"value\"");
   });
 

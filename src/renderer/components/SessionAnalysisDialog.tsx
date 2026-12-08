@@ -47,7 +47,10 @@ function TraceSection({ activity }: { activity: SessionActivityAnalysis }) {
   const { locale, t, formatDateTime } = useI18n();
   const [turnId, setTurnId] = useState("");
   const [sort, setSort] = useState<"longest" | "recent">("longest");
-  const turn = activity.turns.find((item) => item.id === turnId);
+  const turnIndex = activity.turns.findIndex((item) => item.id === turnId);
+  const turn = turnIndex >= 0 ? activity.turns[turnIndex] : undefined;
+  const lastIndex = activity.turns.length - 1;
+  const showTurn = (index: number) => setTurnId(activity.turns[index]?.id ?? "");
   const trace = turn?.trace ?? activity.trace;
   const mode = trace.timed ? sort : "recent";
   const rows = trace[mode];
@@ -55,13 +58,19 @@ function TraceSection({ activity }: { activity: SessionActivityAnalysis }) {
   return <section className="session-insight__section" aria-label={t("insight.trace")}>
     <div className="session-insight__section-head">
       <h3>{t("insight.trace")}</h3>
-      {activity.turnCount > 0 && <select className="session-insight__select" aria-label={t("insight.turnFilter")} value={turn?.id ?? ""}
-        onChange={(event) => setTurnId(event.target.value)}>
-        <option value="">{t("insight.allTurns", { count: activity.turnCount })}</option>
-        {[...activity.turns].reverse().map((item) => <option key={item.id} value={item.id}>
-          {t("insight.turn", { n: item.number })} · {item.prompt.slice(0, 55)}
-        </option>)}
-      </select>}
+      {activity.turnCount > 0 && <div className="session-turn-picker">
+        <button type="button" className="insight-step" aria-label={t("insight.olderTurn")} title={t("insight.olderTurn")}
+          disabled={lastIndex < 0 || turnIndex === 0} onClick={() => showTurn(turn ? turnIndex - 1 : lastIndex)}>‹</button>
+        <select className="session-insight__select" aria-label={t("insight.turnFilter")} value={turn?.id ?? ""}
+          onChange={(event) => setTurnId(event.target.value)}>
+          <option value="">{t("insight.allTurns", { count: activity.turnCount })}</option>
+          {[...activity.turns].reverse().map((item) => <option key={item.id} value={item.id}>
+            {t("insight.turn", { n: item.number })} · {item.prompt.replace(/\s+/g, " ").slice(0, 55)}
+          </option>)}
+        </select>
+        <button type="button" className="insight-step" aria-label={t("insight.newerTurn")} title={t("insight.newerTurn")}
+          disabled={!turn} onClick={() => showTurn(turnIndex < lastIndex ? turnIndex + 1 : -1)}>›</button>
+      </div>}
     </div>
     {activity.turnCount > activity.turns.length && <small>{t("insight.recentTurns", { n: activity.turns.length })}</small>}
     {turn && <div className="session-turn__excerpts">

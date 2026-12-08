@@ -121,7 +121,7 @@ test("keeps the session list pinned to the expanded row bottom", async () => {
 
     const footer = page.locator(".session-row__footer").first();
     await expect(footer.locator(".session-row__footer-stat")).toHaveCount(6);
-    await expect(footer.locator(".session-row__footer-stat--cost")).toContainText(/估算费用.*20\.89/);
+    await expect(footer.locator(".session-row__footer-stat--cost")).toContainText(/估算费用.*¥150\.41/);
     await page.setViewportSize({ width: 1100, height: 850 });
     const outsideFooter = await footer.evaluate((node) => Math.round(window.innerWidth - node.getBoundingClientRect().width));
     for (const [width, expectedRows] of [[outsideFooter + 860, [6]], [900, [6]], [520, [3, 3]]] as const) {

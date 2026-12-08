@@ -223,7 +223,7 @@ describe("WorkReviewPage", () => {
     expect(html).toContain("推进每日工作回顾");
     expect(html).toContain("2026/5/20");
     expect(html).not.toContain("无效错误对话");
-    expect(html).toContain("2 个事项：完成 1、跟进 1；1 个 agent；消耗 3千 token，估算费用 US$0.05。");
+    expect(html).toContain("2 个事项：完成 1、跟进 1；1 个 agent；消耗 3千 token，估算费用 ¥0.36。");
     expect(html).toContain("最近运行 12 分钟");
     expect(html).toContain("总时长 12 分钟");
     expect(html).not.toContain("<summary");
@@ -253,7 +253,7 @@ describe("WorkReviewPage", () => {
     );
 
     expect(html).toContain("整理 v1.2.0 发布检查");
-    expect(html).toContain("1 个事项：完成 1；1 个 agent；消耗 17万 token，估算费用 US$1.06。");
+    expect(html).toContain("1 个事项：完成 1；1 个 agent；消耗 17万 token，估算费用 ¥7.60。");
     expect(html).not.toContain("work-review__rail");
     expect(html).toContain("事项");
     expect(html).not.toContain("完成了什么");

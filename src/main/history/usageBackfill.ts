@@ -8,6 +8,7 @@ import {
   readAntigravityConversationMeta,
   readAntigravityConversationUsage,
 } from "../antigravity/antigravityUsage";
+import { importAntigravityTranscripts } from "../antigravity/antigravityTranscript";
 import { type ProjectAttribution } from "../../shared/projectAttribution";
 import {
   codexUsageRecordResponse,
@@ -25,7 +26,12 @@ type HistoryStoreForBackfill = Pick<
   Partial<
     Pick<
       ReturnType<typeof createHistoryStore>,
-      "repairTokenUsageProjectAttribution" | "listTokenUsageSessionIds" | "deleteTokenUsageBySourceKeyPrefix"
+      | "repairTokenUsageProjectAttribution"
+      | "listTokenUsageSessionIds"
+      | "deleteTokenUsageBySourceKeyPrefix"
+      | "writeSessionEvent"
+      | "getHistoryMetaValue"
+      | "setHistoryMetaValue"
     >
   >;
 
@@ -769,6 +775,10 @@ export async function runUsageBackfillAsync(
       options.antigravityRoots ?? [],
       context,
     );
+    const { writeSessionEvent } = options.historyStore;
+    if (writeSessionEvent) {
+      importAntigravityTranscripts({ ...options.historyStore, writeSessionEvent }, options.antigravityRoots ?? []);
+    }
     options.historyStore.repairTokenUsageProjectAttribution?.();
     assertNotAborted(options.signal);
     const status: UsageImportStatus = {

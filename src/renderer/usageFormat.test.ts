@@ -19,10 +19,13 @@ describe("usageFormat", () => {
     expect(formatUsageTokens(1_105_600_000, "en")).toBe("1.1B");
   });
 
-  it("formats USD costs with the active locale", () => {
+  it("formats costs in USD for English and CNY for Chinese at the fixed rate", () => {
     expect(formatUsageCost(17.55, { currency: "USD", locale: "en" })).toBe("$17.55");
-    expect(formatUsageCost(17.55, { currency: "USD", locale: "zh-CN" })).toBe("US$17.55");
+    expect(formatUsageCost(17.55, { currency: "USD", locale: "zh-CN" })).toBe("¥126.36");
+    expect(formatUsageCost(72, { currency: "CNY", locale: "en" })).toBe("$10.00");
+    expect(formatUsageCost(3, { currency: "EUR", locale: "zh-CN" })).toBe("€3.00");
     expect(formatUsageCost(0.004, { currency: "USD", locale: "en" })).toBe("<$0.01");
+    expect(formatUsageCost(0.001, { currency: "USD", locale: "zh-CN" })).toBe("<¥0.01");
   });
 
   it("prefers reported costs over estimated costs", () => {
@@ -182,6 +185,7 @@ describe("usageFormat", () => {
 
   it("uses the same metric formatter for analytics chart values", () => {
     expect(formatMetricValue(1_600_000, "tokens" satisfies AnalyticsMetric, "en")).toBe("1.6M");
-    expect(formatMetricValue(17.55, "cost" satisfies AnalyticsMetric, "zh-CN")).toBe("US$18");
+    expect(formatMetricValue(17.55, "cost" satisfies AnalyticsMetric, "zh-CN")).toBe("¥126");
+    expect(formatMetricValue(1, "cost" satisfies AnalyticsMetric, "en")).toBe("$1.00");
   });
 });

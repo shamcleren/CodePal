@@ -51,6 +51,15 @@
 .session-insight__section h3, .session-ranking h3 { margin: 0; font-size: 15px; line-height: 1.4; letter-spacing: -.015em; }
 .session-insight__section small, .session-trace__controls > span, .session-ranking small, .session-ranking__pages span { color: var(--muted); font-size: 11px; }
 .session-insight__select { max-width: 55%; min-width: 0; padding: 4px 6px; font: inherit; font-size: 12px; color: var(--text-muted); background: var(--workspace-chrome); border: 1px solid var(--line-subtle); border-radius: 6px; }
+.session-turn-picker { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 62%; }
+.session-turn-picker .session-insight__select { flex: 1 1 auto; max-width: none; }
+.insight-step {
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
+  border: 1px solid var(--line-subtle); border-radius: 6px; background: var(--workspace-chrome);
+  color: var(--text-muted); font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.insight-step:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+.insight-step:disabled { opacity: .4; cursor: default; }
 .session-insight__empty { padding: 13px 0; margin: 0; color: var(--muted); line-height: 1.55; font-size: 13px; }
 .session-turn__excerpts { padding-inline-start: 10px; border-inline-start: 2px solid var(--workspace-ink); }
 .session-turn__excerpts p { margin: 2px 0; font-size: 12px; color: var(--text-muted); word-break: break-word; }
