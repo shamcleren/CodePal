@@ -98,13 +98,15 @@ export function TrayPopover() {
     return map;
   }, [usageOverview]);
 
-  async function jumpOrFocus(sessionId: string) {
+  async function jumpToAgent(sessionId: string) {
     setBusySessionId(sessionId);
     try {
       const result = await window.codepal.executeSessionAction(sessionId, "jump");
-      if (result.ok) return;
+      if (result.ok) {
+        return;
+      }
     } catch {
-      // fall through to opening main workspace focused on this session
+      // ignore and fall through to opening workspace only if jump is unsupported
     } finally {
       setBusySessionId(null);
     }
@@ -160,7 +162,9 @@ export function TrayPopover() {
                       <button
                         type="button"
                         className="tray-popover__row-main"
-                        onClick={() => void window.codepal.openMainWorkspace?.({ view: "sessions", sessionId: session.id })}
+                        disabled={busySessionId === session.id}
+                        title={zh ? `跳转到 ${meta.label}` : `Open in ${meta.label}`}
+                        onClick={() => void jumpToAgent(session.id)}
                       >
                         <span className="tray-popover__row-title">{session.titleLabel}</span>
                         <span className="tray-popover__row-meta">
@@ -173,7 +177,7 @@ export function TrayPopover() {
                         type="button"
                         className="tray-popover__jump"
                         disabled={busySessionId === session.id}
-                        onClick={() => void jumpOrFocus(session.id)}
+                        onClick={() => void jumpToAgent(session.id)}
                       >
                         {zh ? "跳转" : "Jump"}
                       </button>
@@ -198,7 +202,9 @@ export function TrayPopover() {
                       <button
                         type="button"
                         className="tray-popover__row-main"
-                        onClick={() => void window.codepal.openMainWorkspace?.({ view: "sessions", sessionId: session.id })}
+                        disabled={busySessionId === session.id}
+                        title={zh ? `跳转到 ${meta.label}` : `Open in ${meta.label}`}
+                        onClick={() => void jumpToAgent(session.id)}
                       >
                         <span className="tray-popover__row-title">{session.titleLabel}</span>
                         <span className="tray-popover__row-meta">
@@ -211,7 +217,7 @@ export function TrayPopover() {
                         type="button"
                         className="tray-popover__jump"
                         disabled={busySessionId === session.id}
-                        onClick={() => void jumpOrFocus(session.id)}
+                        onClick={() => void jumpToAgent(session.id)}
                       >
                         {zh ? "跳转" : "Jump"}
                       </button>

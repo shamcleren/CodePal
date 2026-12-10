@@ -392,6 +392,7 @@ test("tool artifact interactions: renders compact grouped tool activity", async 
     const summary = page.getByRole("button", { name: / · Cursor · (Running|运行中)/ }).first();
     await expect(summary).toBeVisible({ timeout: 15_000 });
     await summary.click();
+    await page.locator(".session-briefing__raw-toggle").first().click();
 
     const artifactSummary = page.locator(".session-stream__artifact-group-summary").first();
     await expect(artifactSummary).toBeVisible();

@@ -132,6 +132,24 @@ function looksLikeCodexToolRunOutput(text: string): boolean {
   );
 }
 
+function looksLikeRawToolOutput(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  return (
+    /^Showing lines \d+-\d+ of \d+/i.test(trimmed) ||
+    /^Partial read \(lines \d+-\d+ of \d+\)/i.test(trimmed) ||
+    /^Command exited with code \d+/i.test(trimmed) ||
+    /^Created At:\s+\d{4}-\d{2}-\d{2}/i.test(trimmed) ||
+    /^Made \d+ replacements? in /i.test(trimmed) ||
+    /^Applied \d+ edits? /i.test(trimmed) ||
+    /^Auto-inferred:\s*/i.test(trimmed) ||
+    /^@@\s+-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s+@@/.test(trimmed)
+  );
+}
+
 function isLowValueSummaryText(text: string | undefined): boolean {
   if (!text) {
     return true;
@@ -152,7 +170,8 @@ function isLowValueSummaryText(text: string | undefined): boolean {
     looksLikeCommandJson(trimmed) ||
     looksLikeJsonBlob(trimmed) ||
     looksLikeCodeSnippetSummary(trimmed) ||
-    looksLikeCodexToolRunOutput(trimmed)
+    looksLikeCodexToolRunOutput(trimmed) ||
+    looksLikeRawToolOutput(trimmed)
   );
 }
 

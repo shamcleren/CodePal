@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ActivityItem } from "../../shared/sessionTypes";
-import { antigravityDataRoots, readAntigravityConversationMeta } from "./antigravityUsage";
+import { antigravityDataRoots, readAntigravityConversationMeta, type ConversationMeta } from "./antigravityUsage";
 import type { createHistoryStore } from "../history/historyStore";
 import { resolveProjectAttribution } from "../history/projectAttribution";
 
@@ -21,8 +21,103 @@ export type AntigravityTranscriptRead = {
   nextOffset: number;
   firstPrompt?: string;
   model?: string;
+  firstTimestamp?: number;
   lastTimestamp?: number;
+  isSubagent?: boolean;
 };
+
+function clipSummary(value: string | undefined, max = 360): string | undefined {
+  if (!value) return undefined;
+  const compact = value.replace(/\s+/g, " ").trim();
+  if (!compact) return undefined;
+  return compact.length > max ? `${compact.slice(0, max - 1)}…` : compact;
+}
+
+function extractSendMessageContent(body: string): string | undefined {
+  const trimmed = body.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const message = typeof parsed.Message === "string"
+        ? parsed.Message
+        : typeof parsed.message === "string"
+          ? parsed.message
+          : undefined;
+      if (message?.trim()) return message.trim();
+    } catch {
+      // fall through
+    }
+  }
+  return trimmed;
+}
+
+export function buildAntigravitySubagentDelegationItem(options: {
+  subagentId: string;
+  rootParentId: string;
+  read: AntigravityTranscriptRead;
+  meta?: ConversationMeta;
+}): ActivityItem | null {
+  const { subagentId, read, meta } = options;
+  if (read.items.length === 0) return null;
+
+  const role = (meta?.agentName?.trim() || "subagent").replace(/^\[|\]$/g, "");
+  let prompt = clipSummary(read.firstPrompt, 280);
+  if (!prompt) {
+    const firstUser = read.items.find((item) => item.kind === "message" && item.source === "user" && item.body.trim());
+    prompt = clipSummary(firstUser?.body, 280);
+  }
+
+  let result: string | undefined;
+  let hasError = false;
+  let toolCalls = 0;
+  for (let i = read.items.length - 1; i >= 0; i -= 1) {
+    const item = read.items[i];
+    if (item.kind === "tool" && item.toolPhase === "call") {
+      toolCalls += 1;
+      if (!result && item.toolName === "send_message") {
+        result = clipSummary(extractSendMessageContent(item.body), 420);
+      }
+    } else if (item.kind === "message" && item.source === "assistant" && !result && item.body.trim()) {
+      result = clipSummary(item.body, 420);
+    } else if (item.tone === "error") {
+      hasError = true;
+      if (!result && item.body.trim()) {
+        result = clipSummary(item.body, 320);
+      }
+    }
+  }
+
+  const startedAt = read.firstTimestamp ?? read.items[0]?.timestamp;
+  const completedAt = read.lastTimestamp ?? read.items[read.items.length - 1]?.timestamp ?? Date.now();
+  const status = hasError && !result ? "error" : "completed";
+  const body = result || prompt || `${role} subagent finished`;
+
+  return {
+    id: `antigravity-subagent:${subagentId}`,
+    kind: "note",
+    source: "system",
+    title: `[Subagent:${role}]`,
+    body,
+    timestamp: completedAt,
+    ...(status === "error" ? { tone: "error" as const } : {}),
+    meta: {
+      subagent: {
+        id: subagentId,
+        parentId: options.rootParentId,
+        role,
+        ...(meta?.agentName ? { agentName: meta.agentName } : {}),
+        ...(read.model ? { model: read.model } : {}),
+        ...(prompt ? { prompt } : {}),
+        ...(result ? { result } : {}),
+        ...(startedAt !== undefined ? { startedAt } : {}),
+        completedAt,
+        status,
+        toolCalls,
+      },
+    },
+  };
+}
 
 export function antigravityTranscriptPath(root: string, conversationId: string): string {
   return path.join(root, "brain", conversationId, ".system_generated", "logs", "transcript.jsonl");
@@ -181,6 +276,9 @@ export function readAntigravityTranscript(filePath: string, conversationId: stri
     const parsed = parser.parse(line);
     for (const item of parsed.items) {
       result.items.push(item);
+      result.firstTimestamp = result.firstTimestamp === undefined
+        ? item.timestamp
+        : Math.min(result.firstTimestamp, item.timestamp);
       result.lastTimestamp = Math.max(result.lastTimestamp ?? item.timestamp, item.timestamp);
     }
     result.firstPrompt ??= parsed.prompt;
@@ -205,6 +303,7 @@ export function createAntigravityTranscriptSync(options: {
   onItems: (sessionId: string, read: AntigravityTranscriptRead) => void;
   getOffset?: (conversationId: string) => number;
   setOffset?: (conversationId: string, offset: number) => void;
+  resolveMeta?: (conversationId: string) => ConversationMeta | undefined;
   delayMs?: number;
 }) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -212,8 +311,29 @@ export function createAntigravityTranscriptSync(options: {
   const delayMs = options.delayMs ?? 1_500;
 
   function syncNow(conversationId: string) {
+    const meta = options.resolveMeta?.(conversationId);
+    const rootParentId = meta?.rootParentConversationId;
     for (const file of transcriptFiles(options.homeDir, conversationId)) {
       try {
+        if (rootParentId) {
+          const fullRead = readAntigravityTranscript(file, conversationId, 0);
+          const delegation = buildAntigravitySubagentDelegationItem({
+            subagentId: conversationId,
+            rootParentId,
+            read: fullRead,
+            meta,
+          });
+          if (delegation) {
+            options.onItems(`antigravity:${rootParentId}`, {
+              ...fullRead,
+              items: [delegation],
+              isSubagent: true,
+            });
+          }
+          offsets.set(file, fullRead.nextOffset);
+          options.setOffset?.(conversationId, fullRead.nextOffset);
+          continue;
+        }
         const start = offsets.get(file) ?? options.getOffset?.(conversationId) ?? 0;
         const read = readAntigravityTranscript(file, conversationId, start);
         if (read.items.length > 0) options.onItems(`antigravity:${conversationId}`, read);
@@ -245,7 +365,7 @@ export function createAntigravityTranscriptSync(options: {
 }
 
 type TranscriptHistoryStore = Pick<ReturnType<typeof createHistoryStore>, "writeSessionEvent"> &
-  Partial<Pick<ReturnType<typeof createHistoryStore>, "getHistoryMetaValue" | "setHistoryMetaValue">>;
+  Partial<Pick<ReturnType<typeof createHistoryStore>, "getHistoryMetaValue" | "setHistoryMetaValue" | "deleteSession">>;
 
 export function antigravityTranscriptOffset(store: Partial<Pick<TranscriptHistoryStore, "getHistoryMetaValue">>, conversationId: string): number {
   const value = Number(store.getHistoryMetaValue?.(`${ANTIGRAVITY_TRANSCRIPT_OFFSET_KEY_PREFIX}${conversationId}`));
@@ -266,11 +386,48 @@ export function importAntigravityTranscripts(store: TranscriptHistoryStore, root
     const meta = readAntigravityConversationMeta(root);
     for (const conversationId of conversations) {
       const file = antigravityTranscriptPath(root, conversationId);
+      const info = meta.get(conversationId);
+      const rootParentId = info?.rootParentConversationId;
+
+      if (rootParentId) {
+        // Fold Antigravity subagents into their root parent and purge any legacy orphan subagent session row.
+        store.deleteSession?.(`antigravity:${conversationId}`);
+        if (!fs.existsSync(file)) continue;
+        const start = antigravityTranscriptOffset(store, conversationId);
+        const fullRead = readAntigravityTranscript(file, conversationId, 0);
+        if (fullRead.nextOffset !== start && fullRead.lastTimestamp !== undefined) {
+          const delegation = buildAntigravitySubagentDelegationItem({
+            subagentId: conversationId,
+            rootParentId,
+            read: fullRead,
+            meta: info,
+          });
+          if (delegation) {
+            const parentInfo = meta.get(rootParentId);
+            const project = resolveProjectAttribution({ workspacePath: parentInfo?.workspacePath ?? info?.workspacePath });
+            store.writeSessionEvent({
+              session: {
+                id: `antigravity:${rootParentId}`,
+                tool: "antigravity",
+                status: "completed",
+                ...(parentInfo?.title?.trim() ? { title: parentInfo.title.trim() } : {}),
+                updatedAt: fullRead.lastTimestamp,
+                hasPendingActions: false,
+                ...(project ? { projectPath: project.projectPath, projectName: project.projectName } : {}),
+              },
+              activityItems: [delegation],
+            });
+            imported += 1;
+          }
+          store.setHistoryMetaValue?.(`${ANTIGRAVITY_TRANSCRIPT_OFFSET_KEY_PREFIX}${conversationId}`, String(fullRead.nextOffset));
+        }
+        continue;
+      }
+
       if (!fs.existsSync(file)) continue;
       const start = antigravityTranscriptOffset(store, conversationId);
       const read = readAntigravityTranscript(file, conversationId, start);
       if (read.items.length > 0 && read.lastTimestamp !== undefined) {
-        const info = meta.get(conversationId);
         const project = resolveProjectAttribution({ workspacePath: info?.workspacePath });
         const title = info?.title?.trim() || read.firstPrompt?.replace(/\s+/g, " ").slice(0, 160);
         store.writeSessionEvent({

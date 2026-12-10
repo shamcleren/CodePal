@@ -170,6 +170,9 @@ test("focus-session IPC expands and scrolls the target session into view", async
     }, TARGET_SESSION_ID);
 
     const details = page.locator(".session-row__details").first();
+    const rawToggle = details.locator(".session-briefing__raw-toggle").first();
+    await expect(rawToggle).toBeVisible({ timeout: 15_000 });
+    await rawToggle.click();
     await expect(details.getByText("Notification target activity line 27")).toBeVisible({
       timeout: 15_000,
     });

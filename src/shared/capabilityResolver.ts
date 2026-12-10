@@ -19,7 +19,21 @@ function unsupported(reason?: string): ActionCapability {
 const REPLY_DISABLED_REASON =
   "Reply channel disabled until CodePal can avoid affecting the original agent flow";
 
-function hasJumpTarget(session: SessionRecord): boolean {
+const DESKTOP_AGENT_APP_NAMES: Record<string, string> = {
+  antigravity: "Antigravity",
+  cursor: "Cursor",
+  codex: "Codex",
+  codebuddy: "CodeBuddy",
+  goland: "GoLand",
+  pycharm: "PyCharm",
+  jetbrains: "GoLand",
+};
+
+export function resolveDesktopAgentAppName(tool: string): string | undefined {
+  return DESKTOP_AGENT_APP_NAMES[tool.trim().toLowerCase()];
+}
+
+function hasPreciseJumpTarget(session: SessionRecord): boolean {
   if (session.externalApproval?.jumpTarget) return true;
   const ctx = session.terminalContext;
   if (!ctx) return false;
@@ -28,19 +42,29 @@ function hasJumpTarget(session: SessionRecord): boolean {
   );
 }
 
+function resolveJumpCapability(session: SessionRecord): ActionCapability {
+  if (hasPreciseJumpTarget(session)) {
+    return supported();
+  }
+  const appName = session.terminalContext?.app?.trim() || resolveDesktopAgentAppName(session.tool);
+  if (appName) {
+    return bestEffort(`Activates ${appName}`);
+  }
+  return unsupported("No terminal context available");
+}
+
 export function resolveSessionCapabilities(
   session: SessionRecord,
 ): SessionCapabilityManifest {
+  const workspacePath = session.externalApproval?.jumpTarget?.workspacePath ?? session.projectPath;
   return {
-    jump: hasJumpTarget(session)
-      ? supported()
-      : unsupported("No terminal context available"),
+    jump: resolveJumpCapability(session),
 
     sendMessage: SESSION_REPLY_CHANNEL_ENABLED && canUseSessionReply(session)
       ? supported()
       : unsupported(REPLY_DISABLED_REASON),
 
-    openRepo: session.externalApproval?.jumpTarget?.workspacePath
+    openRepo: workspacePath
       ? supported()
       : bestEffort("Workspace path inferred from session metadata"),
   };

@@ -621,13 +621,18 @@ export function App() {
   const openQuotas = () => navigate("quotas");
   const quotaStrip = appSettings.display.showInStatusBar ? <PinnedQuotaStrip onOpenQuotas={openQuotas} /> : null;
 
+  const isMac =
+    typeof navigator !== "undefined" && /mac/i.test(navigator.platform || navigator.userAgent || "");
+
   return (
     <I18nProvider locale={resolvedLocale}>
     <div
       className="app app-shell workspace-shell"
+      data-platform={isMac ? "darwin" : "other"}
       data-theme={resolvedTheme}
       data-theme-setting={appSettings.display.theme}
     >
+      {isMac ? <div className="workspace-titlebar-drag" aria-hidden="true" /> : null}
       <aside className="workspace-sidebar" inert={settingsOpen}>
         <div className="app-header">
           <div className="app-header__meta">

@@ -1,5 +1,6 @@
 import type { SessionRecord } from "../../shared/sessionTypes";
 import type { SessionActionType } from "../../shared/capabilityTypes";
+import { resolveDesktopAgentAppName } from "../../shared/capabilityResolver";
 import type { SessionJumpService } from "../jump/sessionJumpService";
 import type { TerminalTextSender } from "../terminal/terminalTextSender";
 
@@ -47,7 +48,8 @@ export function createActionBroker(deps: ActionBrokerDeps) {
   async function handleJump(session: SessionRecord): Promise<ActionResult> {
     const target =
       session.externalApproval?.jumpTarget ??
-      buildJumpTargetFromTerminalContext(session);
+      buildJumpTargetFromTerminalContext(session) ??
+      buildDesktopAgentJumpTarget(session);
     if (!target) {
       return { ok: false, action: "jump", sessionId: session.id, error: "No jump target available" };
     }
@@ -71,7 +73,7 @@ export function createActionBroker(deps: ActionBrokerDeps) {
   }
 
   async function handleOpenRepo(session: SessionRecord): Promise<ActionResult> {
-    const path = session.externalApproval?.jumpTarget?.workspacePath;
+    const path = session.externalApproval?.jumpTarget?.workspacePath ?? session.projectPath;
     if (!path) {
       return { ok: false, action: "openRepo", sessionId: session.id, error: "No repository path available" };
     }
@@ -99,12 +101,26 @@ function buildJumpTargetFromTerminalContext(
   return {
     agent: session.tool as import("../../shared/sessionTypes").JumpTargetAgent,
     appName: ctx.app,
+    workspacePath: session.projectPath,
     tty: ctx.tty,
     terminalSessionId: ctx.terminalSessionId,
     tmuxPane: ctx.tmuxPane,
     tmuxSocket: ctx.tmuxSocket,
     weztermPane: ctx.weztermPane,
     kittyWindow: ctx.kittyWindow,
+    fallbackBehavior: "activate_app",
+  };
+}
+
+function buildDesktopAgentJumpTarget(
+  session: SessionRecord,
+): import("../../shared/sessionTypes").SessionJumpTarget | null {
+  const appName = resolveDesktopAgentAppName(session.tool);
+  if (!appName) return null;
+  return {
+    agent: session.tool as import("../../shared/sessionTypes").JumpTargetAgent,
+    appName,
+    workspacePath: session.projectPath,
     fallbackBehavior: "activate_app",
   };
 }

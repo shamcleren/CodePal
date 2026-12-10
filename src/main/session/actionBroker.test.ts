@@ -113,6 +113,31 @@ describe("ActionBroker", () => {
       expect(result.ok).toBe(false);
       expect(result.error).toBeDefined();
     });
+
+    it("activates native desktop agent app and workspace for Antigravity sessions", async () => {
+      const jumpService = createMockJumpService();
+      const session = baseSession({
+        tool: "antigravity",
+        projectPath: "/Users/dev/starlight-nest",
+      });
+      const broker = createActionBroker({
+        sessionStore: createMockStore(session),
+        jumpService,
+        terminalTextSender: createMockTerminalTextSender(),
+        openPath: createMockOpenPath(),
+      });
+
+      const result = await broker.executeAction("s1", "jump");
+      expect(result.ok).toBe(true);
+      expect(jumpService.jumpTo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agent: "antigravity",
+          appName: "Antigravity",
+          workspacePath: "/Users/dev/starlight-nest",
+          fallbackBehavior: "activate_app",
+        }),
+      );
+    });
   });
 
   describe("sendMessage", () => {

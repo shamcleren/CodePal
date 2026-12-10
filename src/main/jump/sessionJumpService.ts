@@ -147,8 +147,16 @@ function buildDefaultActivateApp(exec: ExecFileLike) {
     appName: string,
     workspacePath?: string,
   ): Promise<boolean> {
-    const args = workspacePath ? ["-a", appName, workspacePath] : ["-a", appName];
-    return execQuiet(exec, "open", args);
+    if (workspacePath && (await execQuiet(exec, "open", ["-a", appName, workspacePath]))) {
+      return true;
+    }
+    if (await execQuiet(exec, "open", ["-a", appName])) {
+      return true;
+    }
+    if (appName === "Codex") {
+      return execQuiet(exec, "open", ["-a", "ChatGPT"]);
+    }
+    return false;
   };
 }
 

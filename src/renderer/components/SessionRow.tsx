@@ -89,6 +89,7 @@ type SessionRowProps = {
   gitStatus?: ProjectGitStatus;
   historyVersion?: number;
   expanded: boolean;
+  defaultShowRawLog?: boolean;
   deemphasized: boolean;
   contextPercent?: number;
   onToggleExpanded: (sessionId: string) => void;
@@ -133,6 +134,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   gitStatus,
   historyVersion = 0,
   expanded,
+  defaultShowRawLog,
   deemphasized,
   contextPercent,
   onToggleExpanded,
@@ -281,6 +283,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
           gitBranch={gitStatus?.branch}
           gitDirtyFiles={gitStatus?.dirtyFiles}
           expanded={expanded}
+          defaultShowRawLog={defaultShowRawLog}
           onRespond={onRespond}
         />
       ) : null}

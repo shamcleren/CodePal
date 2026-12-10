@@ -27,13 +27,14 @@ function baseRow(overrides: Partial<MonitorSessionRow> = {}): MonitorSessionRow 
 
 function renderRow(
   row: MonitorSessionRow,
-  options?: { expanded?: boolean; contextPercent?: number },
+  options?: { expanded?: boolean; contextPercent?: number; defaultShowRawLog?: boolean },
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <SessionRow
         session={row}
         expanded={options?.expanded ?? false}
+        defaultShowRawLog={options?.defaultShowRawLog ?? (options?.expanded ?? false)}
         deemphasized={false}
         contextPercent={options?.contextPercent}
         onToggleExpanded={vi.fn()}
@@ -494,6 +495,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -524,6 +526,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -557,6 +560,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -591,6 +595,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -619,6 +624,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -648,6 +654,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -677,6 +684,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -705,6 +713,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -742,6 +751,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -790,6 +800,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -824,6 +835,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -855,6 +867,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -897,6 +910,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -937,6 +951,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -971,6 +986,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -1002,6 +1018,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -1039,6 +1056,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -1076,6 +1094,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -1104,6 +1123,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -1193,6 +1213,7 @@ describe("SessionRow pending action", () => {
           ],
         })}
         expanded
+        defaultShowRawLog
         onToggleExpanded={vi.fn()}
         onRespond={vi.fn()}
       />,
@@ -1204,5 +1225,74 @@ describe("SessionRow pending action", () => {
     expect(html).toContain("session-row__loading-dots");
     expect(html).toContain("Drafting a reply");
     expect(html).not.toContain("Working");
+  });
+
+  it("renders summary briefing and multi-agent timeline by default with raw log collapsed", () => {
+    const html = renderRow(
+      baseRow({
+        tool: "antigravity",
+        status: "completed",
+        titleLabel: "Analyze project outlook",
+        activityItems: [
+          {
+            id: "u1",
+            kind: "message",
+            source: "user",
+            title: "User",
+            body: "Analyze project outlook and verify AI Studio pricing",
+            timestamp: 1_000,
+          },
+          {
+            id: "antigravity-subagent:sub-1",
+            kind: "note",
+            source: "system",
+            title: "[Subagent:browser]",
+            body: "Verified Pro tier pricing on AI Studio.",
+            timestamp: 5_000,
+            meta: {
+              subagent: {
+                id: "sub-1",
+                role: "browser",
+                model: "gemini-4-hydrogen-tiered-high",
+                prompt: "Check AI Studio pricing page",
+                result: "Verified Pro tier pricing on AI Studio.",
+                startedAt: 2_000,
+                completedAt: 5_000,
+                status: "completed",
+                toolCalls: 6,
+              },
+            },
+          },
+          {
+            id: "a1",
+            kind: "message",
+            source: "assistant",
+            title: "Assistant",
+            body: "Project looks promising; pricing confirmed.",
+            timestamp: 6_000,
+          },
+        ],
+        timelineItems: [
+          {
+            id: "a1",
+            kind: "message",
+            source: "assistant",
+            label: "Assistant",
+            title: "Assistant",
+            body: "Project looks promising; pricing confirmed.",
+            timestamp: 6_000,
+          },
+        ],
+      }),
+      { expanded: true, defaultShowRawLog: false },
+    );
+
+    expect(html).toContain("session-briefing");
+    expect(html).toContain("subagent-timeline");
+    expect(html).toContain("Check AI Studio pricing page");
+    expect(html).toContain("Verified Pro tier pricing on AI Studio.");
+    expect(html).toContain("Project looks promising; pricing confirmed.");
+    expect(html).toContain("View raw log (1)");
+    expect(html).not.toContain("session-stream__item--message");
   });
 });

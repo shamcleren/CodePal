@@ -4,7 +4,10 @@ import type { ActivityItem } from "../../shared/sessionTypes";
 import type { PendingAction } from "../../shared/sessionTypes";
 import { canUseSessionReply } from "../../shared/sessionTypes";
 import { buildCrossAgentHandoffPack } from "../../shared/handoffPack";
+import { buildSessionBriefing } from "../../shared/sessionBriefing";
+import { formatSessionDuration } from "../../shared/sessionTiming";
 import type { ModelPricing, SessionTokenUsageResult, UsageContext } from "../../shared/usageTypes";
+import { toolDisplay } from "../agentDisplay";
 import { useI18n } from "../i18n";
 import { estimateTokenCost, formatUsageCost, formatUsageTokens, selectUsageCost } from "../usageFormat";
 import type { UsageCostKind } from "../usageFormat";
@@ -697,6 +700,7 @@ export type SessionHistoryTimelineProps = {
   gitBranch?: string;
   gitDirtyFiles?: string[];
   expanded: boolean;
+  defaultShowRawLog?: boolean;
   onRespond: (sessionId: string, actionId: string, option: string) => void;
 };
 
@@ -706,6 +710,7 @@ export function SessionHistoryTimeline({
   gitBranch,
   gitDirtyFiles,
   expanded,
+  defaultShowRawLog = false,
 }: SessionHistoryTimelineProps) {
   const i18n = useI18n();
   const detailsRef = useRef<HTMLDivElement | null>(null);
@@ -724,6 +729,7 @@ export function SessionHistoryTimeline({
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
   const [handoffCopied, setHandoffCopied] = useState(false);
+  const [showRawLog, setShowRawLog] = useState(defaultShowRawLog);
   const [jumpError, setJumpError] = useState<string | null>(null);
   const jumpErrorTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const [localUserMessages, setLocalUserMessages] = useState<ActivityItem[]>([]);
@@ -963,6 +969,11 @@ export function SessionHistoryTimeline({
       };
     }
 
+    if (!showRawLog) {
+      lastExpandedRef.current = expanded;
+      return;
+    }
+
     const justOpened = !lastExpandedRef.current;
     if (justOpened || shouldStickToBottomRef.current) {
       const pinToBottom = () => {
@@ -980,7 +991,7 @@ export function SessionHistoryTimeline({
     }
 
     lastExpandedRef.current = expanded;
-  }, [expanded, mergedItems.length, historyLoading, historyError, session.updatedAt, session.pendingCount]);
+  }, [expanded, showRawLog, mergedItems.length, historyLoading, historyError, session.updatedAt, session.pendingCount]);
 
   // While the user is anchored to the latest message, HoverDetails can still
   // grow the content after React's commit (ResizeObserver-measured heights,
@@ -988,7 +999,7 @@ export function SessionHistoryTimeline({
   // recent message stays in view instead of drifting off the bottom.
   useEffect(() => {
     const node = detailsRef.current;
-    if (!expanded || !node || typeof ResizeObserver === "undefined") {
+    if (!expanded || !showRawLog || !node || typeof ResizeObserver === "undefined") {
       return;
     }
     const observer = new ResizeObserver(() => {
@@ -1004,7 +1015,16 @@ export function SessionHistoryTimeline({
     return () => {
       observer.disconnect();
     };
-  }, [expanded, session.id]);
+  }, [expanded, showRawLog, session.id]);
+
+  const rawItemsForBriefing = useMemo(
+    () => (persistedItems.length > 0 ? persistedItems : (session.activityItems ?? [])),
+    [persistedItems, session.activityItems],
+  );
+  const briefing = useMemo(
+    () => buildSessionBriefing(session, rawItemsForBriefing),
+    [session, rawItemsForBriefing],
+  );
 
   if (!expanded) {
     return null;
@@ -1092,10 +1112,15 @@ export function SessionHistoryTimeline({
   }
 
   const showTopHistoryLoadingHint =
+    showRawLog &&
     historyLoading &&
     persistedItems.length > 0 &&
     historyError === null;
   const footerUsageSummary = summarizeSessionFooterUsage(tokenUsage);
+  const toolMeta = toolDisplay(session.tool);
+  const showObjective =
+    Boolean(briefing.objective) &&
+    normalizeComparableText(briefing.objective!) !== normalizeComparableText(session.titleLabel);
 
   const footer = (
     <div className="session-row__footer">
@@ -1153,6 +1178,7 @@ export function SessionHistoryTimeline({
         </div>
         <SessionActionBar
           sessionId={session.id}
+          toolLabel={toolMeta.label}
           capabilities={session.capabilities}
         />
       </div>
@@ -1204,6 +1230,118 @@ export function SessionHistoryTimeline({
         </div>
       ) : null}
       {!showLoadingPanel ? (
+        <div className="session-briefing">
+          {showObjective ? (
+            <div className="session-briefing__block">
+              <div className="session-briefing__label">{i18n.t("session.briefing.objective")}</div>
+              <p className="session-briefing__text">{briefing.objective}</p>
+            </div>
+          ) : null}
+
+          {briefing.latestOutcome ? (
+            <div className={`session-briefing__block session-briefing__block--${briefing.latestOutcomeTone}`}>
+              <div className="session-briefing__label">{i18n.t("session.briefing.latestOutcome")}</div>
+              <p className="session-briefing__text">{briefing.latestOutcome}</p>
+            </div>
+          ) : null}
+
+          {briefing.subagentTimeline.length > 0 ? (
+            <section className="subagent-timeline" aria-label={i18n.t("session.briefing.multiAgentTitle", { count: briefing.subagentTimeline.length })}>
+              <div className="subagent-timeline__header">
+                <span className="session-briefing__label">
+                  {i18n.t("session.briefing.multiAgentTitle", { count: briefing.subagentTimeline.length })}
+                </span>
+              </div>
+              <ol className="subagent-timeline__list">
+                {briefing.subagentTimeline.map((entry) => (
+                  <li key={entry.id} className={`subagent-timeline__item subagent-timeline__item--${entry.status}`}>
+                    <span className="subagent-timeline__dot" aria-hidden="true" />
+                    <div className="subagent-timeline__card">
+                      <div className="subagent-timeline__meta">
+                        <span className="subagent-timeline__role">{entry.agentLabel}</span>
+                        {entry.model ? <span className="subagent-timeline__chip">{entry.model}</span> : null}
+                        <span className={`subagent-timeline__status subagent-timeline__status--${entry.status}`}>
+                          {i18n.t(`session.state.${entry.status}`)}
+                        </span>
+                        {typeof entry.durationMs === "number" && entry.durationMs >= 1000 ? (
+                          <span className="subagent-timeline__stat">
+                            {formatSessionDuration(entry.durationMs, i18n.locale)}
+                          </span>
+                        ) : null}
+                        {typeof entry.toolCallCount === "number" && entry.toolCallCount > 0 ? (
+                          <span className="subagent-timeline__stat">
+                            {i18n.t("session.briefing.subagentTools", { count: entry.toolCallCount })}
+                          </span>
+                        ) : null}
+                      </div>
+                      {entry.question ? (
+                        <div className="subagent-timeline__pair">
+                          <span className="subagent-timeline__tag subagent-timeline__tag--q">{i18n.t("session.briefing.question")}</span>
+                          <p className="subagent-timeline__body">{entry.question}</p>
+                        </div>
+                      ) : null}
+                      <div className="subagent-timeline__pair">
+                        <span className="subagent-timeline__tag subagent-timeline__tag--a">{i18n.t("session.briefing.result")}</span>
+                        <p className="subagent-timeline__body">
+                          {entry.result ?? i18n.t("session.briefing.pendingResult")}
+                        </p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+
+          {briefing.toolSummary.callCount > 0 ? (
+            <div className="session-briefing__tools">
+              <span>
+                {i18n.t("session.briefing.toolsSummary", {
+                  calls: briefing.toolSummary.callCount,
+                  unique: briefing.toolSummary.uniqueTools,
+                })}
+              </span>
+              {briefing.toolSummary.errorCount > 0 ? (
+                <span className="session-briefing__tools-err">
+                  {i18n.t("session.briefing.toolsErrors", { errors: briefing.toolSummary.errorCount })}
+                </span>
+              ) : null}
+              {briefing.toolSummary.recentTools.length > 0 ? (
+                <span className="session-briefing__tools-names">
+                  {briefing.toolSummary.recentTools.join(" · ")}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!showObjective && !briefing.latestOutcome && briefing.subagentTimeline.length === 0 && !historyLoading ? (
+            <p className="session-briefing__empty">{i18n.t("session.briefing.empty")}</p>
+          ) : null}
+
+          {mergedItems.length > 0 ? (
+            <div className="session-briefing__raw-toggle-row">
+              <button
+                type="button"
+                className="session-briefing__raw-toggle"
+                aria-expanded={showRawLog}
+                onClick={() => {
+                  setShowRawLog((open) => {
+                    if (!open) {
+                      shouldStickToBottomRef.current = true;
+                    }
+                    return !open;
+                  });
+                }}
+              >
+                {showRawLog
+                  ? i18n.t("session.briefing.hideRawLog")
+                  : i18n.t("session.briefing.showRawLog", { count: mergedItems.length })}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {!showLoadingPanel && showRawLog ? (
         <HoverDetails
           items={mergedItems}
           sessionStatus={session.status}

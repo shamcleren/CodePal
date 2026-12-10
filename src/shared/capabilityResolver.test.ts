@@ -53,6 +53,15 @@ describe("resolveSessionCapabilities", () => {
       const caps = resolveSessionCapabilities(session);
       expect(caps.jump.support).toBe("unsupported");
     });
+
+    it("is best_effort for native desktop agents like Antigravity and Cursor", () => {
+      const ag = resolveSessionCapabilities(baseSession({ tool: "antigravity", projectPath: "/repo/demo" }));
+      expect(ag.jump.support).toBe("best_effort");
+      expect(ag.openRepo.support).toBe("supported");
+
+      const cursor = resolveSessionCapabilities(baseSession({ tool: "cursor" }));
+      expect(cursor.jump.support).toBe("best_effort");
+    });
   });
 
   describe("sendMessage", () => {

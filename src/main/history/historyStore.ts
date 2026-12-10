@@ -2617,6 +2617,15 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     return getDiagnostics();
   }
 
+  const deleteSessionByIdStmt = db.prepare(`DELETE FROM sessions WHERE id = ?`);
+  const deleteActivityBySessionIdStmt = db.prepare(`DELETE FROM session_activity_items WHERE session_id = ?`);
+
+  function deleteSession(sessionId: string): void {
+    if (isClosed || !sessionId) return;
+    deleteActivityBySessionIdStmt.run(sessionId);
+    deleteSessionByIdStmt.run(sessionId);
+  }
+
   function close() {
     if (isClosed) {
       return;
@@ -2633,6 +2642,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     searchSessionMemory,
     getDiagnostics,
     clearAll,
+    deleteSession,
     runCleanup,
     close,
     writeTokenUsage,

@@ -107,6 +107,7 @@ test("hides low-value Claude lifecycle history lines in expanded details", async
     const rowButton = firstClaudeRow(page);
     await expect(rowButton).toBeVisible({ timeout: 15_000 });
     await rowButton.click();
+    await page.locator(".session-briefing__raw-toggle").first().click();
 
     const details = page.locator(".session-row__details").first();
     await expect(details).toContainText("还是你有其他想法？");

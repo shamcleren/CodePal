@@ -12,7 +12,15 @@ export type AntigravityConversationUsage = {
   summary?: { sessionId: string; title: string; timestamp: number; projectPath?: string; projectName?: string };
 };
 
-type ConversationMeta = { title?: string; workspacePath?: string };
+export type ConversationMeta = {
+  title?: string;
+  preview?: string;
+  workspacePath?: string;
+  agentName?: string;
+  parentConversationId?: string;
+  rootParentConversationId?: string;
+  nestingDepth?: number;
+};
 
 function readVarint(bytes: Uint8Array, offset: number): [bigint, number] {
   let result = 0n;
@@ -210,24 +218,32 @@ export function readAntigravityConversationUsage(
       }
     }
 
+    const effectiveConversationId = meta.rootParentConversationId || conversationId;
     const project = resolveProjectAttribution({ workspacePath: meta.workspacePath });
     const projectFields = project ? { projectPath: project.projectPath, projectName: project.projectName } : {};
     const entries: TokenUsageWrite[] = [];
     for (const row of db.prepare("SELECT data FROM gen_metadata ORDER BY idx").all() as Array<{ data: unknown }>) {
       const bytes = bytesOf(row.data);
       if (!bytes) continue;
-      const entry = antigravityUsageFromGeneration(bytes, { conversationId, stepTimestamps, fallbackTimestamp });
-      if (entry) entries.push({ ...entry, ...projectFields });
+      const entry = antigravityUsageFromGeneration(bytes, { conversationId: effectiveConversationId, stepTimestamps, fallbackTimestamp });
+      if (entry) {
+        entries.push({
+          ...entry,
+          // Always fold subagent usage under the root parent conversation id.
+          ...(meta.rootParentConversationId ? { sessionId: `antigravity:${effectiveConversationId}` } : {}),
+          ...projectFields,
+        });
+      }
     }
 
     const firstTimestamp = entries.reduce((min, entry) => Math.min(min, entry.timestamp), Number.POSITIVE_INFINITY);
     const title = meta.title?.trim();
     return {
       entries,
-      ...(title && entries.length > 0
+      ...(!meta.rootParentConversationId && title && entries.length > 0
         ? {
             summary: {
-              sessionId: `antigravity:${conversationId}`,
+              sessionId: `antigravity:${effectiveConversationId}`,
               title: title.length > 160 ? `${title.slice(0, 157)}...` : title,
               timestamp: Number.isFinite(firstTimestamp) ? firstTimestamp : fallbackTimestamp,
               ...projectFields,
@@ -254,22 +270,106 @@ function workspacePathFromUris(value: unknown): string | undefined {
   }
 }
 
+function resolveRootParentId(
+  conversationId: string,
+  parentById: Map<string, string>,
+): string | undefined {
+  let current = parentById.get(conversationId);
+  if (!current || current === conversationId) return undefined;
+  const visited = new Set<string>([conversationId]);
+  let root = current;
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    root = current;
+    const next = parentById.get(current);
+    if (!next || next === current) break;
+    current = next;
+  }
+  return root !== conversationId ? root : undefined;
+}
+
 export function readAntigravityConversationMeta(root: string): Map<string, ConversationMeta> {
   const result = new Map<string, ConversationMeta>();
+  const parentById = new Map<string, string>();
   const summaryPath = path.join(root, "conversation_summaries.db");
   if (!fs.existsSync(summaryPath)) return result;
   let db: DatabaseSync | undefined;
   try {
     db = openReadOnly(summaryPath);
+    const columns = new Set(
+      (db.prepare("PRAGMA table_info(conversation_summaries)").all() as Array<{ name?: unknown }>)
+        .map((row) => (typeof row.name === "string" ? row.name : "")),
+    );
+    const selectCols = [
+      "conversation_id AS id",
+      columns.has("title") ? "title" : "'' AS title",
+      columns.has("preview") ? "preview" : "'' AS preview",
+      columns.has("workspace_uris") ? "workspace_uris AS workspaceUris" : "'' AS workspaceUris",
+      columns.has("agent_name") ? "agent_name AS agentName" : "'' AS agentName",
+      columns.has("parent_conversation_id") ? "parent_conversation_id AS parentConversationId" : "'' AS parentConversationId",
+      columns.has("nesting_depth") ? "nesting_depth AS nestingDepth" : "0 AS nestingDepth",
+    ];
     const rows = db
-      .prepare("SELECT conversation_id AS id, title, workspace_uris AS workspaceUris FROM conversation_summaries")
-      .all() as Array<{ id: unknown; title: unknown; workspaceUris: unknown }>;
+      .prepare(`SELECT ${selectCols.join(", ")} FROM conversation_summaries`)
+      .all() as Array<{
+        id: unknown;
+        title: unknown;
+        preview: unknown;
+        workspaceUris: unknown;
+        agentName: unknown;
+        parentConversationId: unknown;
+        nestingDepth: unknown;
+      }>;
     for (const row of rows) {
-      if (typeof row.id !== "string") continue;
+      if (typeof row.id !== "string" || !row.id.trim()) continue;
+      const parentConversationId =
+        typeof row.parentConversationId === "string" && row.parentConversationId.trim()
+          ? row.parentConversationId.trim()
+          : undefined;
+      if (parentConversationId && parentConversationId !== row.id) {
+        parentById.set(row.id, parentConversationId);
+      }
       result.set(row.id, {
-        title: typeof row.title === "string" ? row.title : undefined,
+        title: typeof row.title === "string" && row.title.trim() ? row.title.trim() : undefined,
+        preview: typeof row.preview === "string" && row.preview.trim() ? row.preview.trim() : undefined,
         workspacePath: workspacePathFromUris(row.workspaceUris),
+        agentName: typeof row.agentName === "string" && row.agentName.trim() ? row.agentName.trim() : undefined,
+        ...(parentConversationId ? { parentConversationId } : {}),
+        ...(typeof row.nestingDepth === "number" && row.nestingDepth > 0 ? { nestingDepth: row.nestingDepth } : {}),
       });
+    }
+
+    const hasParentsTable = Boolean(
+      db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversation_parents'").get(),
+    );
+    if (hasParentsTable) {
+      const parentRows = db
+        .prepare("SELECT conversation_id AS id, parent_id AS parentId FROM conversation_parents")
+        .all() as Array<{ id: unknown; parentId: unknown }>;
+      for (const row of parentRows) {
+        if (typeof row.id !== "string" || typeof row.parentId !== "string") continue;
+        const id = row.id.trim();
+        const parentId = row.parentId.trim();
+        if (!id || !parentId || id === parentId) continue;
+        parentById.set(id, parentId);
+        const existing = result.get(id);
+        if (existing) {
+          existing.parentConversationId ??= parentId;
+        } else {
+          result.set(id, { parentConversationId: parentId, nestingDepth: 1 });
+        }
+      }
+    }
+
+    for (const [id, meta] of result.entries()) {
+      const rootParentConversationId = resolveRootParentId(id, parentById);
+      if (rootParentConversationId) {
+        meta.rootParentConversationId = rootParentConversationId;
+        const parentMeta = result.get(rootParentConversationId);
+        if (!meta.workspacePath && parentMeta?.workspacePath) {
+          meta.workspacePath = parentMeta.workspacePath;
+        }
+      }
     }
   } catch {
     // Summaries are optional; usage still imports without titles/projects.
@@ -277,6 +377,47 @@ export function readAntigravityConversationMeta(root: string): Map<string, Conve
     db?.close();
   }
   return result;
+}
+
+export function createAntigravitySubagentResolver(homeDir: string, ttlMs = 5_000) {
+  let cachedAt = 0;
+  let cached = new Map<string, ConversationMeta>();
+
+  function refresh(force = false): Map<string, ConversationMeta> {
+    const now = Date.now();
+    if (!force && now - cachedAt < ttlMs && cached.size > 0) {
+      return cached;
+    }
+    const merged = new Map<string, ConversationMeta>();
+    for (const root of antigravityDataRoots(homeDir)) {
+      for (const [id, meta] of readAntigravityConversationMeta(root)) {
+        merged.set(id, meta);
+      }
+    }
+    cached = merged;
+    cachedAt = now;
+    return cached;
+  }
+
+  return {
+    resolve(conversationId: string): ConversationMeta | undefined {
+      const normalized = conversationId.replace(/^antigravity:/, "").trim();
+      if (!normalized) return undefined;
+      const map = refresh(false);
+      if (map.has(normalized)) return map.get(normalized);
+      return refresh(true).get(normalized);
+    },
+    getAllSubagentIds(): Set<string> {
+      const map = refresh(true);
+      const ids = new Set<string>();
+      for (const [id, meta] of map.entries()) {
+        if (meta.rootParentConversationId || (meta.nestingDepth ?? 0) > 0) {
+          ids.add(id);
+        }
+      }
+      return ids;
+    },
+  };
 }
 
 /** Antigravity IDE and the `agy` CLI keep separate data roots under ~/.gemini. */

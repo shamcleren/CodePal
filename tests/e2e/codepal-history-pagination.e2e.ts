@@ -117,6 +117,7 @@ test("loads older persisted history pages when scrolling upward", async () => {
     const rowButton = firstCursorRow(page);
     await expect(rowButton).toBeVisible({ timeout: 15_000 });
     await rowButton.click();
+    await page.locator(".session-briefing__raw-toggle").first().click();
 
     const details = page.locator(".session-row__details").first();
     await expect
@@ -171,7 +172,7 @@ test("loads older persisted history pages when scrolling upward", async () => {
       await page.waitForTimeout(280);
     }
 
-    await expect(page.getByText("Persisted history item 0")).toBeVisible({
+    await expect(page.locator(".session-stream").getByText("Persisted history item 0")).toBeVisible({
       timeout: 15_000,
     });
   } finally {

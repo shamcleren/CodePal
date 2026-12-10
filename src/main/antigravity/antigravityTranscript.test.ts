@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHistoryStore } from "../history/historyStore";
 import {
@@ -152,6 +153,100 @@ describe("importAntigravityTranscripts", () => {
         expect.objectContaining({ id: `antigravity:${CID}`, title: "Fix the build", status: "completed" }),
       ]);
       expect(store.getSessionHistoryPage({ sessionId: `antigravity:${CID}`, limit: 50 }).items).toHaveLength(6);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("folds Antigravity subagent conversations into their root parent and purges legacy orphan rows", () => {
+    const root = tempDir();
+    const subId = "9582da03-1e9a-4052-ae75-4b08869468e7";
+    writeTranscript(root, userLine + plannerLine + firstResult + secondResult);
+    const subFile = antigravityTranscriptPath(root, subId);
+    fs.mkdirSync(path.dirname(subFile), { recursive: true });
+    fs.writeFileSync(
+      subFile,
+      line({
+        step_index: 1,
+        type: "USER_INPUT",
+        created_at: "2026-05-01T10:00:10Z",
+        content: "<USER_REQUEST>Open AI Studio and check pricing</USER_REQUEST>",
+      }) +
+        line({
+          step_index: 2,
+          type: "PLANNER_RESPONSE",
+          created_at: "2026-05-01T10:00:20Z",
+          model: "gemini-4-hydrogen-tiered-high",
+          content: "Reported pricing findings back to the caller.",
+          tool_calls: [
+            {
+              name: "send_message",
+              args: { Recipient: JSON.stringify(CID), Message: JSON.stringify("Checked pricing: Pro plan is $20/mo.") },
+            },
+          ],
+        }),
+    );
+
+    const summaryDb = new DatabaseSync(path.join(root, "conversation_summaries.db"));
+    try {
+      summaryDb.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT '',
+          preview TEXT NOT NULL DEFAULT '',
+          workspace_uris TEXT NOT NULL DEFAULT '[]',
+          agent_name TEXT NOT NULL DEFAULT '',
+          parent_conversation_id TEXT NOT NULL DEFAULT '',
+          nesting_depth INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE conversation_parents (
+          conversation_id TEXT PRIMARY KEY,
+          parent_id TEXT NOT NULL
+        );
+      `);
+      summaryDb.prepare(
+        "INSERT INTO conversation_summaries (conversation_id, title, workspace_uris, agent_name, parent_conversation_id, nesting_depth) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(CID, "Main Antigravity Task", JSON.stringify(["file:///repo/starlight-nest"]), "", "", 0);
+      summaryDb.prepare(
+        "INSERT INTO conversation_summaries (conversation_id, title, workspace_uris, agent_name, parent_conversation_id, nesting_depth) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(subId, "", JSON.stringify(["file:///repo/starlight-nest"]), "browser", CID, 1);
+      summaryDb.prepare("INSERT INTO conversation_parents (conversation_id, parent_id) VALUES (?, ?)").run(subId, CID);
+    } finally {
+      summaryDb.close();
+    }
+
+    const store = createHistoryStore({
+      dbPath: path.join(tempDir(), "history.sqlite"),
+      now: () => Date.parse("2026-05-02T00:00:00Z"),
+    });
+    try {
+      // Simulate a legacy orphan subagent row already stored in history.sqlite
+      store.writeSessionEvent({
+        session: {
+          id: `antigravity:${subId}`,
+          tool: "antigravity",
+          status: "completed",
+          updatedAt: Date.parse("2026-05-01T10:00:20Z"),
+        },
+        activityItems: [],
+      });
+
+      importAntigravityTranscripts(store, [root]);
+
+      const sessions = store.getRecentSessions({ maxAgeMs: 7 * 86_400_000, limit: 10 });
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0].id).toBe(`antigravity:${CID}`);
+
+      const parentItems = store.getSessionHistoryPage({ sessionId: `antigravity:${CID}`, limit: 50 }).items;
+      const delegation = parentItems.find((item) => item.id === `antigravity-subagent:${subId}`);
+      expect(delegation).toBeDefined();
+      expect(delegation?.title).toBe("[Subagent:browser]");
+      expect(delegation?.meta?.subagent).toMatchObject({
+        id: subId,
+        role: "browser",
+        prompt: "Open AI Studio and check pricing",
+        result: "Checked pricing: Pro plan is $20/mo.",
+      });
     } finally {
       store.close();
     }

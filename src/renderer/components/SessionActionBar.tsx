@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 
 type SessionActionBarProps = {
   sessionId: string;
+  toolLabel?: string;
   capabilities: SessionCapabilityManifest | null;
 };
 
@@ -15,6 +16,7 @@ type ActionFeedback = {
 
 export function SessionActionBar({
   sessionId,
+  toolLabel,
   capabilities,
 }: SessionActionBarProps) {
   const i18n = useI18n();
@@ -67,12 +69,14 @@ export function SessionActionBar({
       <button
         type="button"
         className="session-action-bar__btn"
-        title={i18n.t("actionBar.jump")}
+        title={toolLabel ? `${i18n.t("actionBar.jump")} · ${toolLabel}` : i18n.t("actionBar.jump")}
         onClick={() => void executeAction("jump")}
         disabled={feedback?.action === "jump" && feedback.status === "loading"}
       >
         <span className="session-action-bar__icon">↗</span>
-        <span className="session-action-bar__label">{i18n.t("actionBar.jump")}</span>
+        <span className="session-action-bar__label">
+          {toolLabel ? `${i18n.t("actionBar.jump")} ${toolLabel}` : i18n.t("actionBar.jump")}
+        </span>
         {caps.jump.support === "best_effort" ? (
           <span className="session-action-bar__confidence" title={caps.jump.reason}>~</span>
         ) : null}

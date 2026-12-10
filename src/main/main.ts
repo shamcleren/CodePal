@@ -35,10 +35,11 @@ import {
   formatTraySessionTooltipLine,
   summarizeTraySessions,
 } from "./tray/trayStatusTitle";
-import { createFloatingWindow } from "./window/createFloatingWindow";
+import { createFloatingWindow, ensureWindowWithinWorkArea } from "./window/createFloatingWindow";
 import {
   createTrayPopoverWindow,
   positionTrayPopoverWindow,
+  TRAY_POPOVER_BLUR_DEBOUNCE_MS,
 } from "./window/createTrayPopoverWindow";
 import { shouldApplyHistorySettingsAtRuntime } from "./settings/settingsChange";
 import type { SessionRecord } from "../shared/sessionTypes";
@@ -68,7 +69,11 @@ import {
   registerHistoryIpcHandlers,
 } from "./history/historyRuntime";
 import { runUsageBackfillAsync } from "./history/usageBackfill";
-import { antigravityDataRoots, createAntigravityUsageRefresher } from "./antigravity/antigravityUsage";
+import {
+  antigravityDataRoots,
+  createAntigravitySubagentResolver,
+  createAntigravityUsageRefresher,
+} from "./antigravity/antigravityUsage";
 import {
   ANTIGRAVITY_TRANSCRIPT_OFFSET_KEY_PREFIX,
   antigravityTranscriptOffset,
@@ -117,7 +122,10 @@ if (requestedHomeDir) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let mainWindowReady = false;
+let pendingMainWindowShow = false;
 let trayPopoverWindow: BrowserWindow | null = null;
+let lastTrayPopoverAutoHideAt = 0;
 let tray: Tray | null = null;
 let trayQuotaImageKey = "[]";
 let traySessionTitle = "";
@@ -372,32 +380,12 @@ function wireActionResponseIpc(
     },
   });
   ipcMain.handle("codepal:open-main-workspace", (_event, payload: unknown) => {
-    if (trayPopoverWindow && !trayPopoverWindow.isDestroyed() && trayPopoverWindow.isVisible()) {
-      trayPopoverWindow.hide();
-    }
     const target = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-    const next = getOrCreateMainWindow();
-    if (next.isMinimized()) {
-      next.restore();
-    }
-    if (!next.isVisible()) {
-      next.show();
-    }
-    next.focus();
-    const deliver = () => {
-      if (target.openSettings === true) {
-        next.webContents.send("codepal:open-settings");
-      } else if (typeof target.sessionId === "string" && target.sessionId) {
-        next.webContents.send("codepal:focus-session", target.sessionId);
-      } else if (typeof target.view === "string" && target.view) {
-        next.webContents.send("codepal:navigate-view", target.view);
-      }
-    };
-    if (next.webContents.isLoading()) {
-      next.webContents.once("did-finish-load", deliver);
-    } else {
-      deliver();
-    }
+    showMainWorkspaceWindow({
+      openSettings: target.openSettings === true,
+      sessionId: typeof target.sessionId === "string" && target.sessionId ? target.sessionId : undefined,
+      view: typeof target.view === "string" && target.view ? target.view : undefined,
+    });
   });
   ipcMain.handle("codepal:get-usage-overview", () => {
     return usageOverviewForRenderer(currentHistoryStore);
@@ -855,21 +843,81 @@ function wireActionResponseIpc(
   });
 }
 
-function getOrCreateMainWindow(): BrowserWindow {
+type MainWindowOpenTarget = {
+  openSettings?: boolean;
+  sessionId?: string;
+  view?: string;
+};
+
+function revealMainWindow(win: BrowserWindow) {
+  if (win.isDestroyed()) return;
+  if (win.isMinimized()) {
+    win.restore();
+  }
+  ensureWindowWithinWorkArea(win);
+  if (!win.isVisible()) {
+    win.show();
+  }
+  if (process.platform === "darwin" && !silentE2E) {
+    app.focus({ steal: true });
+  }
+  win.focus();
+}
+
+function getOrCreateMainWindow(options?: { showOnReady?: boolean }): BrowserWindow {
   if (mainWindow && !mainWindow.isDestroyed()) {
     return mainWindow;
   }
   const win = createFloatingWindow();
   mainWindow = win;
+  mainWindowReady = false;
+  pendingMainWindowShow = Boolean(options?.showOnReady) && !silentE2E;
   win.on("closed", () => {
     mainWindow = null;
+    mainWindowReady = false;
+    pendingMainWindowShow = false;
   });
   if (silentE2E) {
     win.setSkipTaskbar(true);
-  } else {
-    win.once("ready-to-show", () => win.show());
   }
+  win.once("ready-to-show", () => {
+    mainWindowReady = true;
+    if (pendingMainWindowShow && !silentE2E) {
+      pendingMainWindowShow = false;
+      revealMainWindow(win);
+    }
+  });
   return win;
+}
+
+function showMainWorkspaceWindow(target?: MainWindowOpenTarget): BrowserWindow {
+  if (trayPopoverWindow && !trayPopoverWindow.isDestroyed() && trayPopoverWindow.isVisible()) {
+    trayPopoverWindow.hide();
+  }
+  const next = getOrCreateMainWindow({ showOnReady: true });
+  if (mainWindowReady || next.isVisible()) {
+    revealMainWindow(next);
+  } else {
+    pendingMainWindowShow = !silentE2E;
+  }
+  if (target && (target.openSettings || target.sessionId || target.view)) {
+    const deliver = () => {
+      if (next.isDestroyed()) return;
+      if (target.openSettings === true) {
+        next.webContents.send("codepal:open-settings");
+      } else if (typeof target.sessionId === "string" && target.sessionId) {
+        next.webContents.send("codepal:focus-session", target.sessionId);
+      } else if (typeof target.view === "string" && target.view) {
+        next.webContents.send("codepal:navigate-view", target.view);
+      }
+    };
+    if (next.webContents.isLoading()) {
+      next.webContents.once("did-finish-load", deliver);
+    } else {
+      deliver();
+    }
+  }
+  return next;
 }
 
 function applySilentE2EWindowPolicy() {
@@ -984,8 +1032,10 @@ async function wireIpcHub(
   currentHistoryStore: ReturnType<typeof createAppHistoryStore> | null,
   usageSnapshotCache?: ReturnType<typeof createUsageSnapshotCache>,
 ): Promise<"listening" | "already_running" | "error"> {
+  const antigravityHomeDir = process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home");
+  const antigravitySubagentResolver = createAntigravitySubagentResolver(antigravityHomeDir);
   const antigravityUsageRefresher = createAntigravityUsageRefresher({
-    homeDir: process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home"),
+    homeDir: antigravityHomeDir,
     getWriter: () =>
       currentHistoryStore && settingsService.getSettings().history.persistenceEnabled ? currentHistoryStore : null,
     onImported: broadcastUsageOverview,
@@ -994,7 +1044,8 @@ async function wireIpcHub(
   const historyPersistenceEnabled = () =>
     Boolean(currentHistoryStore && settingsService.getSettings().history.persistenceEnabled);
   const antigravityTranscriptSync = createAntigravityTranscriptSync({
-    homeDir: process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home"),
+    homeDir: antigravityHomeDir,
+    resolveMeta: (conversationId) => antigravitySubagentResolver.resolve(conversationId),
     getOffset: (conversationId) =>
       currentHistoryStore && historyPersistenceEnabled() ? antigravityTranscriptOffset(currentHistoryStore, conversationId) : 0,
     setOffset: (conversationId, offset) => {
@@ -1009,7 +1060,7 @@ async function wireIpcHub(
         status: existing?.status ?? ("completed" as const),
         timestamp: Math.max(read.lastTimestamp ?? 0, existing?.updatedAt ?? 0) || Date.now(),
         activityItems: read.items,
-        ...(read.model ? { meta: { model: read.model } } : {}),
+        ...(read.model && !read.isSubagent ? { meta: { model: read.model } } : {}),
       };
       sessionStore.applyEvent(event);
       sessionBroadcastScheduler.request();
@@ -1062,13 +1113,57 @@ async function wireIpcHub(
       }
       const event = lineToSessionEvent(line);
       if (event) {
+        if (event.tool === "antigravity") {
+          const conversationId = event.sessionId.replace(/^antigravity:/, "");
+          const agMeta = antigravitySubagentResolver.resolve(conversationId);
+          antigravityUsageRefresher.schedule(event.sessionId);
+          antigravityTranscriptSync.schedule(event.sessionId);
+          if (agMeta?.rootParentConversationId) {
+            // Fold Antigravity subagent hooks into the root parent session instead of creating orphan rows.
+            integrationService.recordEvent(event.tool, event.status, event.timestamp);
+            const parentSessionId = `antigravity:${agMeta.rootParentConversationId}`;
+            const parentExisting = sessionStore.getSession(parentSessionId);
+            const role = (agMeta.agentName?.trim() || "subagent").replace(/^\[|\]$/g, "");
+            const foldedEvent = {
+              sessionId: parentSessionId,
+              tool: "antigravity",
+              status: parentExisting?.status ?? ("running" as const),
+              timestamp: Math.max(event.timestamp, parentExisting?.updatedAt ?? 0),
+              activityItems: [
+                {
+                  id: `antigravity-subagent:${conversationId}`,
+                  kind: "note" as const,
+                  source: "system" as const,
+                  title: `[Subagent:${role}]`,
+                  body: event.task?.trim() || `${role} subagent (${event.status})`,
+                  timestamp: event.timestamp,
+                  meta: {
+                    subagent: {
+                      id: conversationId,
+                      parentId: agMeta.rootParentConversationId,
+                      role,
+                      status: event.status === "error" ? "error" : event.status === "completed" ? "completed" : "running",
+                    },
+                  },
+                },
+              ],
+            };
+            sessionStore.applyEvent(foldedEvent);
+            sessionBroadcastScheduler.request();
+            if (historyWriter) {
+              queueAcceptedSessionEventWrite({
+                historyWriter,
+                event: foldedEvent,
+                session: sessionStore.getSession(parentSessionId) ?? undefined,
+                persistenceEnabled: settingsService.getSettings().history.persistenceEnabled,
+              });
+            }
+            return;
+          }
+        }
         sessionStore.applyEvent(event);
         integrationService.recordEvent(event.tool, event.status, event.timestamp);
         sessionBroadcastScheduler.request();
-        if (event.tool === "antigravity") {
-          antigravityUsageRefresher.schedule(event.sessionId);
-          antigravityTranscriptSync.schedule(event.sessionId);
-        }
         const session = sessionStore.getSession(event.sessionId) ?? undefined;
         if (!historyWriter) {
           return;
@@ -1179,16 +1274,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
     }
 
     app.on("second-instance", () => {
-      if (!mainWindow) {
-        return;
-      }
-      if (mainWindow.isMinimized()) {
-        mainWindow.restore();
-      }
-      if (!mainWindow.isVisible()) {
-        mainWindow.show();
-      }
-      mainWindow.focus();
+      showMainWorkspaceWindow();
     });
 
     app.on("before-quit", () => {
@@ -1287,16 +1373,26 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
           const RESTORE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
           const MAX_RESTORE_COUNT = 150;
           try {
+            const antigravitySubagentIds = createAntigravitySubagentResolver(homeDir).getAllSubagentIds();
             const recentSessions = historyStore.getRecentSessions({
               maxAgeMs: RESTORE_MAX_AGE_MS,
               limit: MAX_RESTORE_COUNT,
             });
+            let restoredCount = 0;
             for (const record of recentSessions) {
+              if (record.tool === "antigravity") {
+                const conversationId = record.id.replace(/^antigravity:/, "");
+                if (antigravitySubagentIds.has(conversationId)) {
+                  historyStore.deleteSession(record.id);
+                  continue;
+                }
+              }
               sessionStore.seedFromHistory(record);
+              restoredCount += 1;
             }
-            if (recentSessions.length > 0) {
+            if (restoredCount > 0) {
               console.log(
-                `[CodePal] Restored ${recentSessions.length} session(s) from history`,
+                `[CodePal] Restored ${restoredCount} session(s) from history`,
               );
             }
           } catch (error) {
@@ -1460,7 +1556,9 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
       });
 
       broadcastUsageOverview();
-      const win = getOrCreateMainWindow();
+      // Keep the workspace window hidden on macOS launch so CodePal starts quietly in the menu bar
+      // while still warming renderer/history backfill (and keeping E2E firstWindow() working).
+      const win = getOrCreateMainWindow({ showOnReady: process.platform !== "darwin" });
       win.webContents.once("dom-ready", () => {
         sessionBroadcastScheduler.flushNow();
         broadcastUsageOverview();
@@ -1477,19 +1575,10 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
       trayLocale = resolveReportLocale(appSettings.locale, app.getLocale());
       tray = createTray({
         onOpenMain: () => {
-          const next = getOrCreateMainWindow();
-          if (!next.isVisible()) {
-            next.show();
-          }
-          next.focus();
+          showMainWorkspaceWindow();
         },
         onOpenSettings: () => {
-          const next = getOrCreateMainWindow();
-          if (!next.isVisible()) {
-            next.show();
-          }
-          next.focus();
-          next.webContents.send("codepal:open-settings");
+          showMainWorkspaceWindow({ openSettings: true });
         },
         onTogglePopover: (bounds) => {
           if (silentE2E) return;
@@ -1497,15 +1586,24 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
             trayPopoverWindow.hide();
             return;
           }
+          if (Date.now() - lastTrayPopoverAutoHideAt < TRAY_POPOVER_BLUR_DEBOUNCE_MS) {
+            return;
+          }
           if (!trayPopoverWindow || trayPopoverWindow.isDestroyed()) {
-            trayPopoverWindow = createTrayPopoverWindow();
+            trayPopoverWindow = createTrayPopoverWindow({
+              onAutoHide: () => {
+                lastTrayPopoverAutoHideAt = Date.now();
+              },
+            });
             trayPopoverWindow.on("closed", () => {
               trayPopoverWindow = null;
             });
           }
           positionTrayPopoverWindow(trayPopoverWindow, bounds);
           trayPopoverWindow.show();
-          trayPopoverWindow.focus();
+          if (process.platform !== "darwin") {
+            trayPopoverWindow.focus();
+          }
         },
       });
       updateTraySessionIndicator(sessionStore.getSessions());
@@ -1514,10 +1612,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
       pendingExpirySweepTimer = setInterval(sweepExpiredPendingActions, 1_000);
 
       app.on("activate", () => {
-        const activeWindow = getOrCreateMainWindow();
-        if (!activeWindow.isVisible()) {
-          activeWindow.show();
-        }
+        showMainWorkspaceWindow();
       });
     }).catch((error) => {
       console.error("[CodePal] startup failed:", error);
