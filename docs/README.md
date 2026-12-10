@@ -55,12 +55,11 @@ These are release-facing user documents linked directly from the app and README.
 ## Assets & Product Page
 
 - `docs/assets/icon.png` — App icon used in README and GitHub Pages.
-- `docs/assets/codepal-dashboard-preview.png` — English `v1.4.0` Sessions Overview screenshot (mirrored to `docs/assets/hero-main.png` for backward compatibility).
-- `docs/assets/codepal-dashboard-preview-zh.png` — Simplified Chinese `v1.4.0` Sessions Overview screenshot for `README.zh-CN.md`.
-- `docs/assets/quotas-overview.png` — `v1.4.0` Subscription Quotas, burn-rate pacing, and trend chart screenshot.
-- `docs/assets/analytics-overview.png` — `v1.4.0` Usage Analytics, Prompt Cache ROI, and trend screenshot.
-- `docs/assets/work-review.png` — `v1.4.0` Git-grounded Work Review screenshot.
-- `docs/assets/settings-focus.png` — `v1.4.0` Settings → Agent Integrations & Read-Only MCP Audit screenshot.
+- `docs/assets/codepal-dashboard-preview.png` / `codepal-dashboard-preview-zh.png` — English and Simplified Chinese `v1.4.0` Sessions Overview screenshots (`codepal-dashboard-preview.png` is also mirrored to `hero-main.png` for backward compatibility).
+- `docs/assets/quotas-overview.png` / `quotas-overview-zh.png` — English and Simplified Chinese `v1.4.0` Subscription Quotas, burn-rate pacing, and trend chart screenshots.
+- `docs/assets/analytics-overview.png` / `analytics-overview-zh.png` — English and Simplified Chinese `v1.4.0` Usage Analytics, Prompt Cache ROI, and trend screenshots.
+- `docs/assets/work-review.png` / `work-review-zh.png` — English and Simplified Chinese `v1.4.0` Git-grounded Work Review screenshots.
+- `docs/assets/settings-focus.png` / `settings-focus-zh.png` — English and Simplified Chinese `v1.4.0` Settings → Agent Integrations & Read-Only MCP Audit screenshots.
 - `docs/index.html` — Static GitHub Pages product page served at `https://shamcleren.github.io/CodePal/`.
 - `design/codepal-icon-redesign/` — App and macOS menu bar icon vector sources.
 - `promo/remotion-codepal/` — Optional Remotion promo video source; regenerate sanitized input frames via `npm run build && npm run promo:capture`.

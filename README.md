@@ -60,7 +60,7 @@ CodePal is a **dashboard and observability layer**, not a proxy or middleman.
 
 - **macOS Menu Bar Live Status & Interactive Popover**: glanceable running/attention indicators alongside pinned subscription quotas in the menu bar; left-click opens a compact Popover for 1-click session jump, quota glance, and quick actions without window switching.
 - **Unified Mission Control & Attention Queue**: active, waiting, completed, errored, and restored sessions grouped by project, with read-only **Git branch / worktree badges** and **same-workspace concurrent-agent collision alerts**.
-- **Real-Time Anomaly Diagnostics**: locally detects **tool retry loops**, **prompt cache drops**, **context cliffs (≥85%)**, and **cost spikes** — promoting critical issues directly into the Attention Queue.
+- **Real-Time Anomaly Diagnostics**: locally detects **tool retry loops (≥3 consecutive errors)**, **prompt cache drops (<25% hit rate)**, **context cliffs (≥85%)**, and **cost spikes (≥\$5)** — promoting critical issues directly into the Attention Queue.
 - **1-Click Cross-Agent Handoff Pack**: copy a redacted Markdown context brief (project, Git branch, objective, touched files, progress, last error) from any session to switch agents seamlessly when hitting quota or context limits.
 - **Unified Subscription Quotas & Burn-Rate Pacing**: track **Claude Code**, **Codex**, **Cursor**, and **Antigravity** allowances from official local CLIs / `statusLine`, pin up to 12 pools to the menu bar, inspect 24h/7d/30d burn curves, see projected Time-to-Exhaustion vs reset countdown, and receive low/reset alerts.
 - **Langfuse-Style Local Agent Observability**: per-turn latency/tokens/cost trace charts, P50/P95 turn latency, TTFT, **Global Tool & MCP Reliability Rankings** across sessions, **Prompt Cache Savings ROI**, remote-synced model pricing trends, and offline HTML reports.
@@ -75,7 +75,7 @@ The **Quotas** view aggregates official local allowances and reset countdowns ac
 
 - **Claude Code**: reads official Claude Code `statusLine` `rate_limits` live and cached snapshots (`5h` / `7d`).
 - **Codex**: queries the signed-in official Codex CLI local App Server (`account/rateLimits/read`).
-- **Cursor**: runs the signed-in official `cursor-agent` built-in `/usage` view in an isolated local working directory (reused for 30 minutes).
+- **Cursor**: runs the signed-in official `cursor-agent` built-in `/usage` view in an isolated local working directory (reused for the configured auto-refresh interval, default 5 minutes; configurable 5 / 10 / 15 / 30 / 60 min).
 - **Antigravity**: calls the read-only `/usage` command from the official [Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) without sending model requests or reading Google credentials.
 
 ## Supported Agents

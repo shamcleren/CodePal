@@ -53,12 +53,11 @@
 ## 视觉资产与产品页
 
 - `docs/assets/icon.png` — README 与产品页使用的应用图标。
-- `docs/assets/codepal-dashboard-preview.png` — 英文 `v1.4.0` 会话总览主图（同步镜像到 `docs/assets/hero-main.png` 保持旧链接兼容）。
-- `docs/assets/codepal-dashboard-preview-zh.png` — 简体中文 `v1.4.0` 会话总览主图（用于 `README.zh-CN.md`）。
-- `docs/assets/quotas-overview.png` — `v1.4.0` 订阅额度、燃速预测与趋势图截图。
-- `docs/assets/analytics-overview.png` — `v1.4.0` 用量分析与缓存省钱 ROI 截图。
-- `docs/assets/work-review.png` — `v1.4.0` Git 成果关联工作回顾截图。
-- `docs/assets/settings-focus.png` — `v1.4.0` 设置 → Agent 接入与只读 MCP 审计截图。
+- `docs/assets/codepal-dashboard-preview.png` / `codepal-dashboard-preview-zh.png` — 英文与简体中文 `v1.4.0` 会话总览主图（英文图同步镜像到 `hero-main.png` 保持旧链接兼容）。
+- `docs/assets/quotas-overview.png` / `quotas-overview-zh.png` — 英文与简体中文 `v1.4.0` 订阅额度、燃速预测与趋势图截图。
+- `docs/assets/analytics-overview.png` / `analytics-overview-zh.png` — 英文与简体中文 `v1.4.0` 用量分析与缓存省钱 ROI 截图。
+- `docs/assets/work-review.png` / `work-review-zh.png` — 英文与简体中文 `v1.4.0` Git 成果关联工作回顾截图。
+- `docs/assets/settings-focus.png` / `settings-focus-zh.png` — 英文与简体中文 `v1.4.0` 设置 → Agent 接入与只读 MCP 审计截图。
 - `docs/index.html` — 静态 GitHub Pages 产品页（`https://shamcleren.github.io/CodePal/`）。
 - `design/codepal-icon-redesign/` — 应用图标与 macOS 菜单栏图标矢量源稿。
 - `promo/remotion-codepal/` — 可选 Remotion 宣传视频工程；运行 `npm run build && npm run promo:capture` 可重新生成脱敏截图素材。

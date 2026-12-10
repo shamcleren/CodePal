@@ -60,10 +60,10 @@ Main responsibilities:
 
 ### 3. Local Agent Observability & Live Diagnostics Layer
 - Deterministic real-time detectors over active sessions and token telemetry:
-  - **Tool Thrash** (repeated consecutive tool errors/retries)
-  - **Cache Drop** (low prompt cache hit rate on multi-turn runs)
-  - **Context Cliff** (high context pressure ≥ 85%)
-  - **Cost Spike** (session spend outlier)
+  - **Tool Thrash** (≥ 3 consecutive tool errors or ≥ 4 failures in the last 6 tool results)
+  - **Cache Drop** (prompt cache hit rate < 25% on ≥ 20K tokens across ≥ 6 activity items)
+  - **Context Cliff** (context pressure ≥ 85% warning / ≥ 95% critical)
+  - **Cost Spike** (session spend ≥ \$5 warning / ≥ \$10 critical)
 - Langfuse-inspired per-turn Trace Analysis dialog (`SessionAnalysisDialog`): turn latency/tokens/cost bar comparison, P50/P95 turn latency, median TTFT, paired tool waterfall spans, and per-tool call/error/latency statistics.
 - Prompt Cache Savings ROI and multi-dimensional Analytics (`today`/`7d`/`30d`/`custom`, `minute`/`hour`/`day` LTTB trends, remote-synced model pricing trends, CNY/USD display).
 
@@ -72,10 +72,10 @@ Main responsibilities:
 - Read-only local Git context correlation: branch/worktree badge on live sessions, concurrent-workspace collision warning, and daily commit/diff correlation inside `Work Review` plus 1-click Markdown standup/weekly report copy.
 - SQLite FTS5 full-text memory search accessible from the `⌘K` Command Palette.
 
-### 5. Deferred / Opt-In Future Layers
-- **Local OTLP Receiver (Opt-in)**: standardized OpenTelemetry ingest as coding agents adopt OTel natively.
+### 5. Opt-In & Deferred Layers
+- **Local OTLP Receiver (Shipped in `v1.4.0`, Opt-in)**: loopback-only (`127.0.0.1:43180`, disabled by default) OTLP/HTTP JSON telemetry ingest for OTel-capable coding agents.
 - **ACP Quick-Handoff Sessions (Deferred)**: strictly opt-in CodePal-owned ACP sessions without modifying observe-only native sessions.
-- **Shared Ops Visibility / Cloud Sync**: remains explicitly deferred until individual local-first value is deeply established and an updated opt-in privacy model is designed.
+- **Shared Ops Visibility / Cloud Sync (Deferred)**: remains explicitly deferred until individual local-first value is deeply established and an updated opt-in privacy model is designed.
 
 ## Source Of Truth
 

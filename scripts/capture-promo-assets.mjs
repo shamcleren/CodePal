@@ -446,7 +446,7 @@ function seedHistory(db, now, repos, zh) {
     { provider: "codex", windowId: "codex:primary", label: "Codex · 5h", start: 92, end: 78, resetAt: reset5h },
     { provider: "codex", windowId: "codex:secondary", label: "Codex · 7d", start: 68, end: 56, resetAt: reset7d },
     { provider: "antigravity", windowId: "gemini", label: "Gemini · 7d", start: 90, end: 82, resetAt: reset7d },
-    { provider: "cursor", windowId: "included-total", label: "Total", start: 96, end: 90, resetAt: reset7d },
+    { provider: "cursor", windowId: "included-total", label: "Total", start: 86, end: 72, resetAt: reset7d },
   ];
   const steps = 8;
   for (const series of quotaSeries) {
@@ -704,6 +704,11 @@ async function setupMockEnvironment(homeDir, userDataPath, locale, now) {
       content: JSON.stringify({ servers: ["github", "postgres", "filesystem"], redacted: true, highOverheadThreshold: 8 }, null, 2) + "\n",
       message: "chore: add read-only MCP config inventory",
     },
+    {
+      file: "matrix.json",
+      content: JSON.stringify({ agents: 8, readOnly: true }, null, 2) + "\n",
+      message: "chore: record agent capability matrix metadata",
+    },
   ]);
 
   // Dummy non-secret agent configs for Read-Only Agent Environment Auditor
@@ -780,11 +785,15 @@ done
 `,
     { mode: 0o755 },
   );
-  await fs.copyFile(
+  const cursorFixtureSrc = await fs.readFile(
     path.join(repoRoot, "tests", "fixtures", "cursor", "quota-cli.mjs"),
-    path.join(binDir, "cursor-agent"),
+    "utf8",
   );
-  await fs.chmod(path.join(binDir, "cursor-agent"), 0o755);
+  const promoCursorCli = cursorFixtureSrc
+    .replace('"Included          10% used       ░░"', '"Included          28% used       ▓▓"')
+    .replace('"  Auto             0% used       ░░"', '"  Auto            12% used       ▓░"')
+    .replace('"  API            100% used       ██"', '"  API             38% used       ▓▓"');
+  await fs.writeFile(path.join(binDir, "cursor-agent"), promoCursorCli, { mode: 0o755 });
 
   await fs.mkdir(userDataPath, { recursive: true });
   await fs.writeFile(
@@ -904,21 +913,23 @@ async function runCapturePass({ locale, captureFullSet }) {
     await page.evaluate(() => window.codepal.getAccountQuotas(true)).catch(() => undefined);
     await page.waitForTimeout(1_400);
 
-    if (zh) {
-      await capturePage(page, "codepal-dashboard-preview-zh.png", { copyRemotion: false });
-      return;
-    }
+    const suffix = zh ? "-zh" : "";
+    const copyRemotion = !zh;
 
-    await capturePage(page, "codepal-dashboard-preview.png");
-    await capturePage(page, "hero-main.png");
-    await capturePage(page, "walkthrough/01-sessions.png");
+    await capturePage(page, `codepal-dashboard-preview${suffix}.png`, { copyRemotion });
+    if (!zh) {
+      await capturePage(page, "hero-main.png", { copyRemotion: true });
+      await capturePage(page, "walkthrough/01-sessions.png", { copyRemotion: true });
+    }
 
     if (!captureFullSet) return;
 
-    // Expand one session to show diagnostics, Git context, Trace & Handoff actions
-    await page.locator(".session-row").first().click();
-    await page.waitForTimeout(600);
-    await capturePage(page, "walkthrough/02-expanded-session.png");
+    if (!zh) {
+      // Expand one session to show diagnostics, Git context, Trace & Handoff actions
+      await page.locator(".session-row").first().click();
+      await page.waitForTimeout(600);
+      await capturePage(page, "walkthrough/02-expanded-session.png", { copyRemotion: true });
+    }
 
     // Subscription Quotas view (taller viewport to show trend curve)
     await page.setViewportSize({ width: 1120, height: 1080 });
@@ -926,30 +937,40 @@ async function runCapturePass({ locale, captureFullSet }) {
     await nav.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
     await page.getByRole("region", { name: /Subscription quotas|订阅额度/ }).waitFor({ timeout: 15_000 });
     await page.waitForTimeout(1_000);
-    await capturePage(page, "quotas-overview.png");
+    await capturePage(page, `quotas-overview${suffix}.png`, { copyRemotion });
 
     // Analytics view (taller viewport to include daily trend chart)
     await nav.getByRole("button", { name: /Analytics|分析/ }).click();
     await page.locator(".analytics-page").waitFor({ timeout: 15_000 });
     await page.waitForTimeout(900);
-    await capturePage(page, "walkthrough/03-analytics.png");
-    await capturePage(page, "analytics-overview.png");
+    if (!zh) {
+      await capturePage(page, "walkthrough/03-analytics.png", { copyRemotion: true });
+    }
+    await capturePage(page, `analytics-overview${suffix}.png`, { copyRemotion });
     await page.setViewportSize(captureViewport);
 
     // Work Review view
     await nav.getByRole("button", { name: /Work Review|工作回顾/ }).click();
     await page.locator(".work-review").waitFor({ timeout: 15_000 });
     await page.waitForTimeout(900);
-    await capturePage(page, "walkthrough/04-work-review.png");
-    await capturePage(page, "work-review.png");
+    if (!zh) {
+      await capturePage(page, "walkthrough/04-work-review.png", { copyRemotion: true });
+    }
+    await capturePage(page, `work-review${suffix}.png`, { copyRemotion });
 
     // Settings -> Integrations + Read-Only Agent Environment & MCP Audit
+    await page.setViewportSize({ width: 1120, height: 980 });
     await page.locator(".app-settings-trigger").click();
     await page.locator(".app-settings-drawer--open").waitFor({ timeout: 15_000 });
     await page.locator(".settings-nav__item", { hasText: /Integrations|接入/ }).click();
     await page.waitForTimeout(800);
-    await capturePage(page, "walkthrough/05-settings.png");
-    await capturePage(page, "settings-focus.png");
+    // Scroll down to focus on Read-Only Agent Environment & MCP Audit + Capability Matrix
+    await page.locator(".env-audit").scrollIntoViewIfNeeded().catch(() => undefined);
+    await page.waitForTimeout(400);
+    if (!zh) {
+      await capturePage(page, "walkthrough/05-settings.png", { copyRemotion: true });
+    }
+    await capturePage(page, `settings-focus${suffix}.png`, { copyRemotion });
   } finally {
     await app.close().catch(() => undefined);
     await fs.rm(homeDir, { recursive: true, force: true }).catch(() => undefined);
@@ -966,7 +987,7 @@ async function main() {
   await fs.mkdir(walkthroughDir, { recursive: true });
 
   await runCapturePass({ locale: "en", captureFullSet: true });
-  await runCapturePass({ locale: "zh-CN", captureFullSet: false });
+  await runCapturePass({ locale: "zh-CN", captureFullSet: true });
 }
 
 main().catch((error) => {

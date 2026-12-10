@@ -14,7 +14,7 @@ CodePal 是一个本地优先、监控优先的 macOS 桌面应用。它会读�
   - Cursor：本机 Hook 事件及对应会话记录
   - Antigravity：官方 Hook 状态事件、`~/.gemini/antigravity{,-cli}/brain/<conversation>/.system_generated/logs/transcript.jsonl`（会话时间线）以及 `~/.gemini/antigravity{,-cli}/conversations/*.db`（Token 用量）
   - CodeBuddy 与 JetBrains（GoLand / PyCharm）：`~/.codebuddy/projects/**/*.jsonl`、Hook 事件及共享的 CodeBuddy JetBrains 插件日志（`~/.gongfeng-copilot/gongfeng-chat-agent/log/chat-agent.log`）
-  - OpenCode 与 Gemini CLI：本地会话存储与对话检查点文件
+  - OpenCode 与 Gemini CLI：`~/.local/share/opencode/storage` 与 `~/.gemini/tmp`（会话检查点文件）
 - **本地集成与环境配置**：
   - Hook 配置文件，如 `~/.cursor/hooks.json`、`~/.codebuddy/settings.json`、`~/.codex/config.toml`、`~/.claude/settings.json` 以及 CodePal 自己的 `settings.yaml`
   - **Agent 环境与 MCP 只读审计**：仅扫描本地 MCP Server 名称、传输类型和去重计数，**绝不读取或展示环境变量密钥、API Key、Token、Cookie 或认证请求头**
@@ -46,7 +46,7 @@ CodePal 绝不会：
 - **订阅额度刷新**：
   - **Codex**：通过官方 Codex CLI 查询 `account/rateLimits/read`，固定项按配置周期（默认 5 分钟）刷新。[Codex App Server](https://developers.openai.com/codex/app-server/)
   - **Antigravity**：通过官方 Antigravity CLI 内置只读 `/usage` 查询，不发模型请求，也不读取或转交 Google 凭据。[Antigravity CLI 文档](https://antigravity.google/docs/cli/reference/)
-  - **Cursor**：在专用本地目录调用官方 `cursor-agent` 内置 `/usage` 界面；成功读数缓存 30 分钟（同账号/团队刷新失败时最多保留上次读数 1 小时，且不超过重置日）。[Cursor 工作人员回复](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor 服务条款](https://cursor.com/terms-of-service)
+  - **Cursor**：在专用本地目录调用官方 `cursor-agent` 内置 `/usage` 界面；成功读数按统一自动刷新间隔复用（默认 5 分钟，可选 5 / 10 / 15 / 30 / 60 分钟；同账号/团队刷新失败时最多保留上次读数 1 小时，且不超过重置日）。[Cursor 工作人员回复](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor 服务条款](https://cursor.com/terms-of-service)
   - **Claude Code 与 CodeBuddy**：`statusLine` 快照和 Hook 事件均为纯本地观测输入。[Claude 状态栏](https://code.claude.com/docs/en/statusline) · [CodeBuddy Hooks](https://www.codebuddy.ai/docs/zh/cli/hooks-guide)
 
 ## 本地存储

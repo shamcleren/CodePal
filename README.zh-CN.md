@@ -50,17 +50,17 @@ CodePal 是**本地看板与可观测层**，不是请求代理或审批中间�
 
 | 订阅额度与燃速领航 | 用量分析与缓存省钱 ROI |
 |:---:|:---:|
-| ![CodePal 订阅额度](docs/assets/quotas-overview.png) | ![CodePal 用量分析](docs/assets/analytics-overview.png) |
+| ![CodePal 订阅额度](docs/assets/quotas-overview-zh.png) | ![CodePal 用量分析](docs/assets/analytics-overview-zh.png) |
 
 | Git 成果关联的每日工作回顾 | Agent 环境与 MCP 只读审计 |
 |:---:|:---:|
-| ![CodePal 每日工作回顾](docs/assets/work-review.png) | ![CodePal 环境与 MCP 审计](docs/assets/settings-focus.png) |
+| ![CodePal 每日工作回顾](docs/assets/work-review-zh.png) | ![CodePal 环境与 MCP 审计](docs/assets/settings-focus-zh.png) |
 
 ## 你能得到什么
 
 - **macOS 菜单栏实时状态 + 交互式 Popover**：菜单栏实时展示运行中 / 待关注数量与固定额度条；左键弹出轻量快捷面板，无需切大窗口即可一键跳转会话、扫一眼额度燃速或执行快捷操作。
 - **多 Agent 任务控制塔 & Git 并发冲突预警**：按项目统一聚合各工具活跃、等待、完成与出错会话，只读无锁展示每个会话的 **Git 分支 / Worktree 徽标**，并在两个运行中 Agent 命中同一物理工作区时立即提示冲突风险。
-- **实时异常诊断引擎**：纯本地自动识别**工具连续报错死循环**、**Prompt Cache 命中骤降**、**上下文悬崖（≥85%）**与**单会话费用异动**，高危异常自动提权至待关注队列。
+- **实时异常诊断引擎**：纯本地自动识别**工具连续报错死循环（≥3 次）**、**Prompt Cache 命中骤降（<25%）**、**上下文悬崖（≥85%）**与**单会话高费用异动（≥\$5）**，高危异常自动提权至待关注队列。
 - **一键跨 Agent 交接上下文包（Handoff Pack）**：任意会话一键复制脱敏 Markdown 交接摘要（项目、Git 分支、目标、改动文件、近期进展、最后报错），在额度见底或上下文满载时秒切其他 Agent 续跑。
 - **全平台订阅额度与燃速领航**：统一覆盖 **Claude Code**、**Codex**、**Cursor** 与 **Antigravity**，最多固定 12 个额度窗到菜单栏，提供 24h/7d/30d 趋势图、燃速耗尽预测（TTE vs 重置倒计时）、最宽裕额度池推荐与低额/重置通知。
 - **本地版 Coding Agent 可观测（类 Langfuse）**：按 Turn 拆解耗时/TTFT/Token/费用柱图、P50/P95 延迟、**跨会话全局工具与 MCP 可靠性排行**、**Prompt Cache 累计节省费用 ROI**、远程同步的模型定价趋势与离线 HTML 报告。
@@ -75,7 +75,7 @@ CodePal 是**本地看板与可观测层**，不是请求代理或审批中间�
 
 - **Claude Code**：复用官方 Claude Code `statusLine` 的 `rate_limits` 实时与缓存快照（`5h` / `7d`）。
 - **Codex**：通过已登录的官方 Codex CLI 本地 App Server 查询（`account/rateLimits/read`）。
-- **Cursor**：在独立本地工作目录中调用已登录的官方 `cursor-agent` 内置 `/usage`（成功读数缓存 30 分钟）。
+- **Cursor**：在独立本地工作目录中调用已登录的官方 `cursor-agent` 内置 `/usage`（成功读数按统一自动刷新间隔复用，默认 5 分钟，可选 5 / 10 / 15 / 30 / 60 分钟）。
 - **Antigravity**：使用[官方 CLI](https://antigravity.google/docs/getting-started/?tab=cli) 的只读 `/usage`，不发模型请求，也不读取或转交 Google 凭据。
 
 ## 支持的 Agent

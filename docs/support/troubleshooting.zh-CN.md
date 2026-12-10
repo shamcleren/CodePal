@@ -23,6 +23,8 @@ CodePal 监控的主要本地路径：
 - Antigravity 对话记录与用量：`~/.gemini/antigravity{,-cli}/brain/` 与 `~/.gemini/antigravity{,-cli}/conversations/`
 - CodeBuddy 日志：`~/.codebuddy/projects/`
 - JetBrains CodeBuddy 插件（GoLand / PyCharm）：`~/.gongfeng-copilot/gongfeng-chat-agent/log/chat-agent.log`
+- OpenCode 本地存储：`~/.local/share/opencode/storage`
+- Gemini CLI 会话检查点：`~/.gemini/tmp`
 - Cursor Hook 配置：`~/.cursor/hooks.json`
 - CodeBuddy Hook 配置：`~/.codebuddy/settings.json`
 - Codex Notify 配置：`~/.codex/config.toml`
@@ -31,7 +33,7 @@ CodePal 监控的主要本地路径：
 ## 如何核对订阅额度
 
 - **Claude Code**：复用官方 Claude Code `statusLine` 输出的 `rate_limits` 快照。请先在 **设置 → Agent 接入** 确认 Claude Code 集成就绪，并运行一次会话以缓存最新 `5h` / `7d` 读数。
-- **Cursor**：在终端打开 `cursor-agent` 运行 `/usage`（未登录时先运行 `cursor-agent login`）。`Auto` 对应 **Cursor Models**，`API` 对应 **Other Models**，`Included` 对应 **Total**（例如已用 64% 会显示剩余 36%）。成功读数缓存 30 分钟；查询失败后等待 10 秒即可点「刷新额度」重试。
+- **Cursor**：在终端打开 `cursor-agent` 运行 `/usage`（未登录时先运行 `cursor-agent login`）。`Auto` 对应 **Cursor Models**，`API` 对应 **Other Models**，`Included` 对应 **Total**（例如已用 64% 会显示剩余 36%）。成功读数按统一自动刷新间隔复用（默认 5 分钟）；查询失败后等待 10 秒即可点「刷新额度」重试。
 - **Codex 与 Antigravity**：确认已在官方 `codex` 或 `agy` CLI 中完成登录，然后点击「刷新额度」。
 - **CodeBuddy**：账号余额请在原工具查看；CodePal 的「分析」页展示本机已记录的 Token 用量。
 

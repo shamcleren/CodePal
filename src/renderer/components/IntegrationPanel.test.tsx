@@ -327,4 +327,24 @@ describe("IntegrationPanel", () => {
     expect(html).toContain("当前没有需要修复或登录的接入项");
     expect(html).not.toContain("CodePal 开发构建");
   });
+
+  it("localizes dev build runtime label in English locale", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <IntegrationPanel
+          diagnostics={diagnostics}
+          loading={false}
+          installingAgentId={null}
+          feedbackMessage={null}
+          errorMessage={null}
+          onRefresh={vi.fn()}
+          onInstall={vi.fn()}
+          onRestore={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(html).toContain("CodePal Dev Build");
+    expect(html).not.toContain("CodePal 开发构建");
+  });
 });

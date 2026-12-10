@@ -23,6 +23,8 @@ Key local paths monitored by CodePal:
 - Antigravity transcripts & usage: `~/.gemini/antigravity{,-cli}/brain/` and `~/.gemini/antigravity{,-cli}/conversations/`
 - CodeBuddy logs: `~/.codebuddy/projects/`
 - JetBrains CodeBuddy plugin (GoLand / PyCharm): `~/.gongfeng-copilot/gongfeng-chat-agent/log/chat-agent.log`
+- OpenCode storage: `~/.local/share/opencode/storage`
+- Gemini CLI checkpoints: `~/.gemini/tmp`
 - Cursor hooks config: `~/.cursor/hooks.json`
 - CodeBuddy hooks config: `~/.codebuddy/settings.json`
 - Codex notify config: `~/.codex/config.toml`
@@ -31,7 +33,7 @@ Key local paths monitored by CodePal:
 ## Checking subscription quotas
 
 - **Claude Code**: uses `statusLine` `rate_limits` snapshots emitted by Claude Code. Make sure CodePal's Claude integration is configured in **Settings → Agent Integrations** and run at least one Claude Code turn so fresh `5h` / `7d` readings are cached locally.
-- **Cursor**: open `cursor-agent` in your terminal and run `/usage` (or sign in via `cursor-agent login`). `Auto` maps to **Cursor Models**, `API` maps to **Other Models**, and `Included` maps to **Total** (e.g., 64% used displays as 36% left). Successful readings are reused for 30 minutes; after a failed lookup, you can retry via **Refresh quotas** after 10 seconds.
+- **Cursor**: open `cursor-agent` in your terminal and run `/usage` (or sign in via `cursor-agent login`). `Auto` maps to **Cursor Models**, `API` maps to **Other Models**, and `Included` maps to **Total** (e.g., 64% used displays as 36% left). Successful readings are reused for your configured auto-refresh interval (default 5 minutes); after a failed lookup, you can retry via **Refresh quotas** after 10 seconds.
 - **Codex & Antigravity**: confirm you are signed in via the official `codex` or `agy` CLI, then click **Refresh quotas**.
 - **CodeBuddy**: check provider-side balances in CodeBuddy's own interface; CodePal's **Analytics** page shows locally recorded token usage.
 

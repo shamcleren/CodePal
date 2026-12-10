@@ -70,6 +70,23 @@ function checkBadgeClass(check: IntegrationAgentCheck): string {
   return check.ok ? "hook-badge hook-badge--active" : "hook-badge hook-badge--repair";
 }
 
+function localizedExecutableLabel(
+  runtime: IntegrationDiagnostics["runtime"],
+  locale: string,
+): string {
+  if (locale.startsWith("zh")) {
+    return runtime.executableLabel;
+  }
+  if (runtime.executableLabel === "CodePal 开发构建") {
+    return "CodePal Dev Build";
+  }
+  const packagedPrefix = "CodePal 已打包构建 · ";
+  if (runtime.executableLabel.startsWith(packagedPrefix)) {
+    return `CodePal Packaged Build · ${runtime.executableLabel.slice(packagedPrefix.length)}`;
+  }
+  return runtime.executableLabel;
+}
+
 function shouldShowAction(agent: IntegrationAgentDiagnostics): boolean {
   return agent.supported && agent.health !== "active";
 }
@@ -133,7 +150,7 @@ export function IntegrationPanel({
 
       {runtime && !allHealthy ? (
         <div className="integration-panel__runtime">
-          <span title={runtime.executablePath}>{runtime.executableLabel}</span>
+          <span title={runtime.executablePath}>{localizedExecutableLabel(runtime, i18n.locale)}</span>
           <span>{runtime.packaged ? i18n.t("integration.runtime.packaged") : i18n.t("integration.runtime.dev")}</span>
         </div>
       ) : null}

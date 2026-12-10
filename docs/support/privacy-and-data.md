@@ -14,7 +14,7 @@ CodePal reads these local sources when the corresponding integration or feature 
   - Cursor: local hook events and transcript paths emitted by Cursor hooks
   - Antigravity: hook status events, `~/.gemini/antigravity{,-cli}/brain/<conversation>/.system_generated/logs/transcript.jsonl` for activity timelines, and `~/.gemini/antigravity{,-cli}/conversations/*.db` for token usage
   - CodeBuddy & JetBrains (GoLand / PyCharm): `~/.codebuddy/projects/**/*.jsonl`, hook events, and shared JetBrains CodeBuddy plugin logs (`~/.gongfeng-copilot/gongfeng-chat-agent/log/chat-agent.log`)
-  - OpenCode & Gemini CLI: local session storage / chat checkpoint files
+  - OpenCode & Gemini CLI: `~/.local/share/opencode/storage` and `~/.gemini/tmp` (chat checkpoints)
 - **Local integration & environment config files**:
   - Hook configs such as `~/.cursor/hooks.json`, `~/.codebuddy/settings.json`, `~/.codex/config.toml`, `~/.claude/settings.json`, and CodePal's own `settings.yaml`
   - Read-only **Agent Environment & MCP Audit** scans local MCP server definitions to report server names, transport types, and deduplication counts — **secret env values, API keys, tokens, cookies, and auth headers are never read or displayed**
@@ -46,7 +46,7 @@ Opening the session dashboard processes local activity only. The following featu
 - **Subscription quota checks**:
   - **Codex**: asks the installed official Codex CLI (`account/rateLimits/read`); pinned windows refresh on your configured interval (default 5 min). [Codex App Server](https://developers.openai.com/codex/app-server/)
   - **Antigravity**: calls the official Antigravity CLI built-in read-only `/usage` command without sending model prompts or reading Google credentials. [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/)
-  - **Cursor**: runs the official `cursor-agent` built-in `/usage` view in a dedicated local working directory; successful readings are reused for 30 minutes (or up to 1 hour if a subsequent refresh fails on the same account/team, capped at reset date). [Cursor staff discussion](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor terms](https://cursor.com/terms-of-service)
+  - **Cursor**: runs the official `cursor-agent` built-in `/usage` view in a dedicated local working directory; successful readings are reused for the configured auto-refresh interval (default 5 minutes; configurable 5 / 10 / 15 / 30 / 60 min), or up to 1 hour if a subsequent refresh fails on the same account/team, capped at the reset date. [Cursor staff discussion](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor terms](https://cursor.com/terms-of-service)
   - **Claude Code & CodeBuddy**: `statusLine` snapshots and hook events are purely local inputs. [Claude status line](https://code.claude.com/docs/en/statusline) · [CodeBuddy Hooks](https://www.codebuddy.ai/docs/cli/hooks-guide)
 
 ## Local Storage
