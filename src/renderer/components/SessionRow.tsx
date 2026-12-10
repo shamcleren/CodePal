@@ -7,6 +7,7 @@ import cursorAppIcon from "../assets/cursor-app-icon.png";
 import jetbrainsAppIcon from "../assets/jetbrains-app-icon.png";
 import pycharmAppIcon from "../assets/pycharm-app-icon.png";
 import { formatSessionDuration } from "../../shared/sessionTiming";
+import { computeRunningHeartbeat, countSessionSubagents } from "../../shared/sessionObservation";
 import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import type { SessionDiagnostic } from "../../shared/sessionDiagnostics";
 import type { WorkItem } from "../../shared/workItems";
@@ -92,6 +93,7 @@ type SessionRowProps = {
   defaultShowRawLog?: boolean;
   deemphasized: boolean;
   contextPercent?: number;
+  now?: number;
   onToggleExpanded: (sessionId: string) => void;
   onRespond: (sessionId: string, actionId: string, option: string) => void;
 };
@@ -137,6 +139,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   defaultShowRawLog,
   deemphasized,
   contextPercent,
+  now,
   onToggleExpanded,
   onRespond,
 }, ref) {
@@ -147,6 +150,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
 
   const i18n = useI18n();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [jumping, setJumping] = useState(false);
   const meta = toolDisplay(session.tool);
   const stateLabel = i18n.t(`session.state.${session.status}`);
   const reason = attentionItem ? attentionReason(attentionItem, session, i18n) : undefined;
@@ -156,6 +160,23 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
     .map((diag) => ({ diag, label: formatDiagnosticPill(diag, i18n) }))
     .filter((entry): entry is { diag: SessionDiagnostic; label: string } => Boolean(entry.label))
     .slice(0, 2);
+  const subagentCount = countSessionSubagents(session.activityItems);
+  const heartbeat = computeRunningHeartbeat(session, now ?? Date.now());
+  const canQuickJump =
+    session.capabilities?.jump.support === "supported" ||
+    session.capabilities?.jump.support === "best_effort";
+
+  async function handleQuickJump() {
+    if (jumping) return;
+    setJumping(true);
+    try {
+      await window.codepal.executeSessionAction(session.id, "jump");
+    } catch {
+      // fail-open
+    } finally {
+      setJumping(false);
+    }
+  }
 
   return (
     <article
@@ -220,6 +241,18 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
                   {label}
                 </span>
               ))}
+              {subagentCount > 0 ? (
+                <span className="session-row__subagent-pill">
+                  {i18n.t("session.observe.subagents", { count: subagentCount })}
+                </span>
+              ) : null}
+              {heartbeat?.isStalled ? (
+                <span className="session-row__stall-pill">
+                  {i18n.t("session.observe.quietStall", {
+                    duration: formatSessionDuration(heartbeat.quietMs, i18n.locale),
+                  })}
+                </span>
+              ) : null}
             </span>
           </span>
           <span className="session-row__rail">
@@ -263,17 +296,38 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
           </button>
         </div>
       ) : (
-        <button
-          type="button"
-          className="session-row__delete-trigger"
-          title={i18n.t("session.delete")}
-          onClick={(e) => {
-            e.stopPropagation();
-            setConfirmDelete(true);
-          }}
-        >
-          ×
-        </button>
+        <>
+          {canQuickJump ? (
+            <button
+              type="button"
+              className={`session-row__quick-jump${
+                session.status === "running" || session.status === "waiting" || session.status === "error"
+                  ? " session-row__quick-jump--active"
+                  : ""
+              }`}
+              title={i18n.t("session.observe.quickJump", { tool: meta.label })}
+              aria-label={i18n.t("session.observe.quickJump", { tool: meta.label })}
+              disabled={jumping}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleQuickJump();
+              }}
+            >
+              ↗
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="session-row__delete-trigger"
+            title={i18n.t("session.delete")}
+            onClick={(e) => {
+              e.stopPropagation();
+              setConfirmDelete(true);
+            }}
+          >
+            ×
+          </button>
+        </>
       )}
       {hasEverExpanded ? (
         <SessionHistoryTimeline

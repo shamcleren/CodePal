@@ -4,11 +4,24 @@ import type { MonitorSessionRow } from "../monitorSession";
 import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
 import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import { isUnknownProjectPath } from "../../shared/projectAttribution";
+import { buildAgentFilterFacets } from "../../shared/sessionObservation";
 import type { UsageOverview } from "../../shared/usageTypes";
+import { toolDisplay } from "../agentDisplay";
 import { buildSessionDashboard, searchSessionRows, type SessionFilter } from "../sessionDashboard";
 import { useI18n } from "../i18n";
+import { SessionBoard } from "./SessionBoard";
 import { SessionList } from "./SessionList";
 import { SessionOverview } from "./SessionOverview";
+
+const WORKSPACE_VIEW_MODE_KEY = "codepal.sessions.viewMode";
+
+function readInitialViewMode(): "list" | "board" {
+  try {
+    return window.localStorage.getItem(WORKSPACE_VIEW_MODE_KEY) === "board" ? "board" : "list";
+  } catch {
+    return "list";
+  }
+}
 
 export function SessionWorkspace({
   rows, loadState, historyVersion, usageOverview, onRespond, initialFocusId, onOpenIntegrations, quotaStrip,
@@ -25,6 +38,8 @@ export function SessionWorkspace({
   const { t, locale } = useI18n();
   const zh = locale.startsWith("zh");
   const [query, setQuery] = useState("");
+  const [selectedTool, setSelectedTool] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"list" | "board">(readInitialViewMode);
   const [onboardingAudit, setOnboardingAudit] = useState<EnvironmentAuditReport | null>(null);
   const [filter, setFilter] = useState<SessionFilter>("all");
   const [requestedFocus, setRequestedFocus] = useState(initialFocusId);
@@ -99,11 +114,57 @@ export function SessionWorkspace({
     () => buildSessionDashboard(rows, Date.now(), usageOverview),
     [rows, clock, usageOverview],
   );
-  const filtered = useMemo(() => searchSessionRows(dashboard[filter], query), [dashboard, filter, query]);
+  const agentFacets = useMemo(
+    () => buildAgentFilterFacets(rows, new Set(dashboard.attention.map((row) => row.id))),
+    [rows, dashboard.attention],
+  );
+  const activeSelectedTool =
+    selectedTool && agentFacets.some((facet) => facet.tool === selectedTool) ? selectedTool : null;
+  const toolScopedRows = useMemo(
+    () =>
+      activeSelectedTool
+        ? dashboard[filter].filter((row) => row.tool.trim().toLowerCase() === activeSelectedTool)
+        : dashboard[filter],
+    [dashboard, filter, activeSelectedTool],
+  );
+  const filtered = useMemo(() => searchSessionRows(toolScopedRows, query), [toolScopedRows, query]);
+  const boardAllRows = useMemo(() => {
+    const base = activeSelectedTool
+      ? rows.filter((row) => row.tool.trim().toLowerCase() === activeSelectedTool)
+      : rows;
+    return searchSessionRows(base, query);
+  }, [rows, activeSelectedTool, query]);
+  const boardAttentionRows = useMemo(() => {
+    const base = activeSelectedTool
+      ? dashboard.attention.filter((row) => row.tool.trim().toLowerCase() === activeSelectedTool)
+      : dashboard.attention;
+    return searchSessionRows(base, query);
+  }, [dashboard.attention, activeSelectedTool, query]);
+  const boardRunningRows = useMemo(() => {
+    const base = activeSelectedTool
+      ? dashboard.running.filter((row) => row.tool.trim().toLowerCase() === activeSelectedTool)
+      : dashboard.running;
+    return searchSessionRows(base, query);
+  }, [dashboard.running, activeSelectedTool, query]);
   const searching = Boolean(query.trim());
   const listTitle = t(searching ? "dashboard.results" : filter === "attention" ? "dashboard.queue"
     : filter === "running" ? "dashboard.runningList" : "sessionList.title");
-  const flat = filter === "attention" || searching;
+  const flat = filter === "attention" || searching || Boolean(activeSelectedTool);
+
+  function changeViewMode(next: "list" | "board") {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem(WORKSPACE_VIEW_MODE_KEY, next);
+    } catch {
+      // ignore storage quota/sandbox issues
+    }
+  }
+
+  function inspectSessionFromBoard(sessionId: string) {
+    changeViewMode("list");
+    setFilter("all");
+    setRequestedFocus(sessionId);
+  }
 
   function clearSearch() {
     setQuery("");
@@ -143,11 +204,69 @@ export function SessionWorkspace({
       </header>
       {rows.length > 0 && <SessionOverview dashboard={dashboard} filter={filter} onFilter={setFilter} />}
       {quotaStrip}
+      {agentFacets.length >= 2 ? (
+        <div className="agent-filter-bar" role="group" aria-label={t("session.observe.allAgents")}>
+          <button
+            type="button"
+            className={`agent-filter-chip${activeSelectedTool === null ? " agent-filter-chip--active" : ""}`}
+            aria-pressed={activeSelectedTool === null}
+            onClick={() => setSelectedTool(null)}
+          >
+            <span>{t("session.observe.allAgents")}</span>
+            <span className="agent-filter-chip__count">{rows.length}</span>
+          </button>
+          {agentFacets.map((facet) => {
+            const meta = toolDisplay(facet.tool);
+            const active = activeSelectedTool === facet.tool;
+            return (
+              <button
+                key={facet.tool}
+                type="button"
+                className={`agent-filter-chip${active ? " agent-filter-chip--active" : ""}`}
+                aria-pressed={active}
+                onClick={() => setSelectedTool(active ? null : facet.tool)}
+              >
+                {facet.running > 0 ? <span className="agent-filter-chip__dot" aria-hidden="true" /> : null}
+                <span>{meta.label}</span>
+                <span className="agent-filter-chip__count">{facet.total}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {rows.length > 0 && <div className="session-results-heading">
         <h3>{listTitle}{(flat || filter !== "all") && <span>{filtered.length}</span>}</h3>
-        {filter === "attention" && filtered.length > 0 && <span>{t("dashboard.byPriority")}</span>}
+        {filter === "attention" && filtered.length > 0 && viewMode === "list" && <span>{t("dashboard.byPriority")}</span>}
+        <div className="session-view-toggle" role="group" aria-label={t("session.observe.viewBoard")}>
+          <button
+            type="button"
+            className={`session-view-toggle__btn${viewMode === "list" ? " session-view-toggle__btn--active" : ""}`}
+            aria-pressed={viewMode === "list"}
+            onClick={() => changeViewMode("list")}
+          >
+            {t("session.observe.viewList")}
+          </button>
+          <button
+            type="button"
+            className={`session-view-toggle__btn${viewMode === "board" ? " session-view-toggle__btn--active" : ""}`}
+            aria-pressed={viewMode === "board"}
+            onClick={() => changeViewMode("board")}
+          >
+            {t("session.observe.viewBoard")}
+          </button>
+        </div>
       </div>}
-      {!filtered.length ? (
+      {viewMode === "board" && rows.length > 0 ? (
+        <SessionBoard
+          rows={boardAllRows}
+          attentionRows={boardAttentionRows}
+          runningRows={boardRunningRows}
+          attentionById={dashboard.attentionById}
+          gitStatusByProject={gitStatusByProject}
+          usageOverview={usageOverview}
+          onInspectSession={inspectSessionFromBoard}
+        />
+      ) : !filtered.length ? (
         <div className="workspace-empty" role="status">
           <strong>{emptyTitle}</strong>
           {!rows.length && loadState !== "loading" && <>

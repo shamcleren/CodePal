@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { QUOTA_PROVIDER_NAMES, type QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import { defaultAppSettings, type AppSettings } from "../../shared/appSettings";
+import {
+  computeRunningHeartbeat,
+  countSessionSubagents,
+  POPOVER_RECENT_COMPLETED_WINDOW_MS,
+  selectRecentCompletedSessions,
+} from "../../shared/sessionObservation";
+import { formatSessionDuration } from "../../shared/sessionTiming";
 import type { UsageOverview } from "../../shared/usageTypes";
 import { toolDisplay } from "../agentDisplay";
 import { resolveAppTheme } from "../App";
@@ -113,9 +120,15 @@ export function TrayPopover() {
     void window.codepal.openMainWorkspace?.({ view: "sessions", sessionId });
   }
 
+  const now = Date.now();
   const attentionList = dashboard.attention.slice(0, 5);
   const attentionIds = new Set(attentionList.map((row) => row.id));
   const runningList = dashboard.running.filter((row) => !attentionIds.has(row.id)).slice(0, 5);
+  const recentDoneList = selectRecentCompletedSessions(rows, now, {
+    windowMs: POPOVER_RECENT_COMPLETED_WINDOW_MS,
+    limit: 4,
+    excludeIds: attentionIds,
+  });
 
   return (
     <I18nProvider locale={resolvedLocale}>
@@ -197,6 +210,8 @@ export function TrayPopover() {
                 {runningList.map((session) => {
                   const meta = toolDisplay(session.tool);
                   const ctx = contextBySession.get(session.id);
+                  const subagents = countSessionSubagents(session.activityItems);
+                  const heartbeat = computeRunningHeartbeat(session, now);
                   return (
                     <li key={session.id} className="tray-popover__row">
                       <button
@@ -210,6 +225,10 @@ export function TrayPopover() {
                         <span className="tray-popover__row-meta">
                           {meta.label}
                           {session.projectName ? ` · ${session.projectName}` : ""}
+                          {subagents > 0 ? ` · ${i18n.t("session.observe.subagents", { count: subagents })}` : ""}
+                          {heartbeat?.isStalled
+                            ? ` · ${i18n.t("session.observe.quietStall", { duration: formatSessionDuration(heartbeat.quietMs, resolvedLocale) })}`
+                            : ""}
                           {ctx !== undefined ? ` · ${zh ? "上下文" : "Ctx"} ${ctx}%` : ""}
                         </span>
                       </button>
@@ -228,7 +247,48 @@ export function TrayPopover() {
             </section>
           ) : null}
 
-          {attentionList.length === 0 && runningList.length === 0 ? (
+          {recentDoneList.length > 0 ? (
+            <section className="tray-popover__section">
+              <h3 className="tray-popover__section-title">
+                {zh ? `最近完成 (${recentDoneList.length})` : `Just finished (${recentDoneList.length})`}
+              </h3>
+              <ul className="tray-popover__list">
+                {recentDoneList.map((session) => {
+                  const meta = toolDisplay(session.tool);
+                  const subagents = countSessionSubagents(session.activityItems);
+                  return (
+                    <li key={session.id} className="tray-popover__row">
+                      <button
+                        type="button"
+                        className="tray-popover__row-main"
+                        disabled={busySessionId === session.id}
+                        title={zh ? `跳转到 ${meta.label}` : `Open in ${meta.label}`}
+                        onClick={() => void jumpToAgent(session.id)}
+                      >
+                        <span className="tray-popover__row-title">{session.titleLabel}</span>
+                        <span className="tray-popover__row-meta">
+                          {meta.label}
+                          {session.projectName ? ` · ${session.projectName}` : ""}
+                          {subagents > 0 ? ` · ${i18n.t("session.observe.subagents", { count: subagents })}` : ""}
+                          {session.updatedLabel ? ` · ${session.updatedLabel}` : ""}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="tray-popover__jump"
+                        disabled={busySessionId === session.id}
+                        onClick={() => void jumpToAgent(session.id)}
+                      >
+                        {zh ? "跳转" : "Jump"}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+
+          {attentionList.length === 0 && runningList.length === 0 && recentDoneList.length === 0 ? (
             <div className="tray-popover__empty">
               <strong>{zh ? "当前没有活跃中的 Agent 会话" : "No active agent sessions right now"}</strong>
               <p>

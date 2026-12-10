@@ -457,6 +457,7 @@ export function SessionList({
           diagnostics={diagnosticsById?.get(session.id)}
           gitStatus={gitStatus}
           contextPercent={contextPercentBySession.get(session.id)}
+          now={clockNow}
           historyVersion={historyVersion} expanded={expandedSessionId === session.id} deemphasized={false}
           onToggleExpanded={toggleExpanded} onRespond={onRespond} />
       </div>
