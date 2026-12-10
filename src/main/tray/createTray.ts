@@ -31,8 +31,15 @@ export function createQuotaTrayIcon(groups: QuotaMenuGroup[]) {
   return icon;
 }
 
+/**
+ * Stable RFC 4122 UUID mapped to macOS NSStatusItem.autosaveName so ControlCenter
+ * persists CodePal's menu bar identity and position across relaunches and menu bar
+ * layout changes (such as toggling sibling third-party status items on macOS 26+).
+ */
+export const CODEPAL_TRAY_GUID = "9c6d4e2a-7b31-4f8c-a52e-1d8b40f9c3e7";
+
 export function createTray(options: CreateTrayOptions): Tray {
-  const tray = new Tray(createTrayIcon());
+  const tray = new Tray(createTrayIcon(), CODEPAL_TRAY_GUID);
   tray.setToolTip("CodePal");
   const contextMenu = Menu.buildFromTemplate([
     { label: "打开 CodePal", click: options.onOpenMain },

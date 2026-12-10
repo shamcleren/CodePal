@@ -36,7 +36,7 @@ vi.mock("electron", () => ({
   },
 }));
 
-import { createTray } from "./createTray";
+import { CODEPAL_TRAY_GUID, createTray } from "./createTray";
 
 describe("createTray", () => {
   beforeEach(() => {
@@ -84,5 +84,17 @@ describe("createTray", () => {
     expect(mocks.createFromBuffer).toHaveBeenCalledWith(expect.any(Buffer), { scaleFactor: 2 });
     expect(mocks.resize).not.toHaveBeenCalled();
     expect(mocks.setTemplateImage).toHaveBeenCalledWith(true);
+  });
+
+  it("passes a stable RFC 4122 UUID guid so macOS persists the NSStatusItem autosaveName", () => {
+    createTray({
+      onOpenMain: vi.fn(),
+      onOpenSettings: vi.fn(),
+    });
+
+    expect(CODEPAL_TRAY_GUID).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(mocks.trayConstructor).toHaveBeenCalledWith(expect.any(Object), CODEPAL_TRAY_GUID);
   });
 });
