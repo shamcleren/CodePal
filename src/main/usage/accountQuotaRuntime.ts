@@ -13,16 +13,19 @@ import { readAntigravityQuota, readCodexQuota, readCursorQuota, type CursorQuota
 import { formatQuotaMenu } from "./accountQuotaMenu";
 
 const cursorDashboard = "https://cursor.com/dashboard/usage";
-const cursorHistoryLimit = 60 * 60_000;
+const quotaHistoryLimit = 60 * 60_000;
+const transientRetryDelayMs = 60_000;
 
 type CachedQuota = { data: AccountQuotaReading; receivedAt: number; accountKey?: string; historyUntil?: number };
 
-function cursorHistoryUntil(reading: AccountQuotaReading) {
+function quotaHistoryUntil(reading: AccountQuotaReading) {
   if (reading.checkedAt === undefined) return 0;
   const checked = new Date(reading.checkedAt);
-  let until = reading.checkedAt + cursorHistoryLimit;
+  let until = reading.checkedAt + quotaHistoryLimit;
   for (const row of reading.windows) {
-    if (row.resetAt !== undefined) until = Math.min(until, row.resetAt);
+    if (row.resetAt !== undefined && row.resetAt > reading.checkedAt) {
+      until = Math.min(until, row.resetAt);
+    }
     if (!row.resetDay) continue;
     // The CLI supplies a calendar day only. Stop using history at the start of that local day.
     const { month, day } = row.resetDay;
@@ -52,7 +55,7 @@ export function registerAccountQuotaIpc(options: {
   };
 }) {
   const timers: Partial<Record<AccountQuotaProvider, ReturnType<typeof setTimeout>>> = {};
-  let cursorExpiryTimer: ReturnType<typeof setTimeout> | undefined;
+  const expiryTimers: Partial<Record<AccountQuotaProvider, ReturnType<typeof setTimeout>>> = {};
   let menuStarted = false;
   const cached: Partial<Record<AccountQuotaProvider, CachedQuota>> = {};
   const pending: Partial<Record<AccountQuotaProvider, Promise<AccountQuotaReading>>> = {};
@@ -158,9 +161,25 @@ export function registerAccountQuotaIpc(options: {
         const receivedAt = Date.now();
         let data: AccountQuotaReading = reading;
         let historyUntil: number | undefined;
-        if (provider === "cursor" && accountKey) {
-          if (reading.status === "ready") historyUntil = cursorHistoryUntil(reading);
-          else if (reading.status === "unavailable" && previous?.accountKey === accountKey && receivedAt < (previous.historyUntil ?? 0)) {
+        const canFallbackToPrevious =
+          reading.status === "unavailable" &&
+          (previous?.data.status === "ready" || previous?.data.status === "stale") &&
+          receivedAt < (previous.historyUntil ?? 0);
+
+        if (provider === "cursor") {
+          if (reading.status === "ready" && accountKey) {
+            historyUntil = quotaHistoryUntil(reading);
+          } else if (accountKey && previous?.accountKey === accountKey && canFallbackToPrevious) {
+            data = { ...previous.data, status: "stale", staleUntil: previous.historyUntil };
+            historyUntil = previous.historyUntil;
+          }
+        } else if (provider === "antigravity" || provider === "codex") {
+          if (reading.status === "ready") {
+            historyUntil = quotaHistoryUntil({
+              ...reading,
+              checkedAt: reading.checkedAt ?? receivedAt,
+            });
+          } else if (canFallbackToPrevious) {
             data = { ...previous.data, status: "stale", staleUntil: previous.historyUntil };
             historyUntil = previous.historyUntil;
           }
@@ -168,12 +187,11 @@ export function registerAccountQuotaIpc(options: {
         cached[provider] = { data, receivedAt, accountKey, historyUntil };
         recordSamples(provider, data, receivedAt);
         checkQuotaAlerts(provider, data);
-        if (provider === "cursor") {
-          clearTimeout(cursorExpiryTimer);
-          if (menuStarted && data.staleUntil !== undefined) {
-            cursorExpiryTimer = setTimeout(publishMenu, Math.max(0, data.staleUntil - receivedAt));
-            cursorExpiryTimer.unref();
-          }
+        clearTimeout(expiryTimers[provider]);
+        delete expiryTimers[provider];
+        if (menuStarted && data.staleUntil !== undefined) {
+          expiryTimers[provider] = setTimeout(publishMenu, Math.max(0, data.staleUntil - receivedAt));
+          expiryTimers[provider]?.unref();
         }
         publishMenu();
         return data;
@@ -192,10 +210,14 @@ export function registerAccountQuotaIpc(options: {
     if (!menuStarted || pending[provider] || !selections.some((pin) => pin.provider === provider)) return;
     const interval = refreshMs();
     const previous = cached[provider];
+    const effectiveInterval =
+      previous && (previous.data.status === "stale" || previous.data.status === "unavailable")
+        ? Math.min(interval, transientRetryDelayMs)
+        : interval;
     // Measure from the last completed read, including manual refreshes, not from when settings were changed.
-    const delay = previous ? previous.receivedAt + interval - Date.now() : 0;
+    const delay = previous ? previous.receivedAt + effectiveInterval - Date.now() : 0;
     if (delay <= 0) {
-      void getReading(provider, interval);
+      void getReading(provider, effectiveInterval);
     } else {
       timers[provider] = setTimeout(() => scheduleProvider(provider), delay);
       timers[provider]?.unref();
@@ -251,7 +273,15 @@ export function registerAccountQuotaIpc(options: {
 
   return {
     startMenu() { menuStarted = true; scheduleMenu(); },
-    stopMenu() { menuStarted = false; scheduleMenu(); clearTimeout(cursorExpiryTimer); cursorController.abort(); },
+    stopMenu() {
+      menuStarted = false;
+      scheduleMenu();
+      for (const provider of ACCOUNT_QUOTA_PROVIDERS) {
+        clearTimeout(expiryTimers[provider]);
+        delete expiryTimers[provider];
+      }
+      cursorController.abort();
+    },
     ingestExternalReading(provider: AccountQuotaProvider, reading: AccountQuotaReading) {
       const receivedAt = reading.checkedAt ?? Date.now();
       cached[provider] = { data: reading, receivedAt };

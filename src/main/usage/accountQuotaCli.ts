@@ -92,7 +92,11 @@ export async function readAntigravityQuota(): Promise<AccountQuotaReading> {
     if (!agySupportsReadOnlyUsage(version)) return { status: "upgrade", windows: [] };
     // Explicitly enable built-in slash commands even if headless prompts normally bypass them.
     // An incompatible CLI must fail on the option; never retry in ordinary prompt mode.
-    const { stdout } = await run(binary, ["--disable-slash-commands=false", "-p", "/usage", "--output-format", "json"], processOptions);
+    const { stdout } = await run(
+      binary,
+      ["--disable-slash-commands=false", "-p", "/usage", "--output-format", "json"],
+      { ...processOptions, timeout: 20_000 },
+    );
     return quotaReading(parseAntigravityQuota(JSON.parse(stdout.replace(/^\uFEFF/, ""))));
   } catch (error) {
     const stderr = record(error).stderr;

@@ -22,6 +22,9 @@ describe("background quota lookup", () => {
     vi.useFakeTimers();
     vi.setSystemTime(checkedAt);
     vi.clearAllMocks();
+    vi.mocked(readCursorQuota).mockReset();
+    vi.mocked(readCodexQuota).mockReset();
+    vi.mocked(readAntigravityQuota).mockReset();
     dir = mkdtempSync(join(tmpdir(), "codepal-quota-pins-"));
     vi.mocked(readCursorQuota).mockResolvedValue({ status: "ready", accountKey: "account-A", checkedAt, windows });
   });
@@ -141,6 +144,75 @@ describe("background quota lookup", () => {
     expect((await readPage()).status).toBe("stale");
     vi.setSystemTime(checkedAt + minutes * 60_000);
     expect(await readPage()).toEqual({ status: "unavailable", windows: [] });
+  });
+
+  it("preserves Antigravity menu bar quota as stale after a transient timeout and retries in 1 minute", async () => {
+    const file = join(dir, "quota-antigravity-pins.json");
+    const agPins = [
+      { provider: "antigravity", windowId: "gemini-5h", label: "Gemini Models · Five Hour Limit Remaining" },
+      { provider: "antigravity", windowId: "gemini-weekly", label: "Gemini Models · Weekly Limit Remaining" },
+    ];
+    const agWindows = [
+      { id: "gemini-5h", label: "Gemini Models · Five Hour Limit Remaining", remainingPercent: 77, resetAt: checkedAt + 3 * 3600_000 },
+      { id: "gemini-weekly", label: "Gemini Models · Weekly Limit Remaining", remainingPercent: 45, resetAt: checkedAt + 72 * 3600_000 },
+    ];
+    writeFileSync(file, JSON.stringify({ pins: agPins, refreshMinutes: 15 }));
+    vi.mocked(readAntigravityQuota)
+      .mockResolvedValueOnce({ status: "ready", checkedAt, windows: agWindows })
+      .mockResolvedValueOnce({ status: "unavailable", windows: [] })
+      .mockResolvedValueOnce({ status: "ready", checkedAt: checkedAt + 16 * 60_000, windows: agWindows });
+
+    const onMenuQuotaChange = vi.fn();
+    runtime = registerAccountQuotaIpc({ preferencesPath: file, locale: () => "en", onMenuQuotaChange });
+    runtime.startMenu();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readAntigravityQuota).toHaveBeenCalledTimes(1);
+
+    // Next 15-minute background refresh transiently times out -> should stay stale (not "—")
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(readAntigravityQuota).toHaveBeenCalledTimes(2);
+    const staleDisplay = await invoke("codepal:get-quota-menu-display");
+    expect(staleDisplay.groups).toEqual([
+      { provider: "antigravity", stale: true, columns: [{ top: "77%", bottom: "45%" }] },
+    ]);
+
+    // Retries after 1 minute instead of waiting another 15 minutes
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(readAntigravityQuota).toHaveBeenCalledTimes(3);
+    const recoveredDisplay = await invoke("codepal:get-quota-menu-display");
+    expect(recoveredDisplay.groups).toEqual([
+      { provider: "antigravity", columns: [{ top: "77%", bottom: "45%" }] },
+    ]);
+  });
+
+  it("discards stale Antigravity reading on sign-in or after the one-hour stale limit", async () => {
+    const file = join(dir, "quota-antigravity-expiry.json");
+    const agPins = [
+      { provider: "antigravity", windowId: "gemini-5h", label: "Gemini Models · Five Hour Limit Remaining" },
+    ];
+    const agWindows = [
+      { id: "gemini-5h", label: "Gemini Models · Five Hour Limit Remaining", remainingPercent: 77, resetAt: checkedAt + 3 * 3600_000 },
+    ];
+    writeFileSync(file, JSON.stringify({ pins: agPins }));
+    vi.mocked(readAntigravityQuota)
+      .mockResolvedValueOnce({ status: "ready", checkedAt, windows: agWindows })
+      .mockResolvedValueOnce({ status: "unavailable", windows: [] })
+      .mockResolvedValueOnce({ status: "sign-in", windows: [] });
+
+    runtime = registerAccountQuotaIpc({ preferencesPath: file, locale: () => "en", onMenuQuotaChange: vi.fn() });
+    runtime.startMenu();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const staleReading = await invoke("codepal:get-account-quota", "antigravity", false);
+    expect(staleReading).toMatchObject({ status: "stale", checkedAt, windows: agWindows });
+
+    // Explicit sign-in error clears stale immediately
+    await vi.advanceTimersByTimeAsync(60_000);
+    const signInDisplay = await invoke("codepal:get-quota-menu-display");
+    expect(signInDisplay.groups).toEqual([
+      { provider: "antigravity", columns: [{ top: "—" }] },
+    ]);
   });
 });
 
