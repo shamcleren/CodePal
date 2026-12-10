@@ -1,70 +1,71 @@
 # Support Scope
 
-This document defines what CodePal v1 treats as in-scope support for release and issue triage.
+This document defines what CodePal (`v1.4.0` baseline) treats as in-scope support for releases and issue triage.
 
 ## Platform
 
-- macOS only
-- current packaged release target: Apple Silicon (`arm64`) builds
-- current release artifacts are produced as signed and notarized macOS `.zip` and `.dmg` packages when release signing is configured
+- **macOS 14 (Sonoma) or later**
+- Officially packaged release architecture: **Apple Silicon (`arm64`)**
+- Release artifacts are signed and notarized `.dmg` and `.zip` packages published via GitHub Releases
 
-Intel macOS builds and non-macOS platforms are not part of the current officially operated release baseline.
+Intel macOS builds and Windows / Linux builds are outside the current officially operated release baseline.
 
 ## Supported Agent and IDE Paths
 
-These paths are part of the current monitoring and usage baseline:
+These paths are part of the current monitoring, observability, and usage baseline:
 
-- Cursor
-- Claude Code
-- Codex
-- CodeBuddy
-- GoLand and PyCharm through the shared CodeBuddy JetBrains plugin path
+- **Claude Code** (including Agent Teams subagent folding; Claude-hook-compatible forks such as Qoder, Qwen, and Factory are also recognized)
+- **Cursor**
+- **Codex**
+- **Antigravity**
+- **CodeBuddy**
+- **GoLand and PyCharm** through the shared CodeBuddy JetBrains plugin path
+- **OpenCode**
+- **Gemini CLI**
+
+Official local subscription quota aggregation currently covers **Claude Code**, **Codex**, **Cursor**, and **Antigravity** (with partial visibility for CodeBuddy).
 
 ## Support Boundary
 
-CodePal v1 is officially monitoring-first. The supported baseline is:
+CodePal is local-first and monitoring-first. The supported baseline includes:
 
-- session visibility
-- activity visibility
-- quota and usage visibility where upstream signals exist
-- integration diagnostics and repair for supported local config paths
-- bounded structured actions already present in the app
+- live session visibility, Attention Queue, and macOS Menu Bar Popover
+- real-time deterministic anomaly diagnostics, read-only Git context, and 1-click redacted Handoff Pack export
+- subscription quota tracking, menu bar pins, burn-rate pacing (TTE), and low/reset alerts for supported providers
+- local Usage Analytics, Langfuse-style per-turn Session Analysis, Global Tool & MCP Reliability Rankings, Prompt Cache ROI, and offline HTML reports
+- Git-grounded Work Review, redacted Standup / Range Markdown export, and SQLite FTS5 `⌘K` memory search
+- integration diagnostics/repair, Read-Only Agent Environment & MCP Audit, opt-in loopback-only OTLP/HTTP receiver, and the repository companion CLI
 
 The following are outside the current support promise:
 
-- a general-purpose chat console
-- freeform outbound CodePal-to-agent text input
-- deep IDE navigation guarantees
-- perfect cross-surface state consistency across every upstream tool
-- unsupported JetBrains IDEs beyond the currently calibrated GoLand and PyCharm path
-
-## Codex-Specific Note
-
-Codex is currently supported for monitoring through session-log visibility. Notify-hook groundwork exists, but Codex is not currently documented as having a completed live approval loop in the public v1 baseline.
+- a local HTTP inference proxy / API gateway (retired in v1.3.19+)
+- native approval interception or freeform outbound text injection into unowned sessions
+- autonomous background scheduling, auto-approval, or auto-merging
+- unsupported JetBrains IDEs beyond the calibrated GoLand and PyCharm path
+- cloud sync or team surveillance / developer productivity scoring
 
 ## What Makes An Issue In-Scope
 
-Examples of issues that are in-scope:
+Examples of in-scope issues:
 
-- a supported integration stops appearing in the session list
-- a supported quota/login flow no longer refreshes in CodePal
-- settings diagnostics clearly regress
-- the packaged app fails to launch or update on the supported macOS release path
+- a supported integration stops appearing in the session list or loses transcript/usage parsing
+- a supported quota provider (`Claude Code`, `Codex`, `Cursor`, `Antigravity`) stops refreshing or displays wrong reset/remaining percentages
+- Settings diagnostics, Environment & MCP Audit, or one-click Hook Repair / Restore regresses
+- the signed macOS release fails to launch, verify under Gatekeeper, or install updates
 
-Examples that are currently out-of-scope or lower-confidence:
+Examples that are out-of-scope or lower-confidence:
 
-- unsupported platforms
+- unsupported OS platforms or Intel macOS packaging
 - unsupported IDE variants
-- speculative roadmap features not described as shipped behavior
-- upstream tools changing undocumented payloads in ways that have not yet been recalibrated
+- unshipped roadmap features
+- upstream tools changing undocumented log/CLI formats before recalibration
 
 ## Reporting Guidance
 
-When reporting a support issue, include:
+When reporting an issue, include:
 
 - the agent or IDE involved
-- what you expected
-- what actually happened
-- whether the issue is stable or intermittent
-- copied diagnostics from CodePal settings when available
-- screenshots or upstream log excerpts when relevant
+- expected vs actual behavior
+- whether it reproduces consistently
+- copied diagnostics from **Settings → Advanced → Support**
+- screenshots or redacted upstream log excerpts when helpful

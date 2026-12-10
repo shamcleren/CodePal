@@ -2,18 +2,18 @@
 
 ## Purpose
 
-This roadmap guides CodePal's evolution beyond the **v1.3.34** baseline into the definitive **local-first Mission Control & Agent Observability layer** for multi-agent developers on macOS.
+This roadmap records the shipped **v1.4.0** Mission Control & Agent Observability baseline on `main` and defines the post-`v1.4.0` priorities for multi-agent developers on macOS.
 
 ## Product Positioning
 
-CodePal sits above fragmented first-party AI tools (Claude Code, Codex, Cursor, Antigravity, CodeBuddy, JetBrains, and emerging CLI agents) without replacing them or intercepting their requests.
+CodePal sits above fragmented first-party AI tools (Claude Code, Codex, Cursor, Antigravity, CodeBuddy, JetBrains, OpenCode, and Gemini CLI) without replacing them or intercepting their requests.
 
 **CodePal is:**
 - A **lightweight ambient companion** (macOS menu bar live status + interactive Popover + `⌘K` Command Palette)
 - A **cross-agent mission control panel** (Attention Queue, live anomaly diagnostics, Git worktree/collision awareness, click-to-jump, 1-click cross-agent Handoff Pack)
-- A **unified subscription quota & burn-rate navigator** (Claude Code + Codex + Cursor + Antigravity, pacing forecasts, threshold/reset alerts)
-- A **local-first Langfuse-grade observability tool for coding agents** (per-turn trace spans, P50/P95 latency, tool error rates, Prompt Cache ROI)
-- An **engineering work memory layer** (Work Review correlated with local Git commits/diffs, SQLite FTS5 full-text search, deterministic standup/weekly Markdown export)
+- A **unified subscription quota & burn-rate navigator** (Claude Code + Codex + Cursor + Antigravity, 24h/7d/30d burn curves, pacing forecasts, threshold/reset alerts)
+- A **local-first Langfuse-style observability tool for coding agents** (per-turn trace spans, P50/P95 latency, TTFT, Global Tool & MCP Reliability Rankings, Prompt Cache Savings ROI)
+- An **engineering work memory layer** (Work Review correlated with local Git commits/diffs, SQLite FTS5 full-text search, deterministic standup/range Markdown export)
 
 **CodePal is not:**
 - A local HTTP request proxy / API router (retired in v1.3.19+)
@@ -21,49 +21,45 @@ CodePal sits above fragmented first-party AI tools (Claude Code, Codex, Cursor, 
 - An autonomous background scheduler / auto-merger
 - Bossware or a developer productivity-scoring dashboard
 
-## Execution Waves
+## Shipped in `v1.4.0` (Waves 0–3 Complete on `main`)
 
-### Wave 0: Baseline & Narrative Alignment (Complete)
-- Reconcile `AGENTS.md`, `design-overview.md`, `current-status.md`, and `roadmap-next.md` with the real `v1.3.34` architecture (retired Provider Gateway, 4-view workspace, official subscription quotas, Antigravity transcripts, Langfuse-inspired Session Analysis).
+1. **Wave 0 — Baseline & Narrative Alignment**:
+   - Reconciled docs and product architecture around the zero-proxy 4-view workspace (`Sessions`, `Quotas`, `Analytics`, `Work Review`), official subscription quotas, Antigravity transcripts/usage, and Langfuse-style Session Analysis.
+2. **Wave 1 — Quota Completeness, Live Diagnostics & Cross-Agent Handoff**:
+   - Unified **Claude Code** (`statusLine` `rate_limits`) alongside Codex, Cursor, and Antigravity in Quotas, menu bar pins, and trend charts.
+   - Added deterministic burn-rate pacing (TTE vs reset countdown), healthiest-pool recommendation bar, and low/reset macOS notifications.
+   - Added real-time deterministic session diagnostics (Tool Thrash, Cache Drop, Context Cliff ≥ 85%, Cost Spike), direct Trace Analysis buttons, Prompt Cache Savings ROI, and 1-click redacted cross-agent Handoff Packs.
+3. **Wave 2 — Ambient Entry, Git Grounding & Full-Text Memory**:
+   - Added macOS menu bar live status indicators + interactive left-click Popover.
+   - Added lock-free read-only Git context (`GIT_OPTIONAL_LOCKS=0`), branch/worktree badges, and same-workspace concurrent-agent collision alerts.
+   - Correlated `Work Review` with daily local Git commits & diff stats, added 1-click redacted Standup / Range Markdown export, SQLite FTS5 full-text search, and the `⌘K` Command Palette.
+4. **Wave 3 — Cross-Session MCP/Tool Observability & Ecosystem Expansion**:
+   - Added Global Tool & MCP Reliability Rankings in Analytics.
+   - Added Read-Only Agent Environment & MCP Auditor with factual Agent Capability Matrix in Settings → Agent Integrations.
+   - Added OpenCode watcher/adapter, Gemini CLI watcher/adapter, and Claude Code Agent Teams subagent folding.
+   - Added opt-in loopback-only OTLP/HTTP JSON receiver (`127.0.0.1:43180`), zero-dependency `codepal` Companion CLI, first-run auto-discovery onboarding, and Homebrew Cask template.
 
-### Wave 1 (`v1.4.0`): Quota Completeness, Live Diagnostics & Cross-Agent Handoff (Implemented on branch)
-1. **Unify Claude Code into Subscription Quotas**:
-   - Promote `claude` into `ACCOUNT_QUOTA_PROVIDERS` alongside `codex`, `cursor`, and `antigravity`.
-   - Bridge live and cached Claude statusLine `rate_limits` (5h / 7d windows) into `AccountQuotaDashboard`, `PinnedQuotaStrip`, macOS Menu Bar pins, and `AccountQuotaTrend`.
-2. **Quota Burn-Rate Pacing (TTE) & Smart Alerts**:
-   - Compute deterministic burn velocity (`%/hour`) and projected Time-to-Exhaustion vs Reset Countdown from SQLite `AccountQuotaSample` history.
-   - Surface pacing status (`safe` / `fast` / `critical`), a "Healthiest Quota Pool" recommendation bar, and optional macOS notifications for low-quota thresholds and quota resets.
-3. **Real-Time Session Diagnostic Engine & Cache ROI**:
-   - Automatically detect and surface 4 deterministic signals on session rows and the Attention Queue:
-     - **Tool Thrash**: repeated consecutive tool errors (≥ 3)
-     - **Cache Drop**: low prompt cache hit rate (< 30% on multi-turn runs)
-     - **Context Cliff**: context pressure ≥ 85%
-     - **Cost Spike**: session spend exceeding threshold
-   - Add direct **Trace Analysis** button on session rows and a **Prompt Cache Savings ROI** metric card in Analytics.
-4. **1-Click Cross-Agent Handoff Pack**:
-   - Generate deterministic, redaction-aware Markdown context briefs (project, Git branch, objective, key touched files, recent progress, last error) from any session so users can switch agents seamlessly when hitting quota caps or context cliffs.
+## Post-`v1.4.0` Priorities
 
-### Wave 2 (`v1.5.0`): Ambient Entry, Git Grounding & Full-Text Engineering Memory (Implemented on branch)
-1. **macOS Menu Bar Live Status & Interactive Popover**:
-   - Upgrade menu bar rendering to pair live running / needs-attention status indicators with pinned quota bars.
-   - Left-click opens a sleek ~380px Popover showing Needs Attention (1-click Jump), Running Agents, Quota Pacing bars, and Quick Actions (`Open Workspace`, `Copy Standup`, `Refresh Quotas`).
-2. **Read-Only Git Branch / Worktree Awareness & Collision Detection**:
-   - Lightweight cached read-only Git probe for known session `projectPath`s: branch name, worktree identity, dirty state.
-   - Display branch badges on session rows and alert when ≥ 2 active running sessions operate inside the same physical working tree (file-overwrite collision risk).
-3. **Git-Grounded Work Review & Deterministic Standup Export**:
-   - Correlate daily project groups in `Work Review` with local Git commits and diff stats (`commits · files · +ins/-del`).
-   - Add 1-click Copy Standup / Weekly Summary Markdown with optional path/secret redaction.
-4. **SQLite FTS5 Memory Search & `⌘K` Command Palette**:
-   - Index normalized session titles, prompts, tool calls, and assistant summaries with SQLite FTS5.
-   - Add a `⌘K` Command Palette for instant cross-history search, session jump, view switching, and quick exports.
+### 1. Multi-Agent Calibration & Trace Fidelity
+- Expand real-session fixture coverage and transcript/tool-span normalization for OpenCode, Gemini CLI, Antigravity, and Claude Code Agent Teams subagent hierarchies.
+- Improve click-to-jump reliability for terminal-hosted and partial-jump agents (Antigravity, OpenCode, Gemini CLI).
 
-### Wave 3 (`v1.6.0`): Cross-Session MCP/Tool Observability & Ecosystem Expansion (Implemented on branch)
-1. **Global Tool & MCP Reliability Rankings** in Analytics (cross-session P50/P95 latency, error rate, total wait time per tool/MCP server).
-2. **Read-Only Agent Environment Auditor** in Settings → Integrations (unified MCP config inventory, hook health, factual Agent Capability Coverage Matrix).
-3. **2026 Agent Expansion**: OpenCode adapter, Gemini CLI adapter, and Claude Code Agent Teams / Subagent hierarchy grouping.
-4. **Standardized Ingestion & Distribution**: opt-in local OTLP/HTTP receiver for OTel-capable coding agents, companion CLI (`codepal status` / `quota` / `digest`), Homebrew Cask, and 30-second first-run auto-discovery onboarding.
+### 2. Packaging, Companion CLI & Distribution
+- Bundle the `codepal` CLI entrypoint inside macOS release packages with an optional "Install `codepal` CLI to PATH" helper.
+- Publish and automate an official Homebrew Cask tap synced with `release:cut` / GitHub Releases.
+
+### 3. Deeper Local Observability & Popover Ergonomics
+- Add cross-session trace comparison and configurable anomaly-diagnostic thresholds in Preferences.
+- Refine Menu Bar Popover quick actions (e.g., direct handoff copy, quick filter by Attention / Running).
+- Keep automated `verify:gate` (lint + pricing + CLI smoke + Vitest + production build + Electron E2E) green across every change.
+
+### 4. Opt-In CodePal-Owned ACP Sessions (Deferred)
+- Keep observed external native sessions strictly read-only.
+- Evaluate explicit user-started, CodePal-owned ACP handoff sessions only after local mission-control and observability workflows mature further.
 
 ## Explicitly Deferred
+
 - Local inference proxy / multi-provider API routing
 - Native approval interception or unowned-session text injection
 - Autonomous execution queues / auto-merge / auto-approval

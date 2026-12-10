@@ -1,76 +1,75 @@
 # Privacy and Data Boundaries
 
-CodePal is a local monitoring-first desktop app. It reads local session state, activity, and quota-related signals so you can see multiple agent workflows in one panel.
+CodePal is a local-first, monitoring-first desktop application. It reads local session state, activity logs, quota signals, and read-only Git metadata so you can observe multiple coding agents in one macOS panel.
 
 This document explains what CodePal reads, what it does not read, and what leaves your machine.
 
 ## What CodePal Reads
 
-CodePal can read these local sources when the corresponding integration is enabled:
+CodePal reads these local sources when the corresponding integration or feature is enabled:
 
-- local session and transcript logs such as `~/.codex/sessions/`, `~/.claude/projects/`, and `~/.codebuddy/projects/`
-- local integration config files such as `~/.cursor/hooks.json`, `~/.codebuddy/settings.json`, `~/.codex/config.toml`, and CodePal's own `settings.yaml`
-- usage events and status-line snapshots emitted by the agent
-- quota summaries returned by supported commands in the installed vendor CLIs
+- **Local session & transcript logs**:
+  - Claude Code: `~/.claude/projects/**/*.jsonl` (plus `statusLine` snapshots when configured)
+  - Codex: `~/.codex/sessions/**/*.jsonl` (plus optional `~/.config/magpie/usage.jsonl` gap fill when present)
+  - Cursor: local hook events and transcript paths emitted by Cursor hooks
+  - Antigravity: hook status events, `~/.gemini/antigravity{,-cli}/brain/<conversation>/.system_generated/logs/transcript.jsonl` for activity timelines, and `~/.gemini/antigravity{,-cli}/conversations/*.db` for token usage
+  - CodeBuddy & JetBrains (GoLand / PyCharm): `~/.codebuddy/projects/**/*.jsonl`, hook events, and shared JetBrains CodeBuddy plugin logs (`~/.gongfeng-copilot/gongfeng-chat-agent/log/chat-agent.log`)
+  - OpenCode & Gemini CLI: local session storage / chat checkpoint files
+- **Local integration & environment config files**:
+  - Hook configs such as `~/.cursor/hooks.json`, `~/.codebuddy/settings.json`, `~/.codex/config.toml`, `~/.claude/settings.json`, and CodePal's own `settings.yaml`
+  - Read-only **Agent Environment & MCP Audit** scans local MCP server definitions to report server names, transport types, and deduplication counts — **secret env values, API keys, tokens, cookies, and auth headers are never read or displayed**
+- **Read-only Git context**:
+  - Lightweight lock-free Git queries (`GIT_OPTIONAL_LOCKS=0`) on known session project directories to detect branch/worktree identity, dirty state, and daily commit/diff counts
+- **Official CLI quota summaries**:
+  - Quota windows returned by installed vendor CLIs (`codex`, `cursor-agent`, `agy`) and Claude Code `statusLine`
+- **Opt-in local OTLP telemetry (disabled by default)**:
+  - When explicitly enabled in **Settings → Advanced**, a loopback-only HTTP server on `127.0.0.1:43180` accepts local OTLP/HTTP JSON traces, logs, and metrics
 
-The monitored session logs may contain prompts, tool calls, file paths, and assistant output. Treat those source files as sensitive local developer data.
+Monitored session logs may contain prompts, tool calls, file paths, and assistant output. Treat those source files as sensitive local developer data.
 
-## What CodePal Does Not Read By Default
+## What CodePal Does Not Do
 
-CodePal does not try to:
+CodePal does not:
 
-- index your full filesystem
-- read arbitrary browser cookies from your normal browser profile
-- send prompts or transcript bodies to a CodePal cloud backend
-- upload repository contents for telemetry
-- inject freeform messages into upstream agents as part of the current monitoring-first baseline
+- run a local HTTP request proxy or intercept LLM inference traffic (retired in v1.3.19+)
+- intercept native approval prompts or inject freeform text into unowned native agent sessions
+- index your full filesystem or read arbitrary browser cookies
+- upload prompts, transcripts, credentials, or repository contents to a CodePal cloud backend
+- collect anonymous product telemetry or run a remote analytics pipeline
 
 ## Network Access
 
-Opening the session dashboard processes local activity. The following features can use the network.
+Opening the session dashboard processes local activity only. The following features can use the network:
 
-- Application updates use GitHub Releases. Model pricing sync fetches a price manifest from the configured URL, which defaults to the project’s GitHub Pages site.
-- Opening Quotas asks the official Codex CLI for `account/rateLimits/read` and compatible Antigravity CLIs for the built-in `/usage` command. Their pinned windows refresh about every five minutes. Each CLI manages its own sign-in. [Codex App Server](https://developers.openai.com/codex/app-server/) · [Antigravity CLI commands](https://antigravity.google/docs/cli/reference)
-- For Cursor, CodePal opens the official CLI’s built-in `/usage` screen in a dedicated local working directory. The CLI handles sign-in and contacts Cursor. A successful reading is reused for 30 minutes. If a refresh fails after the CLI confirms the same account and team, CodePal may show the last reading for up to one hour from its original check, or until the reset date if earlier. Readings and the account comparison key stay in memory. Opening Quotas or pinning a Cursor pool enables a lookup, even with the editor closed. [Cursor staff discussion of this workflow](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor terms](https://cursor.com/terms-of-service)
-- Claude Code status-line data and CodeBuddy hook events are local monitoring inputs. A local token total is an observation of recorded activity. The provider determines account balances. [Claude status line](https://code.claude.com/docs/en/statusline) · [CodeBuddy Hooks](https://www.codebuddy.ai/docs/cli/hooks-guide)
-
-CodePal does not currently include anonymous product telemetry or a remote analytics pipeline of its own.
+- **Application updates**: checks GitHub Releases for signed macOS updates.
+- **Model pricing sync**: fetches the model pricing manifest from the configured URL, defaulting to `https://shamcleren.github.io/CodePal/model-pricing.json`.
+- **Subscription quota checks**:
+  - **Codex**: asks the installed official Codex CLI (`account/rateLimits/read`); pinned windows refresh on your configured interval (default 5 min). [Codex App Server](https://developers.openai.com/codex/app-server/)
+  - **Antigravity**: calls the official Antigravity CLI built-in read-only `/usage` command without sending model prompts or reading Google credentials. [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/)
+  - **Cursor**: runs the official `cursor-agent` built-in `/usage` view in a dedicated local working directory; successful readings are reused for 30 minutes (or up to 1 hour if a subsequent refresh fails on the same account/team, capped at reset date). [Cursor staff discussion](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor terms](https://cursor.com/terms-of-service)
+  - **Claude Code & CodeBuddy**: `statusLine` snapshots and hook events are purely local inputs. [Claude status line](https://code.claude.com/docs/en/statusline) · [CodeBuddy Hooks](https://www.codebuddy.ai/docs/cli/hooks-guide)
 
 ## Local Storage
 
-CodePal stores settings, quota pin preferences, updater state and optional SQLite history in its Electron app data directory.
+CodePal stores settings, quota pin preferences, updater state, and optional SQLite history in its Electron application support directory:
 
-CodePal's own settings file lives at:
+- `~/Library/Application Support/CodePal/settings.yaml` (legacy `~/Library/Application Support/codepal/` is also supported if present)
+- `~/Library/Application Support/CodePal/history.sqlite` (normalized sessions, activity timelines, FTS5 search index, token usage, 30-day quota samples, and pricing history)
 
-- `~/Library/Application Support/codepal/settings.yaml`
+That SQLite database is not the upstream tools' source of truth. Detail retention defaults to 30 days, token analytics retention defaults to forever, and clear actions are always explicit in **Settings → Advanced**.
 
-When local history persistence is enabled, CodePal also stores:
+## Sensitive Data Notes & Redaction
 
-- `~/Library/Application Support/codepal/history.sqlite`
-
-That SQLite database contains CodePal-normalized session activity history plus a minimized debug subset of selected event fields. It is not the upstream tools' source of truth, and it remains subject to CodePal's configured retention days and storage cap.
-
-Upstream integration data remains in the upstream tools' own directories. CodePal reads those paths but does not become their source of truth.
-
-## Sensitive Data Notes
-
-- upstream session logs may include sensitive prompts, code snippets, and internal paths
-- CodePal's local history database may also contain normalized prompts, assistant replies, tool activity, and file paths copied from those upstream flows within the configured retention window
-- account authentication belongs to the original tool or the browser opened by the user
-- copied diagnostics are designed to summarize state without including cookies or transcript contents, but you should still review anything before sharing it externally
+- Upstream session logs and CodePal's local history database may contain prompts, code snippets, and local file paths within your configured retention window.
+- **Cross-Agent Handoff Packs** and **Work Review Standup / Range exports** provide built-in redaction toggles to scrub home paths and secret-like tokens before copying to the clipboard.
+- Copied diagnostics summarize listener and integration state without including cookies or transcript bodies; still review before sharing externally.
 
 ## How To Remove Local CodePal Data
 
-If you want to clear CodePal-managed local state:
+To remove all CodePal-managed local state:
 
 1. Quit CodePal.
-2. Remove `~/Library/Application Support/codepal/`.
-3. Remove or repair upstream hook/config files separately if you no longer want CodePal integrations enabled.
+2. Delete `~/Library/Application Support/CodePal/` (and `~/Library/Application Support/codepal/` if present from earlier versions).
+3. Optionally remove or restore CodePal hook entries in upstream agent config files (or use the one-click **Restore** action in **Settings → Agent Integrations** before uninstalling).
 
-Inside the app, the "Clear persisted history" action only removes CodePal's own SQLite history data. It does not remove the summary sessions currently visible in memory, and it does not delete upstream transcript or session-log files.
-
-Removing the CodePal app data directory does not delete upstream session logs produced by Cursor, Claude Code, Codex, or CodeBuddy.
-
-## Current Limits
-
-This document describes the current v1 monitoring-first product baseline. If CodePal later adds telemetry, cloud sync, or broader outbound control flows, this document should be updated before those changes are treated as release-ready.
+Clearing persisted history inside CodePal or removing CodePal's app data directory never deletes upstream logs produced by your coding agents.

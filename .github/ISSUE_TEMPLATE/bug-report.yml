@@ -14,11 +14,17 @@ body:
       label: Agent / IDE
       description: Which integration is affected?
       options:
-        - Cursor
         - Claude Code
+        - Cursor
         - Codex
+        - Antigravity
         - CodeBuddy
         - GoLand / PyCharm
+        - OpenCode
+        - Gemini CLI
+        - Subscription Quotas / Pacing
+        - Analytics / Work Review / Search
+        - Menu Bar Popover / Companion CLI / OTLP
         - Packaging / Update
         - Other supported area
     validations:

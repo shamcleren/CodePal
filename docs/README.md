@@ -5,27 +5,27 @@ Use this directory by purpose rather than trying to read everything in one pass.
 ## Current Baseline
 
 - `docs/context/current-status.md`
-  Current shipped behavior, validation status, known gaps, and next handoff.
+  Current shipped behavior (`v1.4.0` baseline), validation status, known gaps, and implementation notes.
 - `docs/architecture/design-overview.md`
-  Product framing, architecture layers, shipped capability boundaries, and next-stage design direction.
+  Product positioning, trust boundaries, architecture layers, and capability boundaries.
 - `docs/model-pricing.json`
   Remote model pricing manifest served by GitHub Pages at `https://shamcleren.github.io/CodePal/model-pricing.json`. Keep this URL aligned with `DEFAULT_MODEL_PRICING_REMOTE_URL` and `config/settings.template.yaml`.
 - `docs/model-pricing-maintenance.md`
-  Checklist for keeping `model-pricing.json` complete, deduplicated, and aligned with supported agent and Provider Gateway models.
+  Checklist for keeping `model-pricing.json` complete, deduplicated, and aligned with supported agents.
 
 ## Planning
 
 - `docs/planning/roadmap-next.md`
-  Current roadmap after the v1.1.11 baseline.
+  Shipped `v1.4.0` milestones and post-`v1.4.0` product roadmap (English).
 - `docs/planning/roadmap-next.zh-CN.md`
   Chinese version of the roadmap.
 - `docs/planning/research/deep-research-report.md`
-  Research source for the next-stage direction: local AI coding operations memory, workflow health, personal-first paid value, and team expansion boundaries.
+  Background research for local AI coding operations memory, workflow health, and trust boundaries.
 
 ## Release
 
 - `docs/release/notes/`
-  GitHub Release and in-app update notes. Keep new version notes here as `release-notes-vX.Y.Z.md`; the release workflow reads this path.
+  GitHub Release and in-app update notes (`release-notes-vX.Y.Z.md`); read automatically by the release workflow and `npm run release:cut`.
 - `docs/release/release-checklist.zh-CN.md`
   Operator checklist before publishing a release.
 - `docs/release/macos-signing-runbook.zh-CN.md`
@@ -33,53 +33,36 @@ Use this directory by purpose rather than trying to read everything in one pass.
 - `docs/release/macos-developer-id-setup.zh-CN.md`
   Developer ID certificate setup notes.
 - `docs/release/release-assets.md`
-  Screenshot, video, and media checklist for README, GitHub Pages, and GitHub Release material.
+  Screenshot and media checklist for README, GitHub Pages, and GitHub Releases.
 - `docs/release/release-assets.zh-CN.md`
   Chinese version of the release asset checklist.
 
 ## Support
 
-- `docs/support/privacy-and-data.md`
-- `docs/support/privacy-and-data.zh-CN.md`
-- `docs/support/support-scope.md`
-- `docs/support/support-scope.zh-CN.md`
-- `docs/support/troubleshooting.md`
-- `docs/support/troubleshooting.zh-CN.md`
+- `docs/support/privacy-and-data.md` / `docs/support/privacy-and-data.zh-CN.md`
+- `docs/support/support-scope.md` / `docs/support/support-scope.zh-CN.md`
+- `docs/support/troubleshooting.md` / `docs/support/troubleshooting.zh-CN.md`
 
-These are release-facing user documents. Keep them aligned before changing telemetry, cloud sync, team sharing, outbound control, or data retention behavior.
+These are release-facing user documents linked directly from the app and README. Keep them updated whenever data collection, integrations, quotas, CLI, or retention behavior changes.
 
 ## Context And Archive
 
 - `docs/context/handoffs/`
-  Historical handoffs and narrow implementation notes. Read only when `current-status.md` points there or when continuing a specific old thread.
+  Historical handoffs and narrow implementation notes. Read only when continuing a specific past thread.
 - `docs/archive/`
   Historical audits and readiness checklists that are no longer primary operating docs.
-- `docs/superpowers/specs/` and `docs/superpowers/plans/`
-  Working artifacts from previous implementation passes. Useful for intent recovery, but not the current product contract.
 
-## Assets
+## Assets & Product Page
 
-- `docs/assets/icon.png`
-  App icon used by the repository README.
-- `docs/assets/codepal-dashboard-preview.png`
-  Primary README and GitHub Pages screenshot of the session overview with five sample sessions across two projects.
-- `docs/assets/hero-main.png`
-  Backward-compatible copy of the dashboard screenshot for older links.
-- `docs/assets/analytics-overview.png`
-  Usage Analytics screenshot for README, GitHub Pages, and release material. Captured at 2x resolution.
-- `docs/assets/work-review.png`
-  Daily Work Review screenshot for README, GitHub Pages, and release material. Captured at 2x resolution.
-- `docs/assets/settings-focus.png`
-  Provider Gateway and settings screenshot for README, GitHub Pages, and video. Captured at 2x resolution.
-- `docs/assets/codepal-demo.mp4`
-  Short Remotion-rendered 4K scripted walkthrough video.
-- `docs/assets/walkthrough/`
-  Sanitized real-UI walkthrough frames captured from an isolated CodePal profile and used as Remotion inputs.
-- `docs/index.html`
-  Static product page suitable for GitHub Pages when Pages is configured to serve `docs/`.
-- `design/codepal-icon-redesign/`
-  Source artwork, previews, and export notes for the refreshed app and macOS menu bar icons.
-- `promo/remotion-codepal/`
-  Remotion source for the short product walkthrough video. Inputs are sanitized screenshots generated by `npm run promo:capture`.
+- `docs/assets/icon.png` — App icon used in README and GitHub Pages.
+- `docs/assets/codepal-dashboard-preview.png` — English `v1.4.0` Sessions Overview screenshot (mirrored to `docs/assets/hero-main.png` for backward compatibility).
+- `docs/assets/codepal-dashboard-preview-zh.png` — Simplified Chinese `v1.4.0` Sessions Overview screenshot for `README.zh-CN.md`.
+- `docs/assets/quotas-overview.png` — `v1.4.0` Subscription Quotas, burn-rate pacing, and trend chart screenshot.
+- `docs/assets/analytics-overview.png` — `v1.4.0` Usage Analytics, Prompt Cache ROI, and trend screenshot.
+- `docs/assets/work-review.png` — `v1.4.0` Git-grounded Work Review screenshot.
+- `docs/assets/settings-focus.png` — `v1.4.0` Settings → Agent Integrations & Read-Only MCP Audit screenshot.
+- `docs/index.html` — Static GitHub Pages product page served at `https://shamcleren.github.io/CodePal/`.
+- `design/codepal-icon-redesign/` — App and macOS menu bar icon vector sources.
+- `promo/remotion-codepal/` — Optional Remotion promo video source; regenerate sanitized input frames via `npm run build && npm run promo:capture`.
 
 Avoid adding new top-level docs unless they are stable entry points. Prefer `architecture/`, `planning/`, `release/`, `support/`, `context/`, or `archive/`.

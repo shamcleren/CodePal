@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import net from "node:net";
@@ -18,8 +19,7 @@ const remotionPublicScreensDir = path.join(
   "screens",
 );
 const walkthroughDir = path.join(outDir, "walkthrough");
-const captureViewport = { width: 1120, height: 920 };
-const captureScale = 2;
+const captureViewport = { width: 1120, height: 860 };
 
 const blockedTerms = [
   os.userInfo().username,
@@ -31,6 +31,7 @@ const blockedTerms = [
   "Bearer ",
   "tencent.sso",
   "cursor.com/api/dashboard",
+  "ghp_",
 ];
 
 function getFreePort() {
@@ -75,7 +76,7 @@ function waitForTcpListener(host, port) {
 async function sendStatusChange(payload, target) {
   const body = `${JSON.stringify(payload)}\n`;
   await new Promise((resolve, reject) => {
-    const client = net.createConnection(target, () => {
+    const client = net.connect(target, () => {
       client.write(body, (writeErr) => {
         if (writeErr) {
           client.destroy();
@@ -88,6 +89,32 @@ async function sendStatusChange(payload, target) {
     });
     client.once("error", reject);
   });
+}
+
+function createSyntheticGitRepo(repoDir, branch, commits) {
+  fsSync.mkdirSync(repoDir, { recursive: true });
+  const git = (args) =>
+    execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=Demo Dev", "-c", "user.email=demo@example.invalid", ...args], {
+      cwd: repoDir,
+      stdio: "pipe",
+      env: {
+        ...process.env,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_AUTHOR_NAME: "Demo Dev",
+        GIT_AUTHOR_EMAIL: "demo@example.invalid",
+        GIT_COMMITTER_NAME: "Demo Dev",
+        GIT_COMMITTER_EMAIL: "demo@example.invalid",
+      },
+    });
+  git(["init", "-b", branch]);
+  for (const commit of commits) {
+    const filePath = path.join(repoDir, commit.file);
+    fsSync.mkdirSync(path.dirname(filePath), { recursive: true });
+    fsSync.writeFileSync(filePath, commit.content, "utf8");
+    git(["add", "."]);
+    git(["commit", "-m", commit.message]);
+  }
 }
 
 function ensureHistoryDb(dbPath) {
@@ -169,12 +196,38 @@ function ensureHistoryDb(dbPath) {
       input_per_million TEXT NOT NULL,
       output_per_million TEXT NOT NULL,
       cache_read_per_million TEXT NOT NULL DEFAULT '0',
-      cache_creation_per_million TEXT NOT NULL DEFAULT '0'
+      cache_creation_per_million TEXT NOT NULL DEFAULT '0',
+      is_current INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS model_pricing_history (
+      model_id TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      effective_from INTEGER NOT NULL,
+      input_per_million TEXT NOT NULL,
+      output_per_million TEXT NOT NULL,
+      cache_read_per_million TEXT NOT NULL DEFAULT '0',
+      cache_creation_per_million TEXT NOT NULL DEFAULT '0',
+      change_kind TEXT,
+      note TEXT,
+      is_current INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (model_id, effective_from)
+    );
+
+    CREATE TABLE IF NOT EXISTS quota_samples (
+      provider TEXT NOT NULL,
+      window_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      remaining_percent REAL NOT NULL,
+      reset_at INTEGER,
+      sampled_at INTEGER NOT NULL,
+      PRIMARY KEY (provider, window_id, sampled_at)
     );
 
     CREATE INDEX IF NOT EXISTS idx_token_usage_ts ON token_usage (timestamp DESC);
     CREATE INDEX IF NOT EXISTS idx_token_usage_agent_ts ON token_usage (agent, timestamp DESC);
     CREATE INDEX IF NOT EXISTS idx_token_usage_project_ts ON token_usage (project_path, timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_quota_samples_sampled_at ON quota_samples (sampled_at);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_token_usage_source_key
       ON token_usage (agent, source_key)
       WHERE source_key IS NOT NULL;
@@ -182,55 +235,67 @@ function ensureHistoryDb(dbPath) {
   return db;
 }
 
-function seedAnalytics(db, now) {
+function seedHistory(db, now, repos, zh) {
   const sessions = [
     {
-      id: "promo-codex-report",
+      id: "promo-codex-checkout",
       agent: "codex",
-      model: "gpt-5.5",
-      title: "Generate release report from local facts",
-      projectPath: "/Users/demo/Projects/atlas-web",
+      model: "gpt-5.4",
+      title: zh ? "优化结账页批量查询与缓存" : "Optimize checkout query batching",
+      projectPath: repos.atlas,
       projectName: "atlas-web",
-      input: 168_000,
-      output: 42_000,
-      cache: 31_000,
-      ts: now - 18 * 60_000,
+      input: 142_000,
+      output: 38_000,
+      cacheRead: 420_000,
+      ts: now - 22 * 60_000,
     },
     {
-      id: "promo-claude-runtime",
+      id: "promo-claude-diagnostics",
       agent: "claude",
-      model: "claude-sonnet-4-6-20260217",
-      title: "Refactor session recovery diagnostics",
-      projectPath: "/Users/demo/Projects/codepal-lab",
+      model: "claude-sonnet-4-6",
+      title: zh ? "补充订阅额度燃速与耗尽预测" : "Add quota burn-rate pacing forecast",
+      projectPath: repos.codepal,
       projectName: "codepal-lab",
-      input: 126_000,
-      output: 36_000,
-      cache: 18_000,
-      ts: now - 70 * 60_000,
+      input: 118_000,
+      output: 31_000,
+      cacheRead: 680_000,
+      ts: now - 65 * 60_000,
     },
     {
-      id: "promo-cursor-ui",
+      id: "promo-cursor-search",
       agent: "cursor",
-      model: "gpt-5",
-      title: "Polish analytics chart domain refresh",
-      projectPath: "/Users/demo/Projects/atlas-web",
-      projectName: "atlas-web",
-      input: 82_000,
-      output: 25_000,
-      cache: 9_000,
-      ts: now - 4 * 60 * 60_000,
+      model: "claude-opus-4-6",
+      title: zh ? "接入 SQLite FTS5 全文记忆检索" : "Wire FTS5 full-text memory search",
+      projectPath: repos.codepal,
+      projectName: "codepal-lab",
+      input: 88_000,
+      output: 24_000,
+      cacheRead: 310_000,
+      ts: now - 3 * 60 * 60_000,
     },
     {
-      id: "promo-codebuddy-jetbrains",
-      agent: "codebuddy",
-      model: "deepseek-v4-pro",
-      title: "Triage JetBrains transcript watcher",
-      projectPath: "/Users/demo/Projects/ops-kit",
+      id: "promo-antigravity-audit",
+      agent: "antigravity",
+      model: "gemini-2.5-pro",
+      title: zh ? "审计跨仓库 MCP Server 上下文开销" : "Audit MCP server overhead across repos",
+      projectPath: repos.ops,
       projectName: "ops-kit",
-      input: 64_000,
-      output: 19_000,
-      cache: 7_000,
-      ts: now - 25 * 60 * 60_000,
+      input: 96_000,
+      output: 21_000,
+      cacheRead: 240_000,
+      ts: now - 5 * 60 * 60_000,
+    },
+    {
+      id: "promo-opencode-tests",
+      agent: "opencode",
+      model: "claude-sonnet-4-6",
+      title: zh ? "稳定分页与历史回归 E2E 测试" : "Stabilize E2E pagination coverage",
+      projectPath: repos.atlas,
+      projectName: "atlas-web",
+      input: 52_000,
+      output: 14_000,
+      cacheRead: 165_000,
+      ts: now - 26 * 60 * 60_000,
     },
   ];
 
@@ -238,15 +303,12 @@ function seedAnalytics(db, now) {
     INSERT INTO sessions (
       id, tool, status, title, latest_task, model, model_source, updated_at,
       last_user_message_at, has_pending_actions, project_path, project_name
-    ) VALUES (?, ?, ?, ?, ?, ?, 'token-usage', ?, ?, 0, ?, ?)
+    ) VALUES (?, ?, 'completed', ?, ?, ?, 'token-usage', ?, ?, 0, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
-      status = excluded.status,
       title = excluded.title,
       latest_task = excluded.latest_task,
       model = excluded.model,
-      model_source = excluded.model_source,
       updated_at = excluded.updated_at,
-      last_user_message_at = excluded.last_user_message_at,
       project_path = excluded.project_path,
       project_name = excluded.project_name
   `);
@@ -257,17 +319,21 @@ function seedAnalytics(db, now) {
       source_key, project_path, project_name
     ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 'promo-synthetic', ?, ?, ?)
   `);
+  const insertActivity = db.prepare(`
+    INSERT INTO session_activity_items (
+      item_id, session_id, timestamp, kind, source, title, body, tone, tool_name, tool_phase, meta_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
 
   for (const row of sessions) {
     insertSession.run(
       row.id,
       row.agent,
-      row.id === "promo-codex-report" ? "completed" : "completed",
       row.title,
       row.title,
       row.model,
       row.ts,
-      row.ts - 18 * 60_000,
+      row.ts - 16 * 60_000,
       row.projectPath,
       row.projectName,
     );
@@ -278,68 +344,152 @@ function seedAnalytics(db, now) {
       row.ts,
       row.input,
       row.output,
-      row.cache,
-      `${row.id}-${row.ts}`,
+      row.cacheRead,
+      `${row.id}-u1`,
+      row.projectPath,
+      row.projectName,
+    );
+    insertUsage.run(
+      row.id,
+      row.agent,
+      row.model,
+      row.ts - 8 * 60_000,
+      Math.round(row.input * 0.45),
+      Math.round(row.output * 0.45),
+      Math.round(row.cacheRead * 0.55),
+      `${row.id}-u2`,
       row.projectPath,
       row.projectName,
     );
   }
 
+  // Seed tool calls & MCP spans for Global Tool & MCP Observability
+  const toolSpans = [
+    ["promo-claude-diagnostics", "mcp__github__list_prs", 1840, false],
+    ["promo-claude-diagnostics", "mcp__github__list_prs", 2120, false],
+    ["promo-claude-diagnostics", "mcp__github__get_pr_diff", 3290, true],
+    ["promo-antigravity-audit", "mcp__postgres__query", 1420, false],
+    ["promo-antigravity-audit", "mcp__postgres__query", 1680, false],
+    ["promo-codex-checkout", "Bash", 4200, false],
+    ["promo-codex-checkout", "Bash", 3850, false],
+    ["promo-codex-checkout", "Edit", 340, false],
+    ["promo-cursor-search", "Read", 190, false],
+    ["promo-cursor-search", "Grep", 480, false],
+    ["promo-opencode-tests", "Bash", 5100, true],
+  ];
+  toolSpans.forEach(([sessionId, toolName, durationMs, isError], idx) => {
+    const startTs = now - (idx + 2) * 120_000;
+    const callId = `promo-call-${idx}`;
+    insertActivity.run(
+      `${callId}-call`,
+      sessionId,
+      startTs,
+      "tool",
+      "tool",
+      toolName,
+      `Running ${toolName}`,
+      "running",
+      toolName,
+      "call",
+      JSON.stringify({ callId }),
+    );
+    insertActivity.run(
+      `${callId}-res`,
+      sessionId,
+      startTs + durationMs,
+      "tool",
+      "tool",
+      toolName,
+      isError ? "Command exited with status 1" : "Completed successfully",
+      isError ? "error" : "completed",
+      toolName,
+      "result",
+      JSON.stringify({ callId }),
+    );
+  });
+
   const pricing = [
-    ["gpt-5.5", "GPT-5.5", "5", "30", "0.50", "0"],
-    ["gpt-5", "GPT-5", "1.25", "10", "0.125", "0"],
-    ["claude-sonnet-4-6-20260217", "Claude Sonnet 4.6", "3", "15", "0.30", "3.75"],
-    ["deepseek-v4-pro", "DeepSeek V4 Pro", "0.435", "0.87", "0.003625", "0"],
+    ["gpt-5.4", "GPT-5.4", "2.50", "15.00", "0.25", "0"],
+    ["claude-sonnet-4-6", "Claude Sonnet 4.6", "3.00", "15.00", "0.30", "3.75"],
+    ["claude-opus-4-6", "Claude Opus 4.6", "5.00", "25.00", "0.50", "6.25"],
+    ["gemini-2.5-pro", "Gemini 2.5 Pro", "1.25", "10.00", "0.31", "0"],
   ];
   const insertPricing = db.prepare(`
     INSERT INTO model_pricing (
       model_id, display_name, input_per_million, output_per_million,
-      cache_read_per_million, cache_creation_per_million
-    ) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(model_id) DO UPDATE SET
-      display_name = excluded.display_name,
-      input_per_million = excluded.input_per_million,
-      output_per_million = excluded.output_per_million,
-      cache_read_per_million = excluded.cache_read_per_million,
-      cache_creation_per_million = excluded.cache_creation_per_million
+      cache_read_per_million, cache_creation_per_million, is_current
+    ) VALUES (?, ?, ?, ?, ?, ?, 1)
+    ON CONFLICT(model_id) DO UPDATE SET display_name = excluded.display_name
   `);
-  for (const row of pricing) insertPricing.run(...row);
+  const insertPricingHistory = db.prepare(`
+    INSERT INTO model_pricing_history (
+      model_id, display_name, effective_from, input_per_million, output_per_million,
+      cache_read_per_million, cache_creation_per_million, change_kind, note, is_current
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'initial', 'Synthetic demo rate', 1)
+    ON CONFLICT(model_id, effective_from) DO NOTHING
+  `);
+  for (const row of pricing) {
+    insertPricing.run(...row);
+    insertPricingHistory.run(row[0], row[1], now - 30 * 24 * 60 * 60_000, row[2], row[3], row[4], row[5]);
+  }
+
+  // Seed 24h quota samples for burn-rate pacing & trend chart
+  const insertQuotaSample = db.prepare(`
+    INSERT OR REPLACE INTO quota_samples (
+      provider, window_id, label, remaining_percent, reset_at, sampled_at
+    ) VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const reset5h = now + 2.5 * 60 * 60_000;
+  const reset7d = now + 4 * 24 * 60 * 60_000;
+  const quotaSeries = [
+    { provider: "claude", windowId: "claude:5h", label: "Claude · 5h", start: 94, end: 64, resetAt: reset5h },
+    { provider: "codex", windowId: "codex:primary", label: "Codex · 5h", start: 92, end: 78, resetAt: reset5h },
+    { provider: "codex", windowId: "codex:secondary", label: "Codex · 7d", start: 68, end: 56, resetAt: reset7d },
+    { provider: "antigravity", windowId: "gemini", label: "Gemini · 7d", start: 90, end: 82, resetAt: reset7d },
+    { provider: "cursor", windowId: "included-total", label: "Total", start: 96, end: 90, resetAt: reset7d },
+  ];
+  const steps = 8;
+  for (const series of quotaSeries) {
+    for (let i = 0; i <= steps; i++) {
+      const ratio = i / steps;
+      const sampledAt = now - Math.round((1 - ratio) * 4 * 60 * 60_000);
+      const remaining = Math.round((series.start + (series.end - series.start) * ratio) * 10) / 10;
+      insertQuotaSample.run(
+        series.provider,
+        series.windowId,
+        series.label,
+        remaining,
+        series.resetAt,
+        sampledAt,
+      );
+    }
+  }
 
   db.prepare(`
     INSERT INTO history_meta (key, value)
     VALUES ('usageImport.completedAt', ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(String(now - 5_000));
-  db.prepare(`
-    INSERT INTO history_meta (key, value)
-    VALUES ('usageImport.claudeRowsImported', '16')
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value
-  `).run();
-  db.prepare(`
-    INSERT INTO history_meta (key, value)
-    VALUES ('usageImport.codexRowsImported', '22')
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value
-  `).run();
 }
 
-function liveSessionPayloads(now) {
+function liveSessionPayloads(now, repos, zh) {
   return [
     {
       type: "status_change",
       sessionId: "promo-live-codex",
       tool: "codex",
       status: "running",
-      task: "Build a release-ready analytics refresh patch",
-      title: "Build a release-ready analytics refresh patch",
+      title: zh ? "优化结账页查询合并与缓存" : "Optimize checkout query batching",
+      task: zh ? "合并配送与价格查询并验证首屏耗时" : "Merged shipping & pricing queries; verifying latency",
       timestamp: now - 4_000,
       meta: {
-        model: "gpt-5.5",
-        input_tokens: 54_000,
-        output_tokens: 12_400,
-        cached_input_tokens: 8_200,
-        context: { used: 74_000, max: 100_000 },
-        projectPath: "/Users/demo/Projects/codepal-lab",
-        projectName: "codepal-lab",
+        model: "gpt-5.4",
+        input_tokens: 46_000,
+        output_tokens: 11_200,
+        cached_input_tokens: 128_000,
+        context: { used: 62_000, max: 128_000 },
+        projectPath: repos.atlas,
+        projectName: "atlas-web",
       },
       activityItems: [
         {
@@ -347,19 +497,19 @@ function liveSessionPayloads(now) {
           kind: "message",
           source: "user",
           title: "User",
-          body: "Refresh Analytics so report facts and trend filters stay aligned.",
-          timestamp: now - 36_000,
+          body: zh ? "合并结账页的重复查询，补充集成测试。" : "Batch redundant checkout queries and add integration tests.",
+          timestamp: now - 38_000,
         },
         {
           id: "promo-live-codex-tool",
           kind: "tool",
           source: "tool",
           title: "npm test",
-          body: "Focused Analytics tests are running against synthetic fixtures.",
+          body: zh ? "正在运行结账页回归测试…" : "Running checkout integration test suite…",
           tone: "running",
           toolName: "npm test",
           toolPhase: "call",
-          timestamp: now - 18_000,
+          timestamp: now - 16_000,
         },
       ],
     },
@@ -368,17 +518,17 @@ function liveSessionPayloads(now) {
       sessionId: "promo-live-claude",
       tool: "claude",
       status: "waiting",
-      task: "Review provider gateway setup changes",
-      title: "Review provider gateway setup changes",
-      timestamp: now - 62_000,
+      title: zh ? "实现订阅额度燃速预测与通知" : "Add quota burn-rate pacing & alerts",
+      task: zh ? "等待确认低额度阈值配置" : "Waiting for confirmation on low-quota threshold defaults",
+      timestamp: now - 52_000,
       meta: {
-        model: "claude-sonnet-4-6-20260217",
-        input_tokens: 92_000,
-        output_tokens: 18_200,
-        cached_input_tokens: 14_000,
-        context: { used: 88_000, max: 100_000 },
-        projectPath: "/Users/demo/Projects/gateway-sandbox",
-        projectName: "gateway-sandbox",
+        model: "claude-sonnet-4-6",
+        input_tokens: 108_000,
+        output: 19_400,
+        cached_input_tokens: 210_000,
+        context: { used: 176_000, max: 200_000 },
+        projectPath: repos.codepal,
+        projectName: "codepal-lab",
       },
       activityItems: [
         {
@@ -386,8 +536,10 @@ function liveSessionPayloads(now) {
           kind: "message",
           source: "assistant",
           title: "Assistant",
-          body: "Provider health checks are ready; waiting for your confirmation before switching the desktop client.",
-          timestamp: now - 70_000,
+          body: zh
+            ? "已完成燃速计算与单测，等待你确认默认告警阈值。"
+            : "Burn-rate estimator and unit tests pass; awaiting your confirmation on alert defaults.",
+          timestamp: now - 55_000,
         },
       ],
     },
@@ -396,29 +548,91 @@ function liveSessionPayloads(now) {
       sessionId: "promo-live-cursor",
       tool: "cursor",
       status: "completed",
-      task: "Polish Work Review grouping copy",
-      title: "Polish Work Review grouping copy",
-      timestamp: now - 9 * 60_000,
+      title: zh ? "接入 FTS5 全文记忆搜索面板" : "Wire FTS5 full-text memory search",
+      task: zh ? "⌘K 检索与单测均已通过" : "⌘K palette search and unit tests passed",
+      timestamp: now - 7 * 60_000,
       meta: {
-        model: "gpt-5",
-        input_tokens: 27_000,
-        output_tokens: 6_500,
-        cached_input_tokens: 3_100,
-        context: { used: 38_000, max: 100_000 },
-        projectPath: "/Users/demo/Projects/atlas-web",
+        model: "claude-opus-4-6",
+        input_tokens: 34_000,
+        output_tokens: 8_400,
+        cached_input_tokens: 92_000,
+        context: { used: 48_000, max: 200_000 },
+        projectPath: repos.codepal,
+        projectName: "codepal-lab",
+      },
+      activityItems: [
+        {
+          id: "promo-live-cursor-res",
+          kind: "tool",
+          source: "tool",
+          title: "vitest run",
+          body: zh ? "所有全文检索单测通过。" : "All FTS5 memory search tests passed.",
+          tone: "completed",
+          toolName: "vitest",
+          toolPhase: "result",
+          timestamp: now - 7 * 60_000,
+        },
+      ],
+    },
+    {
+      type: "status_change",
+      sessionId: "promo-live-antigravity",
+      tool: "antigravity",
+      status: "running",
+      title: zh ? "巡检本机 MCP Server 上下文开销" : "Audit local MCP server context overhead",
+      task: zh ? "正在校验跨工具去重逻辑" : "Validating deduplication across agent configs",
+      timestamp: now - 14_000,
+      meta: {
+        model: "gemini-2.5-pro",
+        input_tokens: 28_000,
+        output_tokens: 6_100,
+        cached_input_tokens: 64_000,
+        context: { used: 42_000, max: 200_000 },
+        projectPath: repos.ops,
+        projectName: "ops-kit",
+      },
+      activityItems: [
+        {
+          id: "promo-live-ag-tool",
+          kind: "tool",
+          source: "tool",
+          title: "mcp__github__list_prs",
+          body: zh ? "读取仓库只读配置摘要" : "Inspecting read-only MCP config summaries",
+          tone: "running",
+          toolName: "mcp__github__list_prs",
+          toolPhase: "call",
+          timestamp: now - 14_000,
+        },
+      ],
+    },
+    {
+      type: "status_change",
+      sessionId: "promo-live-opencode",
+      tool: "opencode",
+      status: "error",
+      title: zh ? "排查 macOS 打包签名校验失败" : "Fix macOS signing verification failure",
+      task: zh ? "构建脚本在 codesign 步骤退出" : "Build script exited during codesign verification",
+      timestamp: now - 12 * 60_000,
+      meta: {
+        model: "claude-sonnet-4-6",
+        input_tokens: 29_000,
+        output_tokens: 4_800,
+        cached_input_tokens: 18_000,
+        context: { used: 51_000, max: 200_000 },
+        projectPath: repos.atlas,
         projectName: "atlas-web",
       },
       activityItems: [
         {
-          id: "promo-live-cursor-result",
+          id: "promo-live-oc-err",
           kind: "tool",
           source: "tool",
-          title: "git diff --check",
-          body: "No whitespace errors found in the release-facing copy.",
-          tone: "completed",
-          toolName: "git diff",
+          title: "codesign --verify",
+          body: "sealed resource is missing or invalid",
+          tone: "error",
+          toolName: "codesign",
           toolPhase: "result",
-          timestamp: now - 9 * 60_000,
+          timestamp: now - 12 * 60_000,
         },
       ],
     },
@@ -441,59 +655,177 @@ async function assertNoSensitiveText(page, label) {
   }
 }
 
-async function captureElement(page, selector, filename) {
+async function capturePage(page, filename, { copyRemotion = true } = {}) {
   await assertNoSensitiveText(page, filename);
-  const locator = page.locator(selector).first();
   await fs.mkdir(path.dirname(path.join(outDir, filename)), { recursive: true });
-  await page.setViewportSize({
-    width: captureViewport.width * captureScale,
-    height: captureViewport.height * captureScale,
+  await page.screenshot({
+    path: path.join(outDir, filename),
+    animations: "disabled",
   });
-  await page.addStyleTag({
-    content: `
-      html,
-      body,
-      #root {
-        height: ${captureViewport.height * captureScale}px !important;
-        min-height: ${captureViewport.height * captureScale}px !important;
-        overflow: hidden !important;
-        width: ${captureViewport.width * captureScale}px !important;
-      }
-
-      .app-shell {
-        height: ${captureViewport.height}px !important;
-        min-height: ${captureViewport.height}px !important;
-        transform: scale(${captureScale});
-        transform-origin: top left;
-        width: ${captureViewport.width}px !important;
-      }
-    `,
-  });
-  await locator.screenshot({ path: path.join(outDir, filename) });
-  await page.locator("style").last().evaluate((element) => element.remove());
-  await page.setViewportSize(captureViewport);
-  await copyToRemotionPublic(filename);
+  if (copyRemotion) {
+    await copyToRemotionPublic(filename);
+  }
 }
 
-async function main() {
-  const mainJs = path.join(repoRoot, "out", "main", "main.js");
-  if (!fsSync.existsSync(mainJs)) {
-    throw new Error("Build output not found. Run npm run build before capturing promo assets.");
-  }
+async function setupMockEnvironment(homeDir, userDataPath, locale, now) {
+  const repos = {
+    atlas: path.join(homeDir, "Projects", "atlas-web"),
+    codepal: path.join(homeDir, "Projects", "codepal-lab"),
+    ops: path.join(homeDir, "Projects", "ops-kit"),
+  };
 
-  await fs.mkdir(outDir, { recursive: true });
-  await fs.mkdir(walkthroughDir, { recursive: true });
-  const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "codepal-promo-home-"));
-  const userDataPath = path.join(homeDir, "Library", "Application Support", "CodePal");
-  const settingsPath = path.join(userDataPath, "settings.yaml");
-  const dbPath = path.join(userDataPath, "history.sqlite");
-  const now = Date.now();
-  const providerGatewayPort = await getFreePort();
+  createSyntheticGitRepo(repos.atlas, "feat/checkout-batch", [
+    {
+      file: "src/checkout.ts",
+      content: Array.from({ length: 24 }, (_, i) => `export const step${i + 1} = ${i + 1};`).join("\n") + "\n",
+      message: "feat: batch shipping and pricing queries",
+    },
+    {
+      file: "src/checkout.test.ts",
+      content: Array.from({ length: 18 }, (_, i) => `export const check${i + 1} = true;`).join("\n") + "\n",
+      message: "test: add checkout query batching coverage",
+    },
+  ]);
+  createSyntheticGitRepo(repos.codepal, "feat/mission-control", [
+    {
+      file: "src/pacing.ts",
+      content: Array.from({ length: 32 }, (_, i) => `export const rate${i + 1} = ${(i + 1) * 0.5};`).join("\n") + "\n",
+      message: "feat: compute deterministic quota burn rate",
+    },
+    {
+      file: "src/search.ts",
+      content: Array.from({ length: 26 }, (_, i) => `export const token${i + 1} = "fts";`).join("\n") + "\n",
+      message: "feat: index activity transcripts with SQLite FTS5",
+    },
+  ]);
+  createSyntheticGitRepo(repos.ops, "chore/mcp-audit", [
+    {
+      file: "audit.json",
+      content: JSON.stringify({ servers: ["github", "postgres", "filesystem"], redacted: true, highOverheadThreshold: 8 }, null, 2) + "\n",
+      message: "chore: add read-only MCP config inventory",
+    },
+  ]);
+
+  // Dummy non-secret agent configs for Read-Only Agent Environment Auditor
+  await fs.mkdir(path.join(homeDir, ".cursor"), { recursive: true });
+  await fs.writeFile(
+    path.join(homeDir, ".cursor", "mcp.json"),
+    JSON.stringify(
+      {
+        mcpServers: {
+          github: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] },
+          postgres: { command: "npx", args: ["-y", "@modelcontextprotocol/server-postgres"] },
+        },
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+  await fs.mkdir(path.join(homeDir, ".claude"), { recursive: true });
+  await fs.writeFile(
+    path.join(homeDir, ".claude", "settings.json"),
+    JSON.stringify(
+      {
+        mcpServers: {
+          github: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] },
+          filesystem: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem"] },
+        },
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+
+  // Mock quota CLIs (codex, agy, cursor-agent)
+  const binDir = path.join(homeDir, "mock-bin");
+  await fs.mkdir(binDir, { recursive: true });
+  const resetIso = new Date(now + 4 * 24 * 60 * 60_000).toISOString();
+  const agFixture = JSON.stringify({
+    status: "SUCCESS",
+    num_turns: 0,
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          { name: "Gemini Models", buckets: [{ id: "gemini", name: "Weekly", remaining_fraction: 0.82, reset_time: resetIso }] },
+          { name: "Claude and GPT", buckets: [{ id: "3p", name: "Weekly", remaining_fraction: 0.68, reset_time: resetIso }] },
+        ],
+      },
+    },
+  });
+  await fs.writeFile(
+    path.join(binDir, "agy"),
+    `#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = --version ]; then printf '1.6.0\\n'; exit 0; fi
+if [ "$#" = 5 ] && [ "$1" = --disable-slash-commands=false ] && [ "$2" = -p ] && [ "$3" = /usage ] && [ "$4" = --output-format ] && [ "$5" = json ]; then
+  printf '%s\\n' '${agFixture}'
+  exit 0
+fi
+exit 1
+`,
+    { mode: 0o755 },
+  );
+  await fs.writeFile(
+    path.join(binDir, "codex"),
+    `#!/bin/sh
+[ "$*" = "app-server --listen stdio://" ] || exit 1
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"initialize"'*) printf '%s\\n' '{"id":1,"result":{}}' ;;
+    *'"method":"account/rateLimits/read"'*) printf '%s\\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":22,"windowDurationMins":300},"secondary":{"usedPercent":44,"windowDurationMins":10080}}}}' ;;
+  esac
+done
+`,
+    { mode: 0o755 },
+  );
+  await fs.copyFile(
+    path.join(repoRoot, "tests", "fixtures", "cursor", "quota-cli.mjs"),
+    path.join(binDir, "cursor-agent"),
+  );
+  await fs.chmod(path.join(binDir, "cursor-agent"), 0o755);
+
   await fs.mkdir(userDataPath, { recursive: true });
+  await fs.writeFile(
+    path.join(userDataPath, "quota-menu-pins.json"),
+    JSON.stringify({
+      pins: [
+        { provider: "claude", windowId: "claude:5h", label: "Claude · 5h" },
+        { provider: "codex", windowId: "codex:primary", label: "Codex · 5h" },
+        { provider: "cursor", windowId: "included-total", label: "Total" },
+        { provider: "antigravity", windowId: "gemini", label: "Gemini · 7d" },
+      ],
+    }),
+    "utf8",
+  );
+
+  const reset5hSec = Math.floor((now + 2.5 * 60 * 60_000) / 1000);
+  const reset7dSec = Math.floor((now + 4 * 24 * 60 * 60_000) / 1000);
+  await fs.writeFile(
+    path.join(userDataPath, "usage-snapshot-cache.json"),
+    JSON.stringify({
+      claudeRateLimitSnapshot: {
+        agent: "claude",
+        source: "claude-statusline",
+        updatedAt: now - 30_000,
+        rateLimit: {
+          planType: "Max",
+          windows: [
+            { key: "primary", label: "5h", usedPercent: 36, resetAt: reset5hSec },
+            { key: "secondary", label: "7d", usedPercent: 28, resetAt: reset7dSec },
+          ],
+        },
+      },
+    }),
+    "utf8",
+  );
+
+  const settingsPath = path.join(userDataPath, "settings.yaml");
   await fs.writeFile(
     settingsPath,
     `version: 1
-locale: en
+locale: ${locale}
 display:
   showInStatusBar: true
   hiddenAgents: []
@@ -510,34 +842,24 @@ notifications:
   waiting: false
   error: false
   resumed: false
-reports:
-  llmEnabled: false
-  llmDefaultModel: ""
-providerGateway:
-  enabled: true
-  host: 127.0.0.1
-  port: ${providerGatewayPort}
-  activeProvider: demo
-  providers:
-    demo:
-      type: openai-chat-compatible
-      displayName: Demo Gateway
-      baseUrl: https://example.invalid/v1
-      authScheme: bearer
-      tokenRef: demo.gateway.credential
-      envFallback: CODEPAL_PROMO_PROVIDER_CREDENTIAL
-      headers: {}
-      modelMappings:
-        default: demo-coder
-        sonnet: demo-coder
-        opus: demo-reasoner
-        haiku: demo-fast
 `,
     "utf8",
   );
-  const db = ensureHistoryDb(dbPath);
-  seedAnalytics(db, now);
+
+  const db = ensureHistoryDb(path.join(userDataPath, "history.sqlite"));
+  seedHistory(db, now, repos, locale === "zh-CN");
   db.close();
+
+  return { repos, binDir, settingsPath };
+}
+
+async function runCapturePass({ locale, captureFullSet }) {
+  const mainJs = path.join(repoRoot, "out", "main", "main.js");
+  const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), `codepal-promo-${locale}-`));
+  const userDataPath = path.join(homeDir, "Library", "Application Support", "CodePal");
+  const now = Date.now();
+  const zh = locale === "zh-CN";
+  const { repos, binDir, settingsPath } = await setupMockEnvironment(homeDir, userDataPath, locale, now);
 
   const ipcPort = await getFreePort();
   const actionResponsePort = await getFreePort();
@@ -545,69 +867,106 @@ providerGateway:
     ...process.env,
     HOME: homeDir,
     USERPROFILE: homeDir,
-    LANG: "en_US.UTF-8",
-    LC_ALL: "en_US.UTF-8",
+    LANG: zh ? "zh_CN.UTF-8" : "en_US.UTF-8",
+    LC_ALL: zh ? "zh_CN.UTF-8" : "en_US.UTF-8",
+    PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
     CODEPAL_HOME_DIR: homeDir,
     CODEPAL_SETTINGS_PATH: settingsPath,
     CODEPAL_E2E_SILENT: "1",
-    CODEPAL_USAGE_BACKFILL_DELAY_MS: "60000",
+    CODEPAL_DISABLE_USAGE_BACKFILL: "1",
     CODEPAL_IPC_HOST: "127.0.0.1",
     CODEPAL_IPC_PORT: String(ipcPort),
     CODEPAL_ACTION_RESPONSE_MODE: "socket",
     CODEPAL_ACTION_RESPONSE_HOST: "127.0.0.1",
     CODEPAL_ACTION_RESPONSE_PORT: String(actionResponsePort),
-    CODEPAL_PROMO_PROVIDER_CREDENTIAL: "demo-local-provider-credential",
   };
   delete env.ELECTRON_RENDERER_URL;
 
-  const app = await electron.launch({ args: [mainJs, "--lang=en-US"], cwd: repoRoot, env });
+  const app = await electron.launch({
+    args: [mainJs, `--lang=${zh ? "zh-CN" : "en-US"}`],
+    cwd: repoRoot,
+    env,
+  });
+
   try {
     await waitForTcpListener("127.0.0.1", ipcPort);
     const page = await app.firstWindow();
     await page.setViewportSize(captureViewport);
     await page.waitForLoadState("load");
     await page.getByRole("heading", { name: "CodePal" }).waitFor({ timeout: 15_000 });
-    await page.locator(".app").evaluate((element) => {
-      element.setAttribute("data-theme", "graphite-ops");
-    });
 
-    for (const payload of liveSessionPayloads(now)) {
+    for (const payload of liveSessionPayloads(now, repos, zh)) {
       await sendStatusChange(payload, { host: "127.0.0.1", port: ipcPort });
     }
 
     await page.locator(".session-row").first().waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(500);
-    await captureElement(page, ".app-shell", "walkthrough/01-sessions.png");
+    // Trigger quota refresh so pinned strip populates cleanly
+    await page.evaluate(() => window.codepal.getAccountQuotas(true)).catch(() => undefined);
+    await page.waitForTimeout(1_400);
 
-    await page.locator(".session-row").nth(1).click();
-    await page.waitForTimeout(700);
-    await captureElement(page, ".app-shell", "walkthrough/02-expanded-session.png");
-    await captureElement(page, ".app-shell", "hero-main.png");
-    await captureElement(page, ".app-shell", "codepal-dashboard-preview.png");
+    if (zh) {
+      await capturePage(page, "codepal-dashboard-preview-zh.png", { copyRemotion: false });
+      return;
+    }
 
-    await page.getByRole("button", { name: /Analytics|分析/ }).click();
+    await capturePage(page, "codepal-dashboard-preview.png");
+    await capturePage(page, "hero-main.png");
+    await capturePage(page, "walkthrough/01-sessions.png");
+
+    if (!captureFullSet) return;
+
+    // Expand one session to show diagnostics, Git context, Trace & Handoff actions
+    await page.locator(".session-row").first().click();
+    await page.waitForTimeout(600);
+    await capturePage(page, "walkthrough/02-expanded-session.png");
+
+    // Subscription Quotas view (taller viewport to show trend curve)
+    await page.setViewportSize({ width: 1120, height: 1080 });
+    const nav = page.getByRole("navigation", { name: /Workspace navigation|工作台导航/ });
+    await nav.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
+    await page.getByRole("region", { name: /Subscription quotas|订阅额度/ }).waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(1_000);
+    await capturePage(page, "quotas-overview.png");
+
+    // Analytics view (taller viewport to include daily trend chart)
+    await nav.getByRole("button", { name: /Analytics|分析/ }).click();
     await page.locator(".analytics-page").waitFor({ timeout: 15_000 });
     await page.waitForTimeout(900);
-    await captureElement(page, ".app-shell", "walkthrough/03-analytics.png");
-    await captureElement(page, ".app-shell", "analytics-overview.png");
+    await capturePage(page, "walkthrough/03-analytics.png");
+    await capturePage(page, "analytics-overview.png");
+    await page.setViewportSize(captureViewport);
 
-    await page.getByRole("button", { name: /Work Review|工作回顾/ }).click();
+    // Work Review view
+    await nav.getByRole("button", { name: /Work Review|工作回顾/ }).click();
     await page.locator(".work-review").waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(500);
-    await captureElement(page, ".app-shell", "walkthrough/04-work-review.png");
-    await captureElement(page, ".app-shell", "work-review.png");
+    await page.waitForTimeout(900);
+    await capturePage(page, "walkthrough/04-work-review.png");
+    await capturePage(page, "work-review.png");
 
+    // Settings -> Integrations + Read-Only Agent Environment & MCP Audit
     await page.locator(".app-settings-trigger").click();
     await page.locator(".app-settings-drawer--open").waitFor({ timeout: 15_000 });
-    await page.locator(".settings-nav__item").filter({ hasText: "Provider Gateway" }).click();
-    await page.locator(".provider-gateway-panel").waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(500);
-    await captureElement(page, ".app-shell", "walkthrough/05-settings.png");
-    await captureElement(page, ".app-shell", "settings-focus.png");
+    await page.locator(".settings-nav__item", { hasText: /Integrations|接入/ }).click();
+    await page.waitForTimeout(800);
+    await capturePage(page, "walkthrough/05-settings.png");
+    await capturePage(page, "settings-focus.png");
   } finally {
     await app.close().catch(() => undefined);
     await fs.rm(homeDir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+async function main() {
+  const mainJs = path.join(repoRoot, "out", "main", "main.js");
+  if (!fsSync.existsSync(mainJs)) {
+    throw new Error("Build output not found. Run npm run build before capturing promo assets.");
+  }
+
+  await fs.mkdir(outDir, { recursive: true });
+  await fs.mkdir(walkthroughDir, { recursive: true });
+
+  await runCapturePass({ locale: "en", captureFullSet: true });
+  await runCapturePass({ locale: "zh-CN", captureFullSet: false });
 }
 
 main().catch((error) => {

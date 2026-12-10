@@ -22,9 +22,9 @@ It unites four local surfaces without acting as a proxy, approval interceptor, o
 
 ## Current Baseline
 
-- Shipped release baseline: **v1.3.34** (`origin/main`)
+- Shipped release baseline: **v1.4.0** (`origin/main`)
 - Desktop stack: Electron + React 19 + TypeScript + electron-vite + Vitest + Tailwind CSS
-- Supported agents: Cursor, Claude Code (plus Qoder / Qwen / Factory hook-compatible forks), Codex, Antigravity (Gemini), CodeBuddy, and GoLand / PyCharm (shared CodeBuddy JetBrains path)
+- Supported agents: Claude Code (including Agent Teams folding plus Qoder / Qwen / Factory hook-compatible forks), Cursor, Codex, Antigravity (Gemini), CodeBuddy, GoLand / PyCharm (shared CodeBuddy JetBrains path), OpenCode, and Gemini CLI
 - Request proxy / Provider Gateway and remote LLM report generation have been **retired**; startup only attempts safe restoration of legacy routes if still selected
 - Native sessions remain observe-only for approvals and prompt execution; CodePal never blocks or intercepts native agent loops
 
@@ -65,6 +65,5 @@ npm run release:cut -- 1.4.0 --commit --push
 
 ## Active Priorities
 
-- **Wave 1 (`v1.4.0`)**: unify Claude Code into Subscription Quotas + Menu Bar pins; add quota burn-rate pacing (TTE vs reset) and threshold/reset notifications; promote live diagnostic engine (Tool Thrash, Cache Drop, Context Cliff, Cost Spike) + Prompt Cache Savings ROI; add 1-click cross-agent Handoff Pack export.
-- **Wave 2 (`v1.5.0`)**: add macOS menu bar live status indicator + interactive Popover; add read-only Git branch/worktree awareness and same-workspace concurrent-agent collision warning; correlate Work Review with local Git commits/diffs + 1-click Markdown standup export; add SQLite FTS5 full-text memory search + `⌘K` Command Palette.
-- **Wave 3 (`v1.6.0`)**: cross-session Tool/MCP observability rankings, read-only Agent Environment & MCP audit, OpenCode + Gemini CLI + Claude Agent Teams hierarchy, optional local OTLP receiver, and Homebrew Cask / companion CLI.
+- **Shipped in `v1.4.0` (Waves 0–3)**: unified Claude Code + Codex + Cursor + Antigravity quotas & burn-rate pacing; live session diagnostics + Prompt Cache Savings ROI + 1-click Handoff Pack; macOS menu bar live status + Popover; lock-free Git context & collision alerts; Git-grounded Work Review + standup export + SQLite FTS5 `⌘K` Command Palette; Global Tool/MCP observability; read-only Agent Environment & MCP Auditor; OpenCode + Gemini CLI + Claude Agent Teams folding; opt-in local OTLP receiver (`127.0.0.1:43180`); and `codepal` Companion CLI + Homebrew Cask template.
+- **Post-`v1.4.0` Focus**: deeper multi-agent real-session calibration & trace fidelity (OpenCode, Gemini CLI, Antigravity, Agent Teams), bundling the `codepal` CLI into macOS releases + publishing an official Homebrew Cask tap, cross-session trace comparison & configurable diagnostic thresholds, and keeping `verify:gate` green before evaluating opt-in ACP handoff sessions.

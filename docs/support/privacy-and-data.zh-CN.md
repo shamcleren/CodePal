@@ -1,79 +1,75 @@
 # 隐私与数据边界说明
 
-CodePal 是一个本地优先、监控优先的桌面应用。它会读取本机会话状态、活动和配额相关信号，把多个 agent 工作流汇总到一个面板里。
+CodePal 是一个本地优先、监控优先的 macOS 桌面应用。它会读取本机会话状态、活动日志、订阅额度信号和只读 Git 元信息，把多个编码 Agent 的状态汇总到一个面板里。
 
-这份文档只说明三件事：
-
-- CodePal 会读取什么
-- CodePal 默认不会读取什么
-- 什么数据会离开你的机器
+这份文档说明三件事：CodePal 会读取什么、不会做什么、以及哪些功能会访问网络。
 
 ## CodePal 会读取什么
 
-当对应集成启用时，CodePal 可能读取这些本地来源：
+当对应集成或功能启用时，CodePal 可能读取以下本地来源：
 
-- 本地 session / transcript 日志，例如 `~/.codex/sessions/`、`~/.claude/projects/`、`~/.codebuddy/projects/`
-- 本地集成配置文件，例如 `~/.cursor/hooks.json`、`~/.codebuddy/settings.json`、`~/.codex/config.toml`，以及 CodePal 自己的 `settings.yaml`
-- Agent 发送的用量事件、状态栏快照，以及官方 CLI 返回的额度摘要
+- **本地会话与对话日志**：
+  - Claude Code：`~/.claude/projects/**/*.jsonl`（以及配置后的 `statusLine` 快照）
+  - Codex：`~/.codex/sessions/**/*.jsonl`（如存在本机 `~/.config/magpie/usage.jsonl` 则用于补齐零用量记录）
+  - Cursor：本机 Hook 事件及对应会话记录
+  - Antigravity：官方 Hook 状态事件、`~/.gemini/antigravity{,-cli}/brain/<conversation>/.system_generated/logs/transcript.jsonl`（会话时间线）以及 `~/.gemini/antigravity{,-cli}/conversations/*.db`（Token 用量）
+  - CodeBuddy 与 JetBrains（GoLand / PyCharm）：`~/.codebuddy/projects/**/*.jsonl`、Hook 事件及共享的 CodeBuddy JetBrains 插件日志（`~/.gongfeng-copilot/gongfeng-chat-agent/log/chat-agent.log`）
+  - OpenCode 与 Gemini CLI：本地会话存储与对话检查点文件
+- **本地集成与环境配置**：
+  - Hook 配置文件，如 `~/.cursor/hooks.json`、`~/.codebuddy/settings.json`、`~/.codex/config.toml`、`~/.claude/settings.json` 以及 CodePal 自己的 `settings.yaml`
+  - **Agent 环境与 MCP 只读审计**：仅扫描本地 MCP Server 名称、传输类型和去重计数，**绝不读取或展示环境变量密钥、API Key、Token、Cookie 或认证请求头**
+- **只读 Git 上下文**：
+  - 对已知会话项目目录执行轻量无锁 Git 查询（`GIT_OPTIONAL_LOCKS=0`），用于显示分支 / Worktree 状态、工作区脏状态与每日 Commit/Diff 统计
+- **官方 CLI 订阅额度摘要**：
+  - 由已安装的厂商官方 CLI（`codex`、`cursor-agent`、`agy`）和 Claude Code `statusLine` 返回的额度窗口
+- **可选本地 OTLP 遥测（默认关闭）**：
+  - 仅在 **设置 → 高级** 中手动开启后，才会在回环地址 `127.0.0.1:43180` 监听本机 OTLP/HTTP JSON 遥测数据
 
-这些上游 session 日志里可能包含 prompt、tool call、文件路径和 assistant 输出。请把这些源文件当作敏感的本地开发数据看待。
+上述上游会话日志可能包含提示词、工具调用、文件路径和模型输出，请将其视作敏感的本地开发数据。
 
-## CodePal 默认不会读取什么
+## CodePal 不会做什么
 
-CodePal 默认不会：
+CodePal 绝不会：
 
-- 扫描你的整个文件系统
-- 读取你平时浏览器 profile 里的任意 cookies
-- 把 prompt 或 transcript 正文上传到 CodePal 自己的云端
-- 上传仓库内容做遥测
-- 在当前 monitoring-first 基线下向上游 agent 注入自由文本消息
+- 启动本地 HTTP 请求代理或拦截模型推理流量（Provider Gateway 已在 v1.3.19+ 退役）
+- 拦截原生工具审批弹窗，或向非托管原生会话注入自由文本
+- 扫描你的整个文件系统，或读取常规浏览器 profile 中的任意 Cookie
+- 将提示词、对话记录、凭据或仓库代码上传到 CodePal 云端
+- 收集匿名产品遥测或运行远端分析管线
 
 ## 网络访问边界
 
-会话看板在本机处理活动记录。以下功能可能联网。
+打开会话看板仅处理本机活动。以下功能可能发生联网：
 
-- 应用更新访问 GitHub Releases。模型价格同步读取配置的价格表地址，默认为本项目的 GitHub Pages。
-- 打开额度页时，Codex 官方 CLI 处理 `account/rateLimits/read`，兼容的 Antigravity 官方 CLI 处理内置 `/usage`。这两家的固定项约每五分钟刷新，认证由各自 CLI 处理。[Codex App Server](https://developers.openai.com/codex/app-server/) · [Antigravity CLI 文档](https://antigravity.google/docs/cli/reference)
-- 打开额度页或固定 Cursor 分项时，CodePal 在专用本地目录打开官方 CLI 的 `/usage`。登录和与 Cursor 的通信由 CLI 处理。成功读数共用 30 分钟。如果刷新失败，且 CLI 确认仍是同一账号和团队，CodePal 会标记上次读数，最多显示到读取后一小时或额度重置日，以较早者为准。读数和用于比对账号的标识只保存在内存。Cursor 编辑器关闭、没有会话 Hook 时也能查询。[Cursor 工作人员对这种用法的回复](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor 服务条款](https://cursor.com/terms-of-service)
-- Claude Code 状态栏和 CodeBuddy Hooks 提供本地观测数据。分析页累计已记录的 Token，账号剩余额度以供应商为准。[Claude 状态栏](https://code.claude.com/docs/en/statusline) · [CodeBuddy Hooks](https://www.codebuddy.ai/docs/zh/cli/hooks-guide)
-
-CodePal 当前没有内置匿名遥测，也没有自己的远端分析管线。
+- **应用更新**：访问 GitHub Releases 检查并下载经 Apple 签名的 macOS 更新包。
+- **模型价格同步**：拉取配置的模型价格清单，默认为 `https://shamcleren.github.io/CodePal/model-pricing.json`。
+- **订阅额度刷新**：
+  - **Codex**：通过官方 Codex CLI 查询 `account/rateLimits/read`，固定项按配置周期（默认 5 分钟）刷新。[Codex App Server](https://developers.openai.com/codex/app-server/)
+  - **Antigravity**：通过官方 Antigravity CLI 内置只读 `/usage` 查询，不发模型请求，也不读取或转交 Google 凭据。[Antigravity CLI 文档](https://antigravity.google/docs/cli/reference/)
+  - **Cursor**：在专用本地目录调用官方 `cursor-agent` 内置 `/usage` 界面；成功读数缓存 30 分钟（同账号/团队刷新失败时最多保留上次读数 1 小时，且不超过重置日）。[Cursor 工作人员回复](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor 服务条款](https://cursor.com/terms-of-service)
+  - **Claude Code 与 CodeBuddy**：`statusLine` 快照和 Hook 事件均为纯本地观测输入。[Claude 状态栏](https://code.claude.com/docs/en/statusline) · [CodeBuddy Hooks](https://www.codebuddy.ai/docs/zh/cli/hooks-guide)
 
 ## 本地存储
 
-CodePal 的 Electron 应用数据目录存放设置、额度固定项、更新状态和可选的 SQLite 历史库。
+CodePal 将设置、额度固定偏好、更新状态和可选 SQLite 历史库存放在 Electron 应用数据目录：
 
-CodePal 自己的设置文件路径是：
+- `~/Library/Application Support/CodePal/settings.yaml`（如存在早期版本的 `~/Library/Application Support/codepal/` 也会兼容）
+- `~/Library/Application Support/CodePal/history.sqlite`（归一化会话、时间线、FTS5 全文索引、Token 用量、30 天额度采样与模型定价历史）
 
-- `~/Library/Application Support/codepal/settings.yaml`
+该 SQLite 数据库不会取代上游工具的原始日志；详细会话默认保留 30 天，Token 分析默认永久保留，所有清理操作都在 **设置 → 高级** 中由用户显式触发。
 
-当启用本地历史持久化时，CodePal 还会写入：
+## 敏感数据与脱敏说明
 
-- `~/Library/Application Support/codepal/history.sqlite`
-
-这个 SQLite 文件里保存的是 CodePal 归一化后的 session activity 历史，以及一小部分用于排查的精简事件字段。它不是上游工具的 source of truth，并且会受到 CodePal 自己的保留天数和容量上限约束。
-
-上游集成的数据仍然保留在各自工具自己的目录里。CodePal 会读取这些路径，但不会取代它们的 source of truth 地位。
-
-## 敏感数据提醒
-
-- 上游 session 日志可能包含敏感 prompt、代码片段和内部路径
-- CodePal 的本地历史库也可能在配置的保留窗口内保存这些上游流程归一化后的 prompt、assistant 回复、tool activity 和文件路径
-- 账号认证由原工具或用户打开的官方网页处理
-- “复制诊断信息”会尽量只输出状态摘要，不包含 cookie 或 transcript 正文，但你在对外发送前仍应自行复查
+- 上游日志和本地历史库在保留窗口内可能包含提示词、代码片段和本地文件路径。
+- **跨 Agent 交接包（Handoff Pack）** 与 **工作回顾站会日报 / 周期汇总导出** 均内置脱敏开关，可在复制到剪贴板前自动隐藏用户主目录路径和疑似密钥字符串。
+- 「复制诊断信息」仅输出监听与接入状态摘要，不包含 Cookie 或对话正文，但对外分享前仍建议自行复核。
 
 ## 如何删除 CodePal 本地数据
 
-如果你想清掉 CodePal 自己管理的本地状态：
+如果你想彻底清除 CodePal 管理的所有本地状态：
 
-1. 退出 CodePal
-2. 删除 `~/Library/Application Support/codepal/`
-3. 如果你不再需要 CodePal 集成，再分别移除或修复各上游工具里的 hook / 配置文件
+1. 退出 CodePal。
+2. 删除 `~/Library/Application Support/CodePal/`（如存在早期目录 `~/Library/Application Support/codepal/` 一并删除）。
+3. 如不再需要接入，可在卸载前通过 **设置 → Agent 接入** 中的一键「还原」恢复上游配置文件，或手动移除对应 Hook 配置。
 
-应用内的“清空持久化历史”只会删除 CodePal 自己的 SQLite 历史数据。它不会清掉当前内存里的 session 摘要，也不会删除上游 transcript / session log 文件。
-
-删除 CodePal app data 目录，并不会删除 Cursor、Claude Code、Codex 或 CodeBuddy 自己产出的 session 日志。
-
-## 当前边界
-
-这份文档描述的是当前 v1 monitoring-first 基线。如果后续 CodePal 增加 telemetry、云同步或更强的 outbound control 流程，这份文档应先更新，再把这些能力视为正式可发布能力。
+清空应用内持久化历史或删除 CodePal 数据目录，不会删除各编码 Agent 自己生成的原始日志。

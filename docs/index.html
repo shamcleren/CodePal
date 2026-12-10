@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CodePal - Local AI Coding Control Tower</title>
+    <title>CodePal - Local-First Mission Control &amp; Agent Observability</title>
     <link rel="icon" href="./assets/icon.png" />
     <meta
       name="description"
-      content="CodePal is a floating local operations panel for AI coding agents: sessions, timelines, usage analytics, work review, and integration diagnostics."
+      content="CodePal is a local-first Mission Control and Agent Observability layer for multi-agent developers on macOS: live sessions, menu bar Popover, subscription quota pacing, Langfuse-style tracing, and Git-grounded work memory."
     />
     <style>
       :root {
@@ -76,6 +76,7 @@
         display: flex;
         gap: 12px;
         font-weight: 800;
+        text-decoration: none;
       }
 
       .brand img {
@@ -119,11 +120,11 @@
       .hero {
         display: grid;
         gap: 44px;
-        grid-template-columns: minmax(0, 0.9fr) minmax(520px, 1.45fr);
+        grid-template-columns: minmax(0, 0.88fr) minmax(520px, 1.45fr);
         margin: 0 auto;
         max-width: 1180px;
-        min-height: min(840px, calc(100vh - 72px));
-        padding: 96px 22px 52px;
+        min-height: min(820px, calc(100vh - 72px));
+        padding: 84px 22px 52px;
       }
 
       .hero__copy {
@@ -147,17 +148,17 @@
       }
 
       h1 {
-        font-size: clamp(46px, 7vw, 86px);
+        font-size: clamp(44px, 6.2vw, 76px);
         letter-spacing: 0;
-        line-height: 0.95;
+        line-height: 0.98;
         margin-bottom: 24px;
       }
 
       .hero__lead {
         color: var(--muted);
-        font-size: 20px;
-        line-height: 1.52;
-        margin-bottom: 30px;
+        font-size: 19px;
+        line-height: 1.54;
+        margin-bottom: 28px;
         max-width: 620px;
       }
 
@@ -167,13 +168,18 @@
         gap: 12px;
       }
 
+      .hero__note {
+        color: var(--quiet);
+        font-size: 13px;
+        margin: 14px 0 0;
+      }
+
       .hero__visual {
         align-self: center;
         min-width: 0;
       }
 
-      .screenshot-shell,
-      .media-shell {
+      .screenshot-shell {
         background: rgba(17, 27, 24, 0.86);
         border: 1px solid var(--line);
         border-radius: 10px;
@@ -182,9 +188,7 @@
         padding: 12px;
       }
 
-      .screenshot-shell img,
-      .media-shell img,
-      .media-shell video {
+      .screenshot-shell img {
         border-radius: 6px;
         display: block;
         height: auto;
@@ -233,9 +237,9 @@
       }
 
       .section__header h2 {
-        font-size: clamp(34px, 5vw, 56px);
+        font-size: clamp(32px, 4.8vw, 52px);
         letter-spacing: 0;
-        line-height: 1;
+        line-height: 1.04;
         margin-bottom: 0;
         max-width: 760px;
       }
@@ -244,7 +248,7 @@
         color: var(--muted);
         line-height: 1.5;
         margin-bottom: 0;
-        max-width: 360px;
+        max-width: 380px;
       }
 
       .feature-grid {
@@ -261,7 +265,7 @@
       }
 
       .feature h3 {
-        font-size: 20px;
+        font-size: 19px;
         margin-bottom: 10px;
       }
 
@@ -273,7 +277,7 @@
 
       .showcase {
         display: grid;
-        gap: 22px;
+        gap: 24px;
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
@@ -282,13 +286,13 @@
       }
 
       .showcase__item h3 {
-        font-size: 24px;
-        margin: 18px 0 8px;
+        font-size: 22px;
+        margin: 16px 0 8px;
       }
 
       .showcase__item p {
         color: var(--muted);
-        line-height: 1.5;
+        line-height: 1.52;
       }
 
       .boundary {
@@ -297,8 +301,8 @@
       }
 
       .boundary .section {
-        padding-bottom: 68px;
-        padding-top: 68px;
+        padding-bottom: 64px;
+        padding-top: 64px;
       }
 
       .boundary .eyebrow {
@@ -309,8 +313,7 @@
         color: #12201a;
       }
 
-      .boundary p,
-      .boundary li {
+      .boundary p {
         color: #4a5f55;
       }
 
@@ -330,33 +333,58 @@
         color: #12201a;
       }
 
-      .demo {
+      .cli-band {
         display: grid;
-        gap: 24px;
-        grid-template-columns: minmax(0, 0.78fr) minmax(520px, 1.22fr);
+        gap: 28px;
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        align-items: center;
       }
 
-      .demo__copy {
-        align-self: center;
+      .code-card {
+        background: rgba(17, 27, 24, 0.92);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 20px 22px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 13.5px;
+        line-height: 1.65;
+        overflow-x: auto;
+        color: #d6f5e7;
       }
 
-      .demo__copy p {
-        color: var(--muted);
-        font-size: 18px;
-        line-height: 1.55;
+      .code-card .dim {
+        color: var(--quiet);
       }
 
       .footer {
         border-top: 1px solid var(--line);
         color: var(--quiet);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        justify-content: space-between;
         margin: 30px auto 0;
         max-width: 1180px;
         padding: 28px 22px 46px;
       }
 
+      .footer__links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+      }
+
+      .footer__links a {
+        text-decoration: none;
+      }
+
+      .footer__links a:hover {
+        color: var(--text);
+      }
+
       @media (max-width: 980px) {
         .hero,
-        .demo,
+        .cli-band,
         .showcase,
         .feature-grid,
         .boundary__grid {
@@ -364,7 +392,7 @@
         }
 
         .hero {
-          padding-top: 64px;
+          padding-top: 56px;
         }
 
         .section__header {
@@ -386,11 +414,11 @@
 
         .hero {
           min-height: auto;
-          padding-top: 48px;
+          padding-top: 44px;
         }
 
         .hero__lead {
-          font-size: 18px;
+          font-size: 17px;
         }
       }
     </style>
@@ -404,18 +432,20 @@
         </a>
         <div class="nav__links">
           <a href="https://github.com/shamcleren/CodePal">GitHub</a>
+          <a href="https://github.com/shamcleren/CodePal/blob/main/README.zh-CN.md">简体中文</a>
           <a href="https://github.com/shamcleren/CodePal/releases">Download</a>
         </div>
       </nav>
 
       <section class="hero">
         <div class="hero__copy">
-          <p class="eyebrow">Local-first AI coding operations</p>
-          <h1>One floating control tower for every coding agent.</h1>
+          <p class="eyebrow">Local-first Mission Control &amp; Agent Observability</p>
+          <h1>One local control tower for every coding agent.</h1>
           <p class="hero__lead">
-            CodePal watches active sessions, timelines, usage, reports, daily review, and
-            integration health across Cursor, Claude Code, Codex, CodeBuddy, GoLand, and PyCharm.
-            Your agents keep their native approval and execution flow.
+            CodePal unifies live sessions, macOS menu bar Popover, subscription quota burn-rate
+            pacing, Langfuse-style tracing, and Git-grounded work memory across Claude Code,
+            Cursor, Codex, Antigravity, CodeBuddy, GoLand, PyCharm, OpenCode, and Gemini CLI —
+            with zero request proxying.
           </p>
           <div class="hero__actions">
             <a class="button button--primary" href="https://github.com/shamcleren/CodePal/releases">
@@ -425,16 +455,22 @@
               Read the README
             </a>
           </div>
+          <p class="hero__note">
+            Free &amp; open source (MIT) · macOS 14+ Apple Silicon (arm64) · Signed &amp; notarized by Apple
+          </p>
         </div>
         <div class="hero__visual">
           <div class="screenshot-shell">
-            <img src="./assets/codepal-dashboard-preview.png" alt="CodePal session dashboard with grouped AI coding sessions" />
+            <img
+              src="./assets/codepal-dashboard-preview.png"
+              alt="CodePal v1.4.0 Sessions Overview with pinned quotas, Git branch badges, and live multi-agent sessions"
+            />
           </div>
           <div class="signal-row" aria-label="Product signals">
-            <div class="signal"><strong>6</strong><span>Live sessions</span></div>
-            <div class="signal"><strong>596K</strong><span>Tracked tokens</span></div>
-            <div class="signal"><strong>4</strong><span>Local requests</span></div>
-            <div class="signal"><strong>$3</strong><span>Estimated cost</span></div>
+            <div class="signal"><strong>8+</strong><span>Agent integrations</span></div>
+            <div class="signal"><strong>4</strong><span>Quota providers</span></div>
+            <div class="signal"><strong>⌘K</strong><span>FTS5 memory search</span></div>
+            <div class="signal"><strong>0</strong><span>Request proxies</span></div>
           </div>
         </div>
       </section>
@@ -442,38 +478,56 @@
       <section class="section">
         <div class="section__header">
           <div>
-            <p class="eyebrow">What it gives you</p>
-            <h2>Monitoring, memory, and bounded local operations.</h2>
+            <p class="eyebrow">What you get</p>
+            <h2>Mission Control, quota pacing, and local tracing.</h2>
           </div>
           <p>
-            CodePal is built for people running several AI coding tools at once. It reduces
-            context switching without becoming a cloud backend or approval middleman.
+            Built for engineers running several AI coding agents at once — reducing context
+            switching without turning into a cloud backend or approval middleman.
           </p>
         </div>
         <div class="feature-grid">
           <article class="feature">
-            <h3>Unified session visibility</h3>
-            <p>See running, waiting, completed, and errored sessions in one compact list.</p>
+            <h3>Menu Bar Live Status &amp; Popover</h3>
+            <p>
+              See running and attention counts alongside pinned quota bars in the macOS menu bar.
+              Left-click opens a compact Popover for 1-click jump without switching windows.
+            </p>
           </article>
           <article class="feature">
-            <h3>Usage analytics</h3>
-            <p>Track requests, input, output, cache, models, agents, projects, and estimated cost.</p>
+            <h3>Live Diagnostics &amp; Git Awareness</h3>
+            <p>
+              Detect tool retry loops, prompt cache drops, context cliffs (&ge;85%), cost spikes,
+              and concurrent agents editing the same Git working tree — plus 1-click Handoff Packs.
+            </p>
           </article>
           <article class="feature">
-            <h3>Daily Work Review</h3>
-            <p>Review recent AI coding work by day and project without rereading every transcript.</p>
+            <h3>Subscription Quotas &amp; TTE Pacing</h3>
+            <p>
+              Unify Claude Code, Codex, Cursor, and Antigravity allowances from official local
+              CLIs / statusLine with 24h/7d/30d curves, burn-rate forecasts, and low/reset alerts.
+            </p>
           </article>
           <article class="feature">
-            <h3>Attention signals</h3>
-            <p>Waiting sessions, context pressure, failed work, and follow-up needs rise to the top.</p>
+            <h3>Langfuse-Style Local Tracing</h3>
+            <p>
+              Inspect per-turn latency, TTFT, tokens, cost, Global Tool &amp; MCP Reliability
+              Rankings, Prompt Cache Savings ROI, model pricing trends, and offline HTML reports.
+            </p>
           </article>
           <article class="feature">
-            <h3>Subscription quotas</h3>
-            <p>Check Codex, Cursor and Antigravity allowances through their official CLIs. Pin the limits you use to the macOS menu bar.</p>
+            <h3>Git-Grounded Work Review &amp; ⌘K</h3>
+            <p>
+              Correlate daily project summaries with local Git commits and diff stats, copy
+              redacted standup Markdown in one click, and search persisted history via SQLite FTS5.
+            </p>
           </article>
           <article class="feature">
-            <h3>Integration diagnostics</h3>
-            <p>Repair supported local agent hooks and inspect health from one settings surface.</p>
+            <h3>Environment Auditor &amp; Local OTLP</h3>
+            <p>
+              Audit installed agents and deduplicated, redacted MCP servers with high-overhead
+              warnings, plus an opt-in loopback-only OTLP/HTTP receiver (<code>127.0.0.1:43180</code>).
+            </p>
           </article>
         </div>
       </section>
@@ -481,28 +535,66 @@
       <section class="section">
         <div class="section__header">
           <div>
-            <p class="eyebrow">Screenshots</p>
+            <p class="eyebrow">Inside CodePal v1.4</p>
             <h2>Built for scanning during real work.</h2>
           </div>
           <p>
-            These images are generated from synthetic demo data in an isolated local profile.
-            No real prompts, code paths, accounts, or provider tokens are shown.
+            All screenshots are captured from an isolated CodePal profile using synthetic fixtures
+            and dummy local Git repos — zero real prompts, credentials, or private paths.
           </p>
         </div>
         <div class="showcase">
           <article class="showcase__item">
             <div class="screenshot-shell">
-              <img src="./assets/analytics-overview.png" alt="CodePal analytics page with token and cost trends" />
+              <img
+                src="./assets/quotas-overview.png"
+                alt="CodePal Subscription Quotas showing Claude, Codex, Cursor, and Antigravity burn-rate pacing and trend chart"
+              />
             </div>
-            <h3>Usage that explains itself</h3>
-            <p>Model, agent, project, cache, and cost views share one local analytics surface.</p>
+            <h3>Unified Quotas &amp; Burn-Rate Pacing</h3>
+            <p>
+              Compare remaining allowances across Claude Code, Codex, Cursor, and Antigravity, see
+              which pool has the most headroom, and track 24h/7d/30d burn velocity.
+            </p>
           </article>
           <article class="showcase__item">
             <div class="screenshot-shell">
-              <img src="./assets/work-review.png" alt="CodePal daily work review grouped by project" />
+              <img
+                src="./assets/analytics-overview.png"
+                alt="CodePal Analytics showing total tokens, estimated cost, prompt cache savings ROI, and daily trend"
+              />
             </div>
-            <h3>Daily operations memory</h3>
-            <p>Work Review turns observed sessions into a project-grouped daily summary.</p>
+            <h3>Local Agent Observability &amp; Cache ROI</h3>
+            <p>
+              Track token composition, prompt cache savings, agent &amp; model shares, multi-day
+              trends, and cross-session tool / MCP reliability rankings on one local page.
+            </p>
+          </article>
+          <article class="showcase__item">
+            <div class="screenshot-shell">
+              <img
+                src="./assets/work-review.png"
+                alt="CodePal Work Review grouped by day and project with local Git commit and diff statistics"
+              />
+            </div>
+            <h3>Git-Grounded Engineering Memory</h3>
+            <p>
+              Pair observed multi-agent sessions with read-only local Git commits and diff stats,
+              and export redacted standup or multi-day summaries in one click.
+            </p>
+          </article>
+          <article class="showcase__item">
+            <div class="screenshot-shell">
+              <img
+                src="./assets/settings-focus.png"
+                alt="CodePal Settings showing Integration diagnostics and read-only Agent Environment and MCP Audit"
+              />
+            </div>
+            <h3>Read-Only Agent &amp; MCP Auditor</h3>
+            <p>
+              Verify hook readiness across agents and inspect deduplicated MCP server configurations
+              without ever reading or exposing secret env vars or tokens.
+            </p>
           </article>
         </div>
       </section>
@@ -515,47 +607,77 @@
               <h2>Local observation first. Native agents stay in charge.</h2>
             </div>
             <p>
-              CodePal is strongest when it adds visibility without taking ownership of execution.
+              CodePal adds visibility, diagnostics, and local memory without intercepting approvals
+              or proxying inference traffic.
             </p>
           </div>
           <div class="boundary__grid">
             <article class="boundary__item">
-              <h3>Fails open</h3>
-              <p>If CodePal is closed or updating, your agent sessions continue in their original tools.</p>
+              <h3>Zero Request Proxy</h3>
+              <p>
+                CodePal never sits in front of your LLM API calls. All model traffic and credentials
+                remain inside your native coding tools.
+              </p>
             </article>
             <article class="boundary__item">
-              <h3>No cloud telemetry</h3>
-              <p>CodePal does not include its own remote analytics pipeline for prompts or transcripts.</p>
+              <h3>Fail-Open Everywhere</h3>
+              <p>
+                Hooks, transcript watchers, official CLI quota readers, and lock-free Git probes
+                degrade gracefully — closing or updating CodePal never stalls an agent.
+              </p>
             </article>
             <article class="boundary__item">
-              <h3>User-triggered actions</h3>
-              <p>Jump, repair, and message delivery stay capability-gated and explicitly initiated.</p>
+              <h3>Private &amp; Personal-First</h3>
+              <p>
+                Normalized history stays in local SQLite with explicit retention controls. No cloud
+                telemetry pipeline, no developer scoring, no bossware.
+              </p>
             </article>
           </div>
         </div>
       </section>
 
-      <section class="section demo">
-        <div class="demo__copy">
-          <p class="eyebrow">Short demo</p>
-          <h2>See the product loop in motion.</h2>
-          <p>
-            The 4K demo video is generated with Remotion from a scripted CodePal walkthrough:
-            an isolated app profile, 2x screenshots, synthetic events, real UI clicks,
-            Provider Gateway settings, and no private local data.
+      <section class="section cli-band">
+        <div>
+          <p class="eyebrow">Companion CLI &amp; Local Telemetry</p>
+          <h2>Scriptable local visibility from your terminal.</h2>
+          <p class="hero__lead" style="font-size: 17px; margin-bottom: 20px;">
+            Query CodePal's local SQLite history directly with the zero-dependency
+            <code>codepal</code> CLI, or opt into the loopback-only OTLP/HTTP JSON receiver in
+            Settings &rarr; Advanced.
           </p>
-          <a class="button button--accent" href="./assets/codepal-demo.mp4">Open video file</a>
+          <div class="hero__actions">
+            <a class="button button--primary" href="https://github.com/shamcleren/CodePal/releases">
+              Download v1.4.0
+            </a>
+            <a
+              class="button button--accent"
+              href="https://github.com/shamcleren/CodePal/blob/main/docs/support/privacy-and-data.md"
+            >
+              Privacy Boundaries
+            </a>
+          </div>
         </div>
-        <div class="media-shell">
-          <video controls muted playsinline poster="./assets/codepal-demo-frame.png">
-            <source src="./assets/codepal-demo.mp4" type="video/mp4" />
-            <img src="./assets/codepal-demo-frame.png" alt="CodePal promo video preview" />
-          </video>
-        </div>
+        <pre class="code-card"><code><span class="dim"># Query local sessions, quotas, digests, and FTS5 memory</span>
+node scripts/codepal-cli.mjs status --limit 15
+node scripts/codepal-cli.mjs quota --json
+node scripts/codepal-cli.mjs digest --days 1 --en
+node scripts/codepal-cli.mjs search "oauth refresh"
+
+<span class="dim"># Optional loopback-only OTLP/HTTP telemetry ingest</span>
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:43180</code></pre>
       </section>
 
       <footer class="footer">
-        CodePal is a free local-first macOS app. Release builds are signed and notarized by Apple.
+        <span>CodePal is a free local-first macOS app. Release builds are signed and notarized by Apple.</span>
+        <div class="footer__links">
+          <a href="https://github.com/shamcleren/CodePal">GitHub</a>
+          <a href="https://github.com/shamcleren/CodePal/releases">Releases</a>
+          <a href="https://github.com/shamcleren/CodePal/blob/main/docs/support/privacy-and-data.md">Privacy</a>
+          <a href="https://github.com/shamcleren/CodePal/blob/main/docs/support/support-scope.md">Support Scope</a>
+          <a href="https://github.com/shamcleren/CodePal/blob/main/LICENSE">MIT License</a>
+        </div>
       </footer>
     </main>
   </body>

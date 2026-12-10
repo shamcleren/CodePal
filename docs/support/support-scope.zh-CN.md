@@ -1,68 +1,69 @@
 # 支持范围说明
 
-这份文档定义的是 CodePal v1 在发布和 issue 分流时，什么算当前正式支持范围。
+这份文档定义的是 CodePal（`v1.4.0` 基线）在发布与 Issue 分流时的正式支持范围。
 
 ## 平台范围
 
-- 仅支持 macOS
-- 当前打包发布目标是 Apple Silicon `arm64`
-- 当 release 签名流程配置完成后，当前正式发布产物是已签名 / 已公证的 macOS `.zip` 和 `.dmg`
+- **macOS 14（Sonoma）及以上**
+- 官方正式发布架构：**Apple Silicon（`arm64`）**
+- 通过 GitHub Releases 分发经 Apple 签名与公证的 `.dmg` 和 `.zip` 安装包
 
-Intel macOS 构建和非 macOS 平台，当前都不属于正式运营基线。
+Intel macOS 构建及 Windows / Linux 平台当前不属于正式运营基线。
 
 ## 当前支持的 Agent / IDE 路径
 
-下面这些路径属于当前已经承诺的监控与用量基线：
+以下工具属于当前监控、可观测与用量统计基线：
 
-- Cursor
-- Claude Code
-- Codex
-- CodeBuddy
-- 通过共享 CodeBuddy JetBrains 插件路径接入的 GoLand 和 PyCharm
+- **Claude Code**（含 Agent Teams 子会话折叠；Qoder / Qwen / Factory 等 Claude Hook 兼容分支也可识别）
+- **Cursor**
+- **Codex**
+- **Antigravity**
+- **CodeBuddy**
+- **GoLand 与 PyCharm**（通过共享 CodeBuddy JetBrains 插件路径接入）
+- **OpenCode**
+- **Gemini CLI**
+
+官方本地订阅额度聚合当前覆盖 **Claude Code**、**Codex**、**Cursor** 与 **Antigravity**（CodeBuddy 为部分支持）。
 
 ## 当前支持边界
 
-CodePal v1 的正式支持边界是 monitoring-first：
+CodePal 坚持本地优先、监控优先，正式支持基线包括：
 
-- session 可见性
-- activity 可见性
-- 在上游信号存在时的 quota / usage 可见性
-- 受支持本地配置路径的集成诊断和修复
-- 应用内已经存在的有限结构化 action
+- 实时会话监控、待关注队列与 macOS 菜单栏交互式 Popover
+- 本地实时异常诊断、只读 Git 分支/冲突感知与一键脱敏跨 Agent 交接包
+- 受支持平台的订阅额度聚合、菜单栏固定、燃速耗尽预测（TTE）与低额/重置通知
+- 本地用量分析、类 Langfuse 单会话 Trace 分析、全局工具与 MCP 可靠性排行、Prompt Cache 省钱 ROI 与离线 HTML 报告
+- Git 成果关联的工作回顾、脱敏站会日报/周期汇总导出与 SQLite FTS5 `⌘K` 全文检索
+- 集成诊断与一键修复/还原、只读 Agent 环境与 MCP 审计、默认关闭的本地 OTLP/HTTP 接收端与仓库内伴侣 CLI
 
-下面这些不属于当前正式支持承诺：
+以下内容不属于当前正式支持承诺：
 
-- 通用聊天控制台
-- 自由文本的 CodePal -> agent 发消息能力
-- 深度 IDE 导航保证
-- 对所有上游工具都承诺“完全跨界面一致”
+- 本地 HTTP 推理代理 / API 网关（已在 v1.3.19+ 退役）
+- 拦截原生审批弹窗，或向非托管会话注入自由文本消息
+- 后台自动调度、自动审批或自动合并
 - 超出当前校准范围的其他 JetBrains IDE
+- 云同步、团队监控或个人开发者绩效打分
 
-## Codex 说明
+## 哪些问题属于支持范围
 
-Codex 当前正式支持的是基于 session 日志的监控可见性。`notify` hook 的接入基础已存在，但在当前公开 v1 基线里，Codex 还不能被描述为“已经完成实时审批闭环”。
+属于正式支持范围的例子：
 
-## 哪些问题属于当前支持范围
+- 受支持集成无法出现在会话列表，或对话记录/用量解析回归
+- 受支持额度平台（Claude Code / Codex / Cursor / Antigravity）无法刷新或剩余百分比/重置时间异常
+- 设置页集成诊断、环境与 MCP 审计或一键修复/还原功能退化
+- 正式签名 macOS 发布包无法启动、未通过 Gatekeeper 校验或应用内更新失败
 
-属于当前支持范围的例子：
+不属于正式支持范围或低置信处理的例子：
 
-- 受支持集成不再出现在 session 列表里
-- 受支持的 quota / 登录流程在 CodePal 里无法刷新
-- settings 诊断能力出现明显回退
-- 已打包应用在当前支持的 macOS 发布路径上无法启动或更新
+- 非 macOS 平台或 Intel macOS 打包
+- 未覆盖的 IDE 变体
+- 路线图中尚未交付的规划能力
+- 上游工具变更未文档化的日志或 CLI 输出格式且仓库尚未重新校准
 
-当前不属于正式支持承诺，或只能低置信处理的例子：
+## 提交问题时建议附带
 
-- 不受支持的平台
-- 不受支持的 IDE 变体
-- README / roadmap 里没有写成已交付的投机能力
-- 上游工具修改了未文档化 payload，且仓库尚未完成重新校准
-
-## 提交支持问题时建议附带
-
-- 涉及哪个 agent / IDE
-- 你期望发生什么
-- 实际发生了什么
-- 是否稳定复现
-- CodePal 设置页里复制出的诊断摘要
-- 如有必要，附截图或上游日志片段
+- 涉及哪个 Agent / IDE
+- 期望行为与实际现象
+- 是否可稳定复现
+- 在 **设置 → 高级 → 支持** 中复制的诊断摘要
+- 如有帮助，附脱敏后的截图或上游日志片段
