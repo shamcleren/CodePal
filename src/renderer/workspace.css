@@ -172,7 +172,7 @@
 .pinned-quota-strip__window { align-items: baseline; gap: 3px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .pinned-quota-strip__window > span { color: var(--muted); }
 
-.workspace-quota-page { flex: 1; min-height: 0; overflow: auto; padding-bottom: 14px; }
+.workspace-quota-page { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: 14px; }
 .quota-bar { height: 5px; border-radius: 8px; background: var(--surface-muted); overflow: hidden; margin-block: 3px; }
 .quota-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--workspace-ink); }
 .quota-bar[data-low="true"] > span { background: var(--waiting); }

@@ -35,8 +35,8 @@ export function quotaTrendWindow(range: QuotaTrendRange, nowMs: number, calendar
   return { startMs, endMs: Math.max(nowMs, startMs + HOUR_MS), nowMs, calendar };
 }
 const SERIES_COLORS = 8;
-const HEIGHT = 190;
-const PAD = { left: 40, right: 14, top: 12, bottom: 24 };
+const HEIGHT = 220;
+const PAD = { left: 42, right: 18, top: 14, bottom: 26 };
 
 export type QuotaTrendPoint = { t: number; v: number };
 export type QuotaPeriod = "5h" | "daily" | "weekly" | "monthly";
@@ -181,13 +181,6 @@ function groupByProvider(series: QuotaTrendSeries[]): [AccountQuotaProvider, Quo
   return [...groups.entries()];
 }
 
-/** Rows of one provider grouped by model family, keeping order. */
-function groupByFamily(series: QuotaTrendSeries[]): [string, QuotaTrendSeries[]][] {
-  const groups = new Map<string, QuotaTrendSeries[]>();
-  for (const row of series) groups.set(row.group, [...(groups.get(row.group) ?? []), row]);
-  return [...groups.entries()];
-}
-
 function SeriesSwatch({ row }: { row: QuotaTrendSeries }) {
   return (
     <svg className={`quota-trend__swatch quota-trend__series--${row.colorIndex} quota-trend__style--${row.lineStyle}`}
@@ -238,9 +231,11 @@ export function timeTicks(startMs: number, endMs: number, range: QuotaTrendRange
 export function AccountQuotaTrend({
   refreshKey,
   windowOrder,
+  visibleProviders,
 }: {
   refreshKey: string;
   windowOrder: Partial<Record<AccountQuotaProvider, string[]>>;
+  visibleProviders?: AccountQuotaProvider[];
 }) {
   const { locale, formatDateTime } = useI18n();
   const zh = locale.startsWith("zh");
@@ -251,7 +246,7 @@ export function AccountQuotaTrend({
   const [failed, setFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [hoverT, setHoverT] = useState<number | null>(null);
-  const [width, setWidth] = useState(560);
+  const [width, setWidth] = useState(640);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -264,21 +259,44 @@ export function AccountQuotaTrend({
     return () => { active = false; };
   }, [api, refreshKey]);
 
-  useEffect(() => {
-    const element = wrapRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(260, entry.contentRect.width)));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [history]);
-
   const samples = history?.samples ?? [];
+  const availableProviders = useMemo(() => {
+    const set = new Set<AccountQuotaProvider>(visibleProviders ?? ACCOUNT_QUOTA_PROVIDERS);
+    for (const s of samples) set.add(s.provider);
+    return ACCOUNT_QUOTA_PROVIDERS.filter((id) => set.has(id));
+  }, [visibleProviders, samples]);
+
+  useEffect(() => {
+    if (selection !== "all" && !availableProviders.includes(selection)) {
+      setSelection("all");
+    }
+  }, [selection, availableProviders]);
+
   const { startMs, endMs } = quotaTrendWindow(range, nowMs, zh);
   const timeZone = zh ? BEIJING_TIME_ZONE : undefined;
   const series = useMemo(
     () => buildQuotaTrendSeries(samples, selection, { startMs, endMs: nowMs, windowOrder, zh }),
     [samples, selection, startMs, nowMs, windowOrder, zh],
   );
+  const hasSeries = series.length > 0;
+
+  useEffect(() => {
+    const element = wrapRef.current;
+    if (!element) return;
+    const updateWidth = (raw: number) => {
+      if (Number.isFinite(raw) && raw > 0) {
+        setWidth(Math.max(320, Math.round(raw)));
+      }
+    };
+    updateWidth(element.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      updateWidth(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [history, hasSeries]);
+
   const showProviders = selection === "all";
 
   if (!api?.getAccountQuotaHistory) return null;
@@ -308,9 +326,13 @@ export function AccountQuotaTrend({
   const rangeLabel = (value: QuotaTrendRange) => (value === "24h" ? (zh ? "今天" : "24h") : value === "7d" ? (zh ? "7 天" : "7d") : (zh ? "30 天" : "30d"));
   const selectionLabel = (value: QuotaTrendSelection) => (value === "all" ? (zh ? "全部" : "All") : QUOTA_PROVIDER_NAMES[value]);
   const hoverGroups = groupByProvider(hoverValues.map(({ row }) => row));
-  // A family name adds nothing when it is just the provider ("Codex") or when the window has no period.
-  const familyShown = (row: QuotaTrendSeries) => Boolean(row.periodLabel)
-    && !(showProviders && row.group === QUOTA_PROVIDER_NAMES[row.provider]);
+  // Unified label for every row across tooltip and legend so no model column is ever left blank.
+  const unifiedRowLabel = (row: QuotaTrendSeries) => {
+    if (showProviders && row.group === QUOTA_PROVIDER_NAMES[row.provider]) {
+      return row.periodLabel || row.group;
+    }
+    return row.label;
+  };
   const latestLabel = (value: number) => (zh ? `最近 ${percent(value)}` : `Latest ${percent(value)}`);
   const hoverValueOf = new Map(hoverValues.map(({ row, value }) => [row.key, value]));
   const emptyMessage = history && !history.enabled
@@ -327,7 +349,7 @@ export function AccountQuotaTrend({
         </div>
         <div className="quota-trend__controls">
           <div className="analytics-page__segmented" role="group" aria-label={zh ? "额度来源" : "Quota provider"}>
-            {(["all", ...ACCOUNT_QUOTA_PROVIDERS] as QuotaTrendSelection[]).map((id) => (
+            {(["all", ...availableProviders] as QuotaTrendSelection[]).map((id) => (
               <button key={id} type="button" aria-pressed={selection === id}
                 className={`analytics-page__segment ${selection === id ? "analytics-page__segment--active" : ""}`}
                 onClick={() => { setSelection(id); setHoverT(null); }}>
@@ -377,8 +399,14 @@ export function AccountQuotaTrend({
                   <g key={`${row.key}:${segment[0].t}`}
                     className={`quota-trend__series quota-trend__series--${row.colorIndex} quota-trend__style--${row.lineStyle}`}>
                     <path className="quota-trend__line" d={linePath(segment, extend)} />
-                    {segment.length === 1 && extend === undefined
-                      ? <circle className="quota-trend__dot" cx={x(segment[0].t)} cy={y(segment[0].v)} r={2.5} /> : null}
+                    {isLast ? (
+                      <circle
+                        className="quota-trend__dot"
+                        cx={x(extend ?? lastPoint.t)}
+                        cy={y(lastPoint.v)}
+                        r={3}
+                      />
+                    ) : null}
                   </g>
                 );
               }))}
@@ -401,14 +429,13 @@ export function AccountQuotaTrend({
                   <div key={groupProvider} className="quota-trend__tooltip-group">
                     {showProviders ? <em>{QUOTA_PROVIDER_NAMES[groupProvider]}</em> : null}
                     <div className="quota-trend__tooltip-rows">
-                      {groupByFamily(rows).flatMap(([family, members]) => members.map((row, index) => (
+                      {rows.map((row) => (
                         <div key={row.key} className="quota-trend__tooltip-row">
                           <SeriesSwatch row={row} />
-                          <span className="quota-trend__family">{index === 0 && familyShown(row) ? family : ""}</span>
-                          <span className="quota-trend__period">{row.periodLabel || (familyShown(row) ? "" : family)}</span>
+                          <span className="quota-trend__row-label">{unifiedRowLabel(row)}</span>
                           <b>{percent(hoverValueOf.get(row.key) ?? 0)}</b>
                         </div>
-                      )))}
+                      ))}
                     </div>
                   </div>
                 ))}
@@ -420,16 +447,11 @@ export function AccountQuotaTrend({
               <div key={groupProvider} className="quota-trend__legend-group">
                 {showProviders ? <strong>{QUOTA_PROVIDER_NAMES[groupProvider]}</strong> : null}
                 <ul>
-                  {groupByFamily(rows).map(([family, members]) => (
-                    <li key={family} className="quota-trend__legend-family">
-                      {familyShown(members[0]) ? <span className="quota-trend__family">{family}</span> : null}
-                      {members.map((row) => (
-                        <span key={row.key} className="quota-trend__legend-item" title={`${row.label} · ${latestLabel(row.latest.v)}`}>
-                          <SeriesSwatch row={row} />
-                          <span>{row.periodLabel || (familyShown(row) ? "" : family)}</span>
-                          <b>{percent(row.latest.v)}</b>
-                        </span>
-                      ))}
+                  {rows.map((row) => (
+                    <li key={row.key} className="quota-trend__legend-item" title={`${row.label} · ${latestLabel(row.latest.v)}`}>
+                      <SeriesSwatch row={row} />
+                      <span>{unifiedRowLabel(row)}</span>
+                      <b>{percent(row.latest.v)}</b>
                     </li>
                   ))}
                 </ul>

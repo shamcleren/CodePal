@@ -13,14 +13,31 @@ export type QuotaWindowPacing = {
   remainingPercent: number;
   /** Estimated burn velocity in percentage points per hour (null when not burning / insufficient samples). */
   burnPerHour: number | null;
+  /** Maximum sustainable burn rate (%/h) to last until reset. */
+  safeBurnPerHour: number | null;
+  /** Ratio of current burn rate to sustainable burn rate (>1 means burning faster than reset allows). */
+  paceMultiple: number | null;
   /** Projected milliseconds until 0% at current burn velocity. */
   projectedExhaustionMs: number | null;
   /** Milliseconds until the window resets (when resetAt is in the future). */
   timeToResetMs: number | null;
+  /** Milliseconds by which exhaustion arrives earlier than reset (when willExhaustBeforeReset is true). */
+  shortfallMs: number | null;
+  /** Projected remaining percentage at reset time (negative means projected shortfall/overage). */
+  projectedRemainingAtReset: number | null;
+  /** Positive percentage points needed beyond remaining allowance to survive until reset at current rate. */
+  projectedOveragePercent: number | null;
   /** True when projected exhaustion arrives meaningfully before reset. */
   willExhaustBeforeReset: boolean;
   status: QuotaPacingStatus;
   sampleCount: number;
+};
+
+export type QuotaWindowAlert = {
+  provider: AccountQuotaProvider;
+  windowId: string;
+  label: string;
+  pacing: QuotaWindowPacing;
 };
 
 export type ProviderHeadroomRank = {
@@ -36,6 +53,8 @@ export type QuotaHeadroomRecommendation = {
   healthiest: ProviderHeadroomRank | null;
   pressured: ProviderHeadroomRank[];
   ranked: ProviderHeadroomRank[];
+  atRiskWindows: QuotaWindowAlert[];
+  depletedWindows: QuotaWindowAlert[];
 };
 
 const HOUR_MS = 60 * 60_000;
@@ -104,8 +123,13 @@ export function computeWindowPacing(
       windowId: window.id,
       remainingPercent: 0,
       burnPerHour: null,
+      safeBurnPerHour: timeToResetMs !== null && timeToResetMs > 0 ? 0 : null,
+      paceMultiple: null,
       projectedExhaustionMs: 0,
       timeToResetMs,
+      shortfallMs: timeToResetMs,
+      projectedRemainingAtReset: 0,
+      projectedOveragePercent: null,
       willExhaustBeforeReset: true,
       status: "depleted",
       sampleCount: 0,
@@ -134,10 +158,35 @@ export function computeWindowPacing(
       ? (remainingPercent / burnPerHour) * HOUR_MS
       : null;
 
+  const safeBurnPerHour =
+    timeToResetMs !== null && timeToResetMs > 0
+      ? remainingPercent / (timeToResetMs / HOUR_MS)
+      : null;
+
+  const paceMultiple =
+    burnPerHour !== null && safeBurnPerHour !== null && safeBurnPerHour > 0
+      ? burnPerHour / safeBurnPerHour
+      : null;
+
+  const projectedRemainingAtReset =
+    burnPerHour !== null && timeToResetMs !== null
+      ? remainingPercent - burnPerHour * (timeToResetMs / HOUR_MS)
+      : null;
+
+  const projectedOveragePercent =
+    projectedRemainingAtReset !== null && projectedRemainingAtReset < 0
+      ? Math.abs(projectedRemainingAtReset)
+      : null;
+
   const willExhaustBeforeReset =
     projectedExhaustionMs !== null &&
     timeToResetMs !== null &&
     projectedExhaustionMs < timeToResetMs * 0.92;
+
+  const shortfallMs =
+    willExhaustBeforeReset && timeToResetMs !== null && projectedExhaustionMs !== null
+      ? Math.max(0, timeToResetMs - projectedExhaustionMs)
+      : null;
 
   let status: QuotaPacingStatus;
   if (
@@ -162,8 +211,13 @@ export function computeWindowPacing(
     windowId: window.id,
     remainingPercent,
     burnPerHour,
+    safeBurnPerHour,
+    paceMultiple,
     projectedExhaustionMs,
     timeToResetMs,
+    shortfallMs,
+    projectedRemainingAtReset,
+    projectedOveragePercent,
     willExhaustBeforeReset,
     status,
     sampleCount: series.length,
@@ -198,6 +252,8 @@ export function recommendQuotaProvider(
   now = Date.now(),
 ): QuotaHeadroomRecommendation {
   const ranked: ProviderHeadroomRank[] = [];
+  const atRiskWindows: QuotaWindowAlert[] = [];
+  const depletedWindows: QuotaWindowAlert[] = [];
 
   for (const [providerKey, reading] of Object.entries(overview)) {
     const provider = providerKey as AccountQuotaProvider;
@@ -218,6 +274,13 @@ export function recommendQuotaProvider(
       if (STATUS_SEVERITY[status] > STATUS_SEVERITY[worstStatus]) {
         worstStatus = status;
       }
+      if (pacing) {
+        if (pacing.status === "depleted") {
+          depletedWindows.push({ provider, windowId: row.id, label: row.label, pacing });
+        } else if (pacing.willExhaustBeforeReset || pacing.status === "critical") {
+          atRiskWindows.push({ provider, windowId: row.id, label: row.label, pacing });
+        }
+      }
     }
 
     const headroomPercent = Math.min(100, Math.max(0, tightest.remainingPercent));
@@ -233,6 +296,11 @@ export function recommendQuotaProvider(
   }
 
   ranked.sort((a, b) => b.score - a.score || b.headroomPercent - a.headroomPercent);
+  atRiskWindows.sort(
+    (a, b) =>
+      (a.pacing.projectedExhaustionMs ?? Infinity) - (b.pacing.projectedExhaustionMs ?? Infinity) ||
+      a.pacing.remainingPercent - b.pacing.remainingPercent,
+  );
   const healthiest = ranked.length > 0 && ranked[0].headroomPercent > 0 ? ranked[0] : null;
   const pressured = ranked.filter(
     (entry) =>
@@ -241,7 +309,7 @@ export function recommendQuotaProvider(
       entry.worstStatus === "fast",
   );
 
-  return { healthiest, pressured, ranked };
+  return { healthiest, pressured, ranked, atRiskWindows, depletedWindows };
 }
 
 export function formatShortDuration(ms: number, zh: boolean): string {

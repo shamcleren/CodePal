@@ -9,7 +9,7 @@ import {
 } from "../../shared/quotaPacing";
 import { useI18n } from "../i18n";
 import { quotaProviderIcons } from "../quotaProviderIcons";
-import { AccountQuotaTrend } from "./AccountQuotaTrend";
+import { AccountQuotaTrend, describeQuotaWindow } from "./AccountQuotaTrend";
 import "./AccountQuotaDashboard.css";
 
 const providers: Array<[AccountQuotaProvider, string, string, string]> = [
@@ -19,26 +19,66 @@ const providers: Array<[AccountQuotaProvider, string, string, string]> = [
   ["antigravity", "Antigravity", "Google 官方 CLI", "Official Google CLI"],
 ];
 
-function pacingText(pacing: QuotaWindowPacing, zh: boolean): string | null {
+function formatRate(rate: number): string {
+  if (rate >= 10) return `${Math.round(rate)}%/h`;
+  return `${Number(rate.toFixed(1))}%/h`;
+}
+
+function formatWindowTitle(provider: AccountQuotaProvider, windowId: string, label: string, zh: boolean): string {
+  const desc = describeQuotaWindow(provider, windowId, label, zh);
+  const providerName = QUOTA_PROVIDER_NAMES[provider];
+  if (desc.group === providerName && desc.periodLabel) {
+    return `${providerName} · ${desc.periodLabel}`;
+  }
+  return desc.periodLabel ? `${desc.group} · ${desc.periodLabel}` : desc.group;
+}
+
+function pacingBadge(pacing: QuotaWindowPacing, zh: boolean): string | null {
+  if (pacing.status === "depleted") return zh ? "已耗尽" : "Depleted";
+  if (pacing.willExhaustBeforeReset) return zh ? "撑不到重置" : "Won't last";
+  if (pacing.status === "critical") return zh ? "余量紧张" : "Low";
+  if (pacing.status === "safe") return zh ? "可撑到重置" : "On track";
+  return null;
+}
+
+function pacingDetails(pacing: QuotaWindowPacing, zh: boolean): { primary: string; secondary?: string } | null {
   if (pacing.status === "depleted") {
-    return pacing.timeToResetMs
-      ? (zh ? `已耗尽 · ${formatShortDuration(pacing.timeToResetMs, true)} 后重置` : `Depleted · resets in ${formatShortDuration(pacing.timeToResetMs, false)}`)
-      : (zh ? "已耗尽" : "Depleted");
+    return {
+      primary: pacing.timeToResetMs
+        ? (zh ? `距重置还有 ${formatShortDuration(pacing.timeToResetMs, true)}` : `Resets in ${formatShortDuration(pacing.timeToResetMs, false)}`)
+        : (zh ? "当前窗口额度已用完" : "Window allowance exhausted"),
+    };
   }
   if (pacing.burnPerHour !== null && pacing.projectedExhaustionMs !== null) {
-    const rate = `${Math.round(pacing.burnPerHour)}%/h`;
+    const rate = formatRate(pacing.burnPerHour);
     const tte = formatShortDuration(pacing.projectedExhaustionMs, zh);
     if (pacing.willExhaustBeforeReset) {
-      return zh
-        ? `燃速 ${rate} · 约 ${tte} 耗尽（早于重置）`
-        : `${rate} burn · ~${tte} left (before reset)`;
+      const shortfall = pacing.shortfallMs ? formatShortDuration(pacing.shortfallMs, zh) : null;
+      const overage =
+        pacing.projectedOveragePercent !== null
+          ? `${Math.max(1, Math.round(pacing.projectedOveragePercent))}%`
+          : null;
+      const safeRate = pacing.safeBurnPerHour !== null ? formatRate(pacing.safeBurnPerHour) : null;
+      const primary = zh
+        ? `约 ${tte} 耗尽${shortfall ? ` · 提前 ${shortfall}` : ""}${overage ? `（缺口 ${overage}）` : ""}`
+        : `~${tte} left${shortfall ? ` · ${shortfall} short` : ""}${overage ? ` (-${overage})` : ""}`;
+      const secondary = safeRate
+        ? (zh ? `当前 ${rate} · 安全线 ≤ ${safeRate}` : `Burning ${rate} · safe ≤ ${safeRate}`)
+        : (zh ? `当前燃速 ${rate}` : `Burn rate ${rate}`);
+      return { primary, secondary };
     }
-    return zh
-      ? `燃速 ${rate} · 进度安全`
-      : `${rate} burn · on track`;
+    const projectedRem =
+      pacing.projectedRemainingAtReset !== null
+        ? Math.max(0, Math.round(pacing.projectedRemainingAtReset))
+        : null;
+    const primary =
+      projectedRem !== null
+        ? (zh ? `预计重置时余 ${projectedRem}%（当前 ${rate}）` : `~${projectedRem}% left at reset (${rate})`)
+        : (zh ? `当前 ${rate} · 进度安全` : `${rate} burn · on track`);
+    return { primary };
   }
   if (pacing.status === "critical") {
-    return zh ? "余量紧张（<15%）" : "Low headroom (<15%)";
+    return { primary: zh ? "剩余不足 15%，注意控制用量" : "Below 15% remaining" };
   }
   return null;
 }
@@ -139,6 +179,29 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
     }
     return { pacingByKey: map, headroom: recommendQuotaProvider(data, map, now) };
   }, [data, recentSamples]);
+
+  // Hide unconnected providers (especially Claude when Claude Code statusLine is not configured)
+  // as long as at least one provider has live/stale quota data.
+  const visibleProviders = useMemo(() => {
+    const anyConnected = providers.some(([id]) => {
+      const reading = data[id];
+      return Boolean(reading && (reading.status === "ready" || reading.status === "stale") && reading.windows.length > 0);
+    });
+    if (!anyConnected) return providers;
+    return providers.filter(([id]) => {
+      const reading = data[id];
+      if (!reading) return loading;
+      if (reading.windows.length > 0) return true;
+      if (id === "claude" && reading.status === "unavailable") return false;
+      return reading.status !== "unavailable";
+    });
+  }, [data, loading]);
+
+  const visibleProviderIds = useMemo(
+    () => visibleProviders.map(([id]) => id),
+    [visibleProviders],
+  );
+
   const trendWindowOrder = useMemo(
     () => Object.fromEntries(providers.map(([id]) => [id, (data[id]?.windows ?? []).map((row) => row.id)])),
     [data],
@@ -172,6 +235,11 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   if (!api?.getAccountQuota) return null;
 
   const Heading = standalone ? "h2" : "h3";
+  const showNavigator =
+    headroom.ranked.length >= 2 ||
+    headroom.atRiskWindows.length > 0 ||
+    headroom.depletedWindows.length > 0;
+
   return (
     <section className="account-quotas" aria-labelledby="account-quotas-title">
       <div className="account-quotas__header">
@@ -227,7 +295,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
         </label>
       ) : null}
       {intervalError && <small role="status">{zh ? "未能读取或保存刷新间隔。" : "Could not load or save refresh intervals."}</small>}
-      {headroom.ranked.length >= 2 || headroom.pressured.length > 0 ? (
+      {showNavigator ? (
         <div className="account-quotas__navigator" role="region" aria-label={zh ? "额度领航建议" : "Quota pacing navigator"}>
           {headroom.healthiest ? (
             <div className="account-quotas__nav-item account-quotas__nav-item--safe">
@@ -237,12 +305,41 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
               </strong>
             </div>
           ) : null}
-          {headroom.pressured.length > 0 ? (
+          {headroom.atRiskWindows.length > 0 ? (
             <div className="account-quotas__nav-item account-quotas__nav-item--warn">
-              <span>{zh ? "需要留意燃速" : "Under pressure"}</span>
+              <span>{zh ? "按当前速率撑不到重置" : "Won't last to reset"}</span>
               <strong>
-                {headroom.pressured
-                  .map((entry) => `${QUOTA_PROVIDER_NAMES[entry.provider]} ${Math.round(entry.headroomPercent)}%`)
+                {headroom.atRiskWindows
+                  .map(({ provider, windowId, label, pacing }) => {
+                    const winName = formatWindowTitle(provider, windowId, label, zh);
+                    const prefix = winName.startsWith(QUOTA_PROVIDER_NAMES[provider])
+                      ? winName
+                      : `${QUOTA_PROVIDER_NAMES[provider]} ${winName}`;
+                    if (pacing.shortfallMs) {
+                      const gap = formatShortDuration(pacing.shortfallMs, zh);
+                      const overage =
+                        pacing.projectedOveragePercent !== null
+                          ? (zh ? `，缺口 ${Math.max(1, Math.round(pacing.projectedOveragePercent))}%` : `, -${Math.max(1, Math.round(pacing.projectedOveragePercent))}%`)
+                          : "";
+                      return zh ? `${prefix}（提前 ${gap}耗尽${overage}）` : `${prefix} (${gap} short${overage})`;
+                    }
+                    return `${prefix} (${Math.round(pacing.remainingPercent)}%)`;
+                  })
+                  .join(" · ")}
+              </strong>
+            </div>
+          ) : null}
+          {headroom.depletedWindows.length > 0 ? (
+            <div className="account-quotas__nav-item account-quotas__nav-item--depleted">
+              <span>{zh ? "已耗尽" : "Depleted"}</span>
+              <strong>
+                {headroom.depletedWindows
+                  .map(({ provider, windowId, label }) => {
+                    const winName = formatWindowTitle(provider, windowId, label, zh);
+                    return winName.startsWith(QUOTA_PROVIDER_NAMES[provider])
+                      ? winName
+                      : `${QUOTA_PROVIDER_NAMES[provider]} ${winName}`;
+                  })
                   .join(" · ")}
               </strong>
             </div>
@@ -250,7 +347,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
         </div>
       ) : null}
       <div className="account-quotas__grid">
-        {providers.map(([id, name, sourceZh, sourceEn]) => {
+        {visibleProviders.map(([id, name, sourceZh, sourceEn]) => {
           const reading = data[id];
           return (
             <article key={id} className="account-quotas__card" aria-busy={loading && !reading}>
@@ -264,12 +361,14 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                 const pinned = pins.some((pin) => pin.provider === id && pin.windowId === row.id);
                 const expired = row.resetAt !== undefined && row.resetAt <= Date.now();
                 const remaining = `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(row.remainingPercent)}%`;
+                const displayTitle = formatWindowTitle(id, row.id, row.label, zh);
                 const pacing = !expired ? pacingByKey.get(`${id}:${row.id}`) : undefined;
-                const paceSummary = pacing ? pacingText(pacing, zh) : null;
+                const badge = pacing ? pacingBadge(pacing, zh) : null;
+                const details = pacing ? pacingDetails(pacing, zh) : null;
                 return (
                   <div key={row.id} className="account-quotas__window">
                     <div className="account-quotas__window-label">
-                      <span>{row.label}</span>
+                      <span title={row.label}>{displayTitle}</span>
                       {canPin ? <button type="button" className="account-quotas__pin" aria-pressed={pinned}
                         aria-label={`${zh ? "固定到菜单栏" : "Pin to menu bar"}: ${row.label}`}
                         disabled={pinBusy || (!pinned && atPinLimit)}
@@ -279,15 +378,23 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                     </div>
                     {expired ? <strong>{zh ? "已到重置时间，请刷新" : "Reset time passed; refresh"}</strong> : (
                       <>
-                        <strong>{zh ? `剩余 ${remaining}` : `${remaining} left`}</strong>
-                        <div className="quota-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.remainingPercent} aria-label={row.label} data-low={row.remainingPercent < 20}>
+                        <div className="account-quotas__value-row">
+                          <strong>{zh ? `剩余 ${remaining}` : `${remaining} left`}</strong>
+                          {badge ? (
+                            <span className="account-quotas__badge" data-status={pacing?.status}>
+                              {badge}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="quota-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.remainingPercent} aria-label={displayTitle} data-low={row.remainingPercent < 20}>
                           <span style={{ width: `${row.remainingPercent}%` }} />
                         </div>
                       </>
                     )}
-                    {paceSummary ? (
+                    {details ? (
                       <small className="account-quotas__pacing" data-status={pacing?.status}>
-                        {paceSummary}
+                        {details.primary}
+                        {details.secondary ? <span className="account-quotas__pacing-sub">{details.secondary}</span> : null}
                       </small>
                     ) : null}
                     {(row.resetAt || row.resetDay) && !expired ? (
@@ -336,7 +443,11 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
           );
         })}
       </div>
-      <AccountQuotaTrend refreshKey={trendRefreshKey} windowOrder={trendWindowOrder} />
+      <AccountQuotaTrend
+        refreshKey={trendRefreshKey}
+        windowOrder={trendWindowOrder}
+        visibleProviders={visibleProviderIds}
+      />
     </section>
   );
 }

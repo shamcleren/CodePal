@@ -49,6 +49,11 @@ describe("quotaPacing", () => {
     expect(pacing.burnPerHour).toBeCloseTo(20, 1);
     expect(pacing.projectedExhaustionMs).toBeCloseTo(3 * HOUR, -3);
     expect(pacing.willExhaustBeforeReset).toBe(true);
+    expect(pacing.shortfallMs).toBeCloseTo(1 * HOUR, -3);
+    expect(pacing.projectedRemainingAtReset).toBeCloseTo(-20, 1);
+    expect(pacing.projectedOveragePercent).toBeCloseTo(20, 1);
+    expect(pacing.safeBurnPerHour).toBeCloseTo(15, 1);
+    expect(pacing.paceMultiple).toBeCloseTo(20 / 15, 2);
     expect(pacing.status).toBe("fast");
   });
 
@@ -66,6 +71,9 @@ describe("quotaPacing", () => {
     );
     expect(pacing.burnPerHour).toBeCloseTo(10, 1);
     expect(pacing.willExhaustBeforeReset).toBe(false);
+    expect(pacing.projectedRemainingAtReset).toBeCloseTo(50, 1);
+    expect(pacing.projectedOveragePercent).toBeNull();
+    expect(pacing.shortfallMs).toBeNull();
     expect(pacing.status).toBe("safe");
   });
 
@@ -120,6 +128,8 @@ describe("quotaPacing", () => {
     const rec = recommendQuotaProvider(overview, pacings, now);
     expect(rec.healthiest?.provider).toBe("antigravity");
     expect(rec.pressured.map((entry) => entry.provider)).toEqual(["codex"]);
+    expect(rec.atRiskWindows.map((entry) => entry.provider)).toEqual(["codex"]);
+    expect(rec.depletedWindows).toEqual([]);
     expect(rec.ranked.map((entry) => entry.provider)).toEqual(["antigravity", "claude", "codex"]);
   });
 
