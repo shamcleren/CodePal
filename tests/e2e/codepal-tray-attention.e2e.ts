@@ -18,6 +18,8 @@ test("lists the sessions counted by the macOS tray and supports direct updates",
     const workspace = await codepal.app.firstWindow();
     await workspace.evaluate(() => window.codepal.updateAppSettings({ locale: "zh-CN" }));
     await expect.poll(() => workspace.evaluate(() => window.codepal.getTraySessions())).not.toBeNull();
+    const desktopApp = () => codepal!.app.evaluate(({ app }) => app.dock?.isVisible());
+    await expect.poll(desktopApp).toBe(true);
 
     const popoverOpened = codepal.app.waitForEvent("window");
     for (const [id, title, directory] of [
@@ -33,6 +35,7 @@ test("lists the sessions counted by the macOS tray and supports direct updates",
 
     const popover = await popoverOpened;
     await expect(popover).toHaveURL(/mode=popover/);
+    await expect.poll(desktopApp).toBe(true);
     const attention = popover.locator("section").filter({ has: popover.getByRole("heading", { name: "待关注 (2)" }) });
     await expect(attention.locator(".tray-popover__row-title")).toHaveCount(2);
     await expect(attention).toContainText("Review project changes");
@@ -61,6 +64,17 @@ test("lists the sessions counted by the macOS tray and supports direct updates",
     }, codepal.ipcTarget);
     await expect(attention).toHaveCount(0);
     await expect(popover.locator(".tray-popover__counts")).toHaveText("2 运行中");
+
+    const nativeWorkspace = await codepal.app.browserWindow(workspace);
+    expect(await nativeWorkspace.evaluate((win) => win.isFullScreenable())).toBe(false);
+    await header.getByRole("button", { name: "打开工作台" }).click();
+    await nativeWorkspace.evaluate((win) => win.maximize());
+    await expect.poll(() => codepal!.app.evaluate(({ BrowserWindow, screen }) => {
+      const win = BrowserWindow.getAllWindows().find((window) => !window.webContents.getURL().includes("mode=popover"))!;
+      const bounds = win.getBounds();
+      const { workArea } = screen.getDisplayMatching(bounds);
+      return win.isVisible() && win.isMaximized() && !win.isFullScreen() && bounds.y >= workArea.y;
+    })).toBe(true);
   } finally {
     await codepal?.close();
     await collector.close();

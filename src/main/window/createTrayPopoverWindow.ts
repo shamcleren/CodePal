@@ -46,7 +46,8 @@ export function createTrayPopoverWindow(options?: CreateTrayPopoverWindowOptions
   if (isMac) {
     win.setAlwaysOnTop(true, "pop-up-menu");
   }
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // The non-activating panel can join other Spaces without changing the main app's activation policy.
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: isMac });
 
   win.on("blur", () => {
     if (!win.isDestroyed() && win.isVisible()) {

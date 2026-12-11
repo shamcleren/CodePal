@@ -166,6 +166,8 @@ export function createFloatingWindow(): BrowserWindow {
     show: false,
     ...(isMac
       ? {
+          // Keep the green button on the current desktop, where macOS reserves the menu bar.
+          fullscreenable: false,
           titleBarStyle: "hiddenInset" as const,
           trafficLightPosition: { ...MAC_TRAFFIC_LIGHT_POSITION },
         }

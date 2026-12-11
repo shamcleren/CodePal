@@ -93,7 +93,10 @@ describe("createTrayPopoverWindow", () => {
     if (process.platform === "darwin") {
       expect(mocks.setAlwaysOnTop).toHaveBeenCalledWith(true, "pop-up-menu");
     }
-    expect(mocks.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+    expect(mocks.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, {
+      visibleOnFullScreen: true,
+      skipTransformProcessType: process.platform === "darwin",
+    });
 
     mocks.listeners.get("blur")?.();
     expect(mocks.hide).toHaveBeenCalledTimes(1);

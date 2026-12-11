@@ -54,6 +54,7 @@ describe("createFloatingWindow", () => {
         show: false,
         ...(process.platform === "darwin"
           ? {
+              fullscreenable: false,
               titleBarStyle: "hiddenInset",
               trafficLightPosition: MAC_TRAFFIC_LIGHT_POSITION,
             }
