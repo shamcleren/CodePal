@@ -40,6 +40,7 @@ import { createFloatingWindow, ensureWindowWithinWorkArea } from "./window/creat
 import {
   createTrayPopoverWindow,
   positionTrayPopoverWindow,
+  showTrayPopoverWindow,
   TRAY_POPOVER_BLUR_DEBOUNCE_MS,
 } from "./window/createTrayPopoverWindow";
 import { shouldApplyHistorySettingsAtRuntime } from "./settings/settingsChange";
@@ -941,6 +942,11 @@ function getOrCreateMainWindow(options?: { showOnReady?: boolean }): BrowserWind
   mainWindow = win;
   mainWindowReady = false;
   pendingMainWindowShow = Boolean(options?.showOnReady) && !silentE2E;
+  win.on("focus", () => {
+    if (trayPopoverWindow && !trayPopoverWindow.isDestroyed() && trayPopoverWindow.isVisible()) {
+      trayPopoverWindow.hide();
+    }
+  });
   win.on("closed", () => {
     mainWindow = null;
     mainWindowReady = false;
@@ -1700,10 +1706,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
             });
           }
           positionTrayPopoverWindow(trayPopoverWindow, bounds);
-          trayPopoverWindow.show();
-          if (process.platform !== "darwin") {
-            trayPopoverWindow.focus();
-          }
+          showTrayPopoverWindow(trayPopoverWindow);
         },
       });
       updateTraySessionIndicator(sessionStore.getSessions());

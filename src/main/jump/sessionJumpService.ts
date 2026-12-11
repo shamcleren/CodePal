@@ -61,6 +61,7 @@ const APP_ACTIVATION_ALIASES: Record<string, readonly string[]> = {
 const CLI_AGENT_COMMAND_PATTERNS: Record<string, RegExp> = {
   claude: /(?:^|\/|\s)claude(?:\s|$)/i,
   codex: /(?:^|\/|\s)codex(?:\s|$)/i,
+  antigravity: /(?:^|\/|\s)agy(?:\s|$)/i,
   opencode: /(?:^|\/|\s)opencode(?:\s|$)/i,
   gemini: /(?:^|\/|\s)gemini(?:\s|$)/i,
   qoder: /(?:^|\/|\s)qoder(?:\s|$)/i,

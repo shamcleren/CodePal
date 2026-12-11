@@ -104,4 +104,41 @@ describe("createFloatingWindow", () => {
 
     expect(setBounds).not.toHaveBeenCalled();
   });
+
+  it("reserves menu-bar top inset on macOS secondary monitors when OS reports workArea === bounds", async () => {
+    const { resolveEffectiveWorkArea, ensureWindowWithinWorkArea } = await import("./createFloatingWindow");
+    const primary = {
+      bounds: { x: 0, y: 0, width: 1728, height: 1117 },
+      workArea: { x: 52, y: 33, width: 1676, height: 1084 },
+    };
+    const secondary = {
+      bounds: { x: 1728, y: -1140, width: 1080, height: 1920 },
+      workArea: { x: 1728, y: -1140, width: 1080, height: 1920 },
+    };
+
+    expect(resolveEffectiveWorkArea(secondary, primary, true)).toEqual({
+      x: 1728,
+      y: -1107,
+      width: 1080,
+      height: 1887,
+    });
+
+    mocks.getPrimaryDisplay.mockReturnValue(primary);
+    mocks.getDisplayMatching.mockReturnValue(secondary);
+    const setBounds = vi.fn();
+    ensureWindowWithinWorkArea({
+      isDestroyed: () => false,
+      isFullScreen: () => false,
+      isSimpleFullScreen: () => false,
+      getBounds: () => ({ x: 1728, y: -1140, width: 1080, height: 1920 }),
+      setBounds,
+    } as never);
+
+    if (process.platform === "darwin") {
+      expect(setBounds).toHaveBeenCalledWith(
+        { x: 1728, y: -1107, width: 1080, height: 1887 },
+        false,
+      );
+    }
+  });
 });

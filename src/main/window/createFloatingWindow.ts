@@ -7,6 +7,46 @@ const mainDir = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_WORKSPACE_WIDTH = 960;
 export const DEFAULT_WORKSPACE_HEIGHT = 790;
 export const MAC_TRAFFIC_LIGHT_POSITION = { x: 16, y: 15 } as const;
+const FALLBACK_MAC_MENUBAR_INSET = 32;
+
+type DisplayBoundsLike = {
+  bounds?: Rectangle;
+  workArea: Rectangle;
+};
+
+/**
+ * On macOS (especially macOS 26 Tahoe with multiple displays), secondary monitors
+ * still render a ~30px Window Server menu bar at the top while `NSScreen.visibleFrame`
+ * (Electron's `display.workArea`) often reports `workArea.y === bounds.y` (0 top inset).
+ * Reserve the menu bar inset so the window's top edge and traffic lights never clip behind it.
+ */
+export function resolveEffectiveWorkArea(
+  display: DisplayBoundsLike,
+  primaryDisplay?: DisplayBoundsLike | null,
+  isMac = process.platform === "darwin",
+): Rectangle {
+  const workArea = display.workArea;
+  if (!isMac || !display.bounds) {
+    return workArea;
+  }
+  const reportedTopInset = workArea.y - display.bounds.y;
+  if (reportedTopInset > 0) {
+    return workArea;
+  }
+  const primaryTopInset = primaryDisplay?.bounds
+    ? primaryDisplay.workArea.y - primaryDisplay.bounds.y
+    : 0;
+  const safeTopInset =
+    primaryTopInset >= 24 && primaryTopInset <= 44
+      ? primaryTopInset
+      : FALLBACK_MAC_MENUBAR_INSET;
+  return {
+    x: workArea.x,
+    y: workArea.y + safeTopInset,
+    width: workArea.width,
+    height: Math.max(1, workArea.height - safeTopInset),
+  };
+}
 
 function preloadPath(): string {
   return join(mainDir, "../preload/index.mjs");
@@ -36,8 +76,12 @@ function getDisplayWorkAreaForBounds(bounds: Rectangle): Rectangle | null {
   if (!screen || typeof screen.getDisplayMatching !== "function") {
     return null;
   }
-  const display = screen.getDisplayMatching(bounds) ?? screen.getPrimaryDisplay?.();
-  return display?.workArea ?? null;
+  const primary = typeof screen.getPrimaryDisplay === "function" ? screen.getPrimaryDisplay() : undefined;
+  const display = screen.getDisplayMatching(bounds) ?? primary;
+  if (!display?.workArea) {
+    return null;
+  }
+  return resolveEffectiveWorkArea(display, primary);
 }
 
 function isWindowFullscreen(win: BrowserWindow): boolean {
@@ -104,10 +148,13 @@ function ensureTopEdgeWithinWorkArea(win: BrowserWindow): void {
 
 export function createFloatingWindow(): BrowserWindow {
   const isMac = process.platform === "darwin";
-  const primaryWorkArea =
+  const primaryDisplay =
     screen && typeof screen.getPrimaryDisplay === "function"
-      ? screen.getPrimaryDisplay()?.workArea
+      ? screen.getPrimaryDisplay()
       : undefined;
+  const primaryWorkArea = primaryDisplay?.workArea
+    ? resolveEffectiveWorkArea(primaryDisplay, primaryDisplay)
+    : undefined;
   const initialBounds = primaryWorkArea ? computeInitialWorkspaceBounds(primaryWorkArea) : null;
 
   const win = new BrowserWindow({
@@ -134,9 +181,19 @@ export function createFloatingWindow(): BrowserWindow {
 
   if (typeof win.on === "function") {
     win.on("show", () => ensureWindowWithinWorkArea(win));
+    win.on("maximize", () => ensureWindowWithinWorkArea(win));
+    win.on("restore", () => ensureWindowWithinWorkArea(win));
     win.on("leave-full-screen", () => ensureWindowWithinWorkArea(win));
+    win.on("focus", () => ensureTopEdgeWithinWorkArea(win));
     win.on("moved", () => ensureTopEdgeWithinWorkArea(win));
     win.on("resized", () => ensureTopEdgeWithinWorkArea(win));
+    if (screen && typeof screen.on === "function") {
+      const onDisplayChanged = () => ensureTopEdgeWithinWorkArea(win);
+      screen.on("display-metrics-changed", onDisplayChanged);
+      win.on("closed", () => {
+        screen.removeListener?.("display-metrics-changed", onDisplayChanged);
+      });
+    }
   }
 
   if (process.env.ELECTRON_RENDERER_URL) {

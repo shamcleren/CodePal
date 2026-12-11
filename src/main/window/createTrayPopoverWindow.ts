@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from "electron";
 import type { Rectangle } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveEffectiveWorkArea } from "./createFloatingWindow";
 
 const mainDir = dirname(fileURLToPath(import.meta.url));
 const POPOVER_WIDTH = 384;
@@ -74,13 +75,30 @@ export function createTrayPopoverWindow(options?: CreateTrayPopoverWindowOptions
   return win;
 }
 
+export function showTrayPopoverWindow(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  if (process.platform === "darwin" && typeof win.showInactive === "function") {
+    // On macOS, `show()` activates NSApp and causes the background main window
+    // to jump/raise in z-order. `showInactive()` reveals the NSPanel above all
+    // windows without touching app activation or the main workspace window.
+    win.showInactive();
+    return;
+  }
+  win.show();
+  if (process.platform !== "darwin") {
+    win.focus();
+  }
+}
+
 export function positionTrayPopoverWindow(win: BrowserWindow, trayBounds: Rectangle): void {
   const hasValidTrayBounds = trayBounds.width > 0 && trayBounds.height > 0;
   const cursorPoint = !hasValidTrayBounds ? screen.getCursorScreenPoint() : null;
+  const primary =
+    typeof screen.getPrimaryDisplay === "function" ? screen.getPrimaryDisplay() : undefined;
   const display = hasValidTrayBounds
     ? screen.getDisplayMatching(trayBounds)
     : screen.getDisplayNearestPoint(cursorPoint ?? { x: 0, y: 0 });
-  const workArea = display.workArea;
+  const workArea = resolveEffectiveWorkArea(display, primary);
   const [winWidth, winHeight] = win.getSize();
 
   const anchorX = hasValidTrayBounds

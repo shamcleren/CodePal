@@ -122,4 +122,27 @@ describe("createTrayPopoverWindow", () => {
     expect(mocks.getDisplayNearestPoint).toHaveBeenCalledWith({ x: 2250, y: -1125 });
     expect(mocks.setPosition).toHaveBeenCalledWith(2058, -1104, false);
   });
+
+  it("uses showInactive on macOS so opening the tray popover never activates or jumps the main window", async () => {
+    const { showTrayPopoverWindow } = await import("./createTrayPopoverWindow");
+    const show = vi.fn();
+    const showInactive = vi.fn();
+    const focus = vi.fn();
+    const win = {
+      isDestroyed: () => false,
+      show,
+      showInactive,
+      focus,
+    };
+
+    showTrayPopoverWindow(win as never);
+
+    if (process.platform === "darwin") {
+      expect(showInactive).toHaveBeenCalledTimes(1);
+      expect(show).not.toHaveBeenCalled();
+      expect(focus).not.toHaveBeenCalled();
+    } else {
+      expect(show).toHaveBeenCalledTimes(1);
+    }
+  });
 });

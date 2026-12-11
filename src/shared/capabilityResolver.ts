@@ -130,6 +130,11 @@ function resolveJumpCapability(session: SessionRecord): ActionCapability {
     session.terminalContext?.app?.trim() ||
     resolveDesktopAgentAppName(session.tool, session.meta);
   if (appName) {
+    if (appName === "Antigravity") {
+      return bestEffort(
+        "Activates Antigravity window (desktop app does not expose per-conversation deep links yet)",
+      );
+    }
     return bestEffort(`Activates ${appName}`);
   }
   if (isLiveCliJumpableSession(session)) {
