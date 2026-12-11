@@ -242,7 +242,7 @@ describe("sessionJumpService", () => {
 
     expect(result).toEqual({ ok: true, mode: "precise" });
     expect(calls[0]).toEqual({ file: "tmux", args: ["switch-client", "-t", "%9"] });
-    expect(calls.some((c) => c.file === "open")).toBe(false);
+    expect(calls.some((c) => c.args.some((a) => a.startsWith("codex://")))).toBe(false);
   });
 
   it("ignores non-UUID Codex session IDs and falls back to Codex/ChatGPT app activation", async () => {
@@ -262,5 +262,111 @@ describe("sessionJumpService", () => {
     expect(result).toEqual({ ok: true, mode: "activate_app" });
     expect(calls.some((c) => c.args.some((a) => a.startsWith("codex://")))).toBe(false);
     expect(calls.at(-1)).toEqual({ file: "open", args: ["-a", "ChatGPT"] });
+  });
+
+  it("activates the outer terminal emulator after tmux switch-client", async () => {
+    const { exec, calls } = mockExec((file) =>
+      file === "tmux" || file === "open" ? "ok" : "fail",
+    );
+    const service = createSessionJumpService({ execFileImpl: exec });
+
+    const result = await service.jumpTo({
+      agent: "claude",
+      appName: "iTerm.app",
+      tmuxPane: "%42",
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "precise" });
+    expect(calls[0]).toEqual({ file: "tmux", args: ["switch-client", "-t", "%42"] });
+    expect(calls[1]).toEqual({ file: "tmux", args: ["select-window", "-t", "%42"] });
+    expect(calls[2]).toEqual({ file: "tmux", args: ["select-pane", "-t", "%42"] });
+    expect(calls.some((c) => c.file === "open" && c.args[0] === "-a" && c.args[1] === "iTerm")).toBe(
+      true,
+    );
+  });
+
+  it("falls back to CodeBuddy CN when CodeBuddy app bundle is named CodeBuddy CN", async () => {
+    const { exec, calls } = mockExec((file, args) => {
+      if (file === "open" && args[0] === "-a" && args[1] === "CodeBuddy CN") return "ok";
+      return "fail";
+    });
+    const service = createSessionJumpService({
+      execFileImpl: exec,
+      pathExists: () => true,
+    });
+
+    const result = await service.jumpTo({
+      agent: "codebuddy",
+      appName: "CodeBuddy",
+      workspacePath: "/Users/dev/codepal",
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "activate_app" });
+    expect(calls.at(-1)).toEqual({
+      file: "open",
+      args: ["-a", "CodeBuddy CN", "/Users/dev/codepal"],
+    });
+  });
+
+  it("activates Antigravity cleanly without passing a folder to open -a", async () => {
+    const { exec, calls } = mockExec((file, args) => {
+      if (file === "open" && args[0] === "-a" && args[1] === "Antigravity" && args.length === 2) {
+        return "ok";
+      }
+      return "fail";
+    });
+    const service = createSessionJumpService({
+      execFileImpl: exec,
+      pathExists: () => true,
+    });
+
+    const result = await service.jumpTo({
+      agent: "antigravity",
+      appName: "Antigravity",
+      workspacePath: "/Users/dev/CodePal",
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "activate_app" });
+    expect(calls.some((c) => c.file === "open" && c.args.length > 2)).toBe(false);
+    expect(calls.at(-1)).toEqual({ file: "open", args: ["-a", "Antigravity"] });
+  });
+
+  it("discovers a live Claude CLI process TTY by workspacePath and focuses its terminal tab", async () => {
+    const calls: Array<{ file: string; args: readonly string[] }> = [];
+    const exec: ExecFileLike = async (file, args) => {
+      calls.push({ file, args });
+      if (file === "ps") {
+        return {
+          stdout: "4201 s007 /usr/local/bin/claude --resume\n9999 ?? /Applications/CodePal.app/CodePal\n",
+          stderr: "",
+        };
+      }
+      if (file === "lsof") {
+        return {
+          stdout: "p4201\nn/Users/dev/codepal\n",
+          stderr: "",
+        };
+      }
+      if (file === "osascript" && (args[1] ?? "").includes(`tell application "Terminal"`)) {
+        return { stdout: "found\n", stderr: "" };
+      }
+      throw new Error(`mock fail: ${file}`);
+    };
+
+    const service = createSessionJumpService({ execFileImpl: exec });
+    const result = await service.jumpTo({
+      agent: "claude",
+      workspacePath: "/Users/dev/codepal",
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "precise" });
+    const osa = calls.find(
+      (c) => c.file === "osascript" && (c.args[1] ?? "").includes(`tell application "Terminal"`),
+    );
+    expect(osa?.args[1]).toContain("/dev/ttys007");
   });
 });

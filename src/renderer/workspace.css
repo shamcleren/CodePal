@@ -886,6 +886,12 @@
   color: var(--text);
 }
 
+.session-row__quick-jump--error {
+  opacity: 1;
+  color: var(--danger, var(--error));
+  border-color: color-mix(in srgb, var(--danger, var(--error)) 50%, var(--line-subtle));
+}
+
 .agent-filter-bar {
   display: flex;
   flex-wrap: wrap;

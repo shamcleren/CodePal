@@ -1,9 +1,12 @@
-import type { SessionRecord } from "../../shared/sessionTypes";
+import type { JumpTargetAgent, SessionJumpTarget, SessionRecord } from "../../shared/sessionTypes";
 import type { SessionActionType } from "../../shared/capabilityTypes";
 import {
   extractCodexThreadId,
+  isLiveCliJumpableSession,
   resolveDesktopAgentAppName,
+  resolveSessionWorkspacePath,
 } from "../../shared/capabilityResolver";
+import { appNameForOpen } from "../hook/terminalMeta";
 import type { SessionJumpService } from "../jump/sessionJumpService";
 import type { TerminalTextSender } from "../terminal/terminalTextSender";
 
@@ -52,13 +55,20 @@ export function createActionBroker(deps: ActionBrokerDeps) {
     const rawTarget =
       session.externalApproval?.jumpTarget ??
       buildJumpTargetFromTerminalContext(session) ??
-      buildDesktopAgentJumpTarget(session);
+      buildDesktopAgentJumpTarget(session) ??
+      buildLiveCliJumpTarget(session);
     if (!rawTarget) {
       return { ok: false, action: "jump", sessionId: session.id, error: "No jump target available" };
     }
     const codexThreadId = extractCodexThreadId(session);
-    const target: import("../../shared/sessionTypes").SessionJumpTarget = {
+    const workspacePath = resolveSessionWorkspacePath(session);
+    const normalizedAppName =
+      appNameForOpen(rawTarget.appName) ??
+      resolveDesktopAgentAppName(session.tool, session.meta);
+    const target: SessionJumpTarget = {
       ...rawTarget,
+      ...(normalizedAppName ? { appName: normalizedAppName } : {}),
+      ...(workspacePath && !rawTarget.workspacePath ? { workspacePath } : {}),
       sessionId: rawTarget.sessionId ?? session.id,
       ...(codexThreadId && !rawTarget.conversationId
         ? { conversationId: codexThreadId }
@@ -84,12 +94,20 @@ export function createActionBroker(deps: ActionBrokerDeps) {
   }
 
   async function handleOpenRepo(session: SessionRecord): Promise<ActionResult> {
-    const path = session.externalApproval?.jumpTarget?.workspacePath ?? session.projectPath;
-    if (!path) {
+    const targetPath = resolveSessionWorkspacePath(session);
+    if (!targetPath) {
       return { ok: false, action: "openRepo", sessionId: session.id, error: "No repository path available" };
     }
     try {
-      await deps.openPath(path);
+      const openError = await deps.openPath(targetPath);
+      if (typeof openError === "string" && openError.trim()) {
+        return {
+          ok: false,
+          action: "openRepo",
+          sessionId: session.id,
+          error: openError.trim(),
+        };
+      }
       return { ok: true, action: "openRepo", sessionId: session.id };
     } catch (err) {
       return {
@@ -106,32 +124,51 @@ export function createActionBroker(deps: ActionBrokerDeps) {
 
 function buildJumpTargetFromTerminalContext(
   session: SessionRecord,
-): import("../../shared/sessionTypes").SessionJumpTarget | null {
+): SessionJumpTarget | null {
   const ctx = session.terminalContext;
   if (!ctx) return null;
+  const appName =
+    appNameForOpen(ctx.app) ?? resolveDesktopAgentAppName(session.tool, session.meta);
+  const workspacePath = resolveSessionWorkspacePath(session);
   return {
-    agent: session.tool as import("../../shared/sessionTypes").JumpTargetAgent,
-    appName: ctx.app,
-    workspacePath: session.projectPath,
+    agent: session.tool as JumpTargetAgent,
+    ...(appName ? { appName } : {}),
+    ...(workspacePath ? { workspacePath } : {}),
     tty: ctx.tty,
     terminalSessionId: ctx.terminalSessionId,
     tmuxPane: ctx.tmuxPane,
     tmuxSocket: ctx.tmuxSocket,
     weztermPane: ctx.weztermPane,
     kittyWindow: ctx.kittyWindow,
+    ...(ctx.windowTitle ? { windowHint: ctx.windowTitle } : {}),
     fallbackBehavior: "activate_app",
   };
 }
 
 function buildDesktopAgentJumpTarget(
   session: SessionRecord,
-): import("../../shared/sessionTypes").SessionJumpTarget | null {
-  const appName = resolveDesktopAgentAppName(session.tool);
+): SessionJumpTarget | null {
+  const appName = resolveDesktopAgentAppName(session.tool, session.meta);
   if (!appName) return null;
+  const workspacePath = resolveSessionWorkspacePath(session);
   return {
-    agent: session.tool as import("../../shared/sessionTypes").JumpTargetAgent,
+    agent: session.tool as JumpTargetAgent,
     appName,
-    workspacePath: session.projectPath,
+    ...(workspacePath ? { workspacePath } : {}),
+    fallbackBehavior: "activate_app",
+  };
+}
+
+function buildLiveCliJumpTarget(
+  session: SessionRecord,
+): SessionJumpTarget | null {
+  if (!isLiveCliJumpableSession(session)) return null;
+  const workspacePath = resolveSessionWorkspacePath(session);
+  if (!workspacePath) return null;
+  return {
+    agent: session.tool as JumpTargetAgent,
+    workspacePath,
+    sessionId: session.id,
     fallbackBehavior: "activate_app",
   };
 }

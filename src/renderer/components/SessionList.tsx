@@ -264,7 +264,8 @@ export function SessionList({
     if (!initiallyExpandedSessionId) return;
     const target = sessions.find((row) => row.id === initiallyExpandedSessionId);
     if (!target) return;
-    const key = target.projectPath?.trim() || UNKNOWN_PROJECT_PATH;
+    const rawProjectPath = target.projectPath?.trim() || UNKNOWN_PROJECT_PATH;
+    const key = isUnknownProjectPath(rawProjectPath) ? UNKNOWN_PROJECT_PATH : rawProjectPath;
     setCollapsedProjectKeys((current) => current.has(key) ? toggleSetValue(current, key) : current);
     setExpandedSessionId(target.id);
     onFocusHandled?.();

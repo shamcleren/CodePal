@@ -1,4 +1,5 @@
 import { SESSION_REPLY_CHANNEL_ENABLED, canUseSessionReply, type SessionRecord } from "./sessionTypes";
+import { isUnknownProjectPath } from "./projectAttribution";
 import type {
   ActionCapability,
   SessionCapabilityManifest,
@@ -29,6 +30,17 @@ const DESKTOP_AGENT_APP_NAMES: Record<string, string> = {
   jetbrains: "GoLand",
 };
 
+const LIVE_CLI_AGENTS = new Set([
+  "claude",
+  "codex",
+  "opencode",
+  "gemini",
+  "qoder",
+  "qwen",
+  "factory",
+  "codebuddy",
+]);
+
 const CODEX_THREAD_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -45,8 +57,59 @@ export function extractCodexThreadId(
   return normalizeCodexThreadId(session.id);
 }
 
-export function resolveDesktopAgentAppName(tool: string): string | undefined {
-  return DESKTOP_AGENT_APP_NAMES[tool.trim().toLowerCase()];
+function resolveJetBrainsAppNameFromEditorName(editorName: unknown): string | undefined {
+  if (typeof editorName !== "string") return undefined;
+  const normalized = editorName.trim().toLowerCase();
+  if (!normalized) return undefined;
+  if (normalized.includes("goland")) return "GoLand";
+  if (normalized.includes("pycharm")) return "PyCharm";
+  if (normalized.includes("intellij") || normalized.includes("idea")) return "IntelliJ IDEA";
+  if (normalized.includes("webstorm")) return "WebStorm";
+  if (normalized.includes("clion")) return "CLion";
+  if (normalized.includes("rider")) return "Rider";
+  if (normalized.includes("phpstorm")) return "PhpStorm";
+  if (normalized.includes("rubymine")) return "RubyMine";
+  if (normalized.includes("androidstudio") || normalized.includes("android studio")) return "Android Studio";
+  if (normalized.includes("fleet")) return "Fleet";
+  if (normalized.includes("datagrip")) return "DataGrip";
+  return undefined;
+}
+
+export function resolveDesktopAgentAppName(
+  tool: string,
+  meta?: Record<string, unknown>,
+): string | undefined {
+  const normalized = tool.trim().toLowerCase();
+  if (normalized === "jetbrains" || normalized === "goland" || normalized === "pycharm") {
+    const fromMeta =
+      resolveJetBrainsAppNameFromEditorName(meta?.editorName) ??
+      resolveJetBrainsAppNameFromEditorName(meta?.editor_name);
+    if (fromMeta) return fromMeta;
+  }
+  return DESKTOP_AGENT_APP_NAMES[normalized];
+}
+
+export function resolveSessionWorkspacePath(
+  session: Pick<SessionRecord, "projectPath" | "externalApproval">,
+): string | undefined {
+  const candidate = (
+    session.externalApproval?.jumpTarget?.workspacePath ?? session.projectPath
+  )?.trim();
+  if (!candidate || isUnknownProjectPath(candidate)) {
+    return undefined;
+  }
+  return candidate;
+}
+
+export function isLiveCliJumpableSession(
+  session: Pick<SessionRecord, "tool" | "status" | "projectPath" | "externalApproval">,
+): boolean {
+  const tool = session.tool.trim().toLowerCase();
+  if (!LIVE_CLI_AGENTS.has(tool)) return false;
+  if (session.status !== "running" && session.status !== "waiting" && session.status !== "idle") {
+    return false;
+  }
+  return Boolean(resolveSessionWorkspacePath(session));
 }
 
 function hasPreciseJumpTarget(session: SessionRecord): boolean {
@@ -63,9 +126,14 @@ function resolveJumpCapability(session: SessionRecord): ActionCapability {
   if (hasPreciseJumpTarget(session)) {
     return supported();
   }
-  const appName = session.terminalContext?.app?.trim() || resolveDesktopAgentAppName(session.tool);
+  const appName =
+    session.terminalContext?.app?.trim() ||
+    resolveDesktopAgentAppName(session.tool, session.meta);
   if (appName) {
     return bestEffort(`Activates ${appName}`);
+  }
+  if (isLiveCliJumpableSession(session)) {
+    return bestEffort(`Locates active ${session.tool} terminal`);
   }
   return unsupported("No terminal context available");
 }
@@ -73,7 +141,7 @@ function resolveJumpCapability(session: SessionRecord): ActionCapability {
 export function resolveSessionCapabilities(
   session: SessionRecord,
 ): SessionCapabilityManifest {
-  const workspacePath = session.externalApproval?.jumpTarget?.workspacePath ?? session.projectPath;
+  const workspacePath = resolveSessionWorkspacePath(session);
   return {
     jump: resolveJumpCapability(session),
 

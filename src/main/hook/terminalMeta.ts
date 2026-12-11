@@ -155,23 +155,44 @@ export const TERMINAL_META_ENV_KEYS = ENV_KEYS;
  */
 export function appNameForOpen(app: string | undefined): string | undefined {
   if (!app) return undefined;
-  switch (app) {
-    case "iTerm.app":
+  const trimmed = app.trim();
+  if (!trimmed) return undefined;
+  switch (trimmed.toLowerCase()) {
+    case "iterm.app":
+    case "iterm":
+    case "iterm2":
       return "iTerm";
-    case "Terminal":
+    case "terminal":
+    case "apple_terminal":
       return "Terminal";
     case "ghostty":
       return "Ghostty";
     case "warp":
+    case "warpterminal":
       return "Warp";
     case "wezterm":
       return "WezTerm";
+    case "weterm":
+      return "WeTERM";
     case "kitty":
       return "kitty";
     case "vscode":
+    case "code":
+    case "visual studio code":
       return "Visual Studio Code";
-    default:
+    case "cursor":
+      return "Cursor";
+    case "antigravity":
+      return "Antigravity";
+    case "codebuddy":
+      return "CodeBuddy";
+    case "codebuddy cn":
+      return "CodeBuddy CN";
+    case "tmux":
+    case "zellij":
       return undefined;
+    default:
+      return trimmed;
   }
 }
 

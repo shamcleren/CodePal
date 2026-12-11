@@ -89,6 +89,37 @@ describe("resolveSessionCapabilities", () => {
       );
       expect(nonUuid.jump.support).toBe("best_effort");
     });
+
+    it("resolves JetBrains app name dynamically from meta.editorName", () => {
+      const idea = resolveSessionCapabilities(
+        baseSession({
+          tool: "jetbrains",
+          meta: { editorName: "JetBrainsIntelliJIDEA" },
+        }),
+      );
+      expect(idea.jump.support).toBe("best_effort");
+      expect(idea.jump.reason).toContain("IntelliJ IDEA");
+    });
+
+    it("enables best_effort jump for live CLI sessions with a valid projectPath", () => {
+      const liveClaude = resolveSessionCapabilities(
+        baseSession({
+          tool: "claude",
+          status: "running",
+          projectPath: "/Users/dev/codepal",
+        }),
+      );
+      expect(liveClaude.jump.support).toBe("best_effort");
+
+      const doneClaude = resolveSessionCapabilities(
+        baseSession({
+          tool: "claude",
+          status: "completed",
+          projectPath: "/Users/dev/codepal",
+        }),
+      );
+      expect(doneClaude.jump.support).toBe("unsupported");
+    });
   });
 
   describe("sendMessage", () => {

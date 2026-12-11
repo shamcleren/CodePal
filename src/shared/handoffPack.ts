@@ -111,6 +111,23 @@ export function buildCrossAgentHandoffPack(input: HandoffPackInput): string {
     .map((item) => clean(truncateLine(item.body || item.title, 220)))
     .filter(Boolean);
 
+  const subagentSummaries = input.items
+    .map((item) => {
+      const sub = item.meta?.subagent;
+      if (!sub || typeof sub !== "object") return null;
+      const rec = sub as Record<string, unknown>;
+      const role =
+        (typeof rec.agentName === "string" && rec.agentName.trim()) ||
+        (typeof rec.role === "string" && rec.role.trim()) ||
+        "Subagent";
+      const prompt = typeof rec.prompt === "string" ? clean(truncateLine(rec.prompt, 140)) : undefined;
+      const result = typeof rec.result === "string" ? clean(truncateLine(rec.result, 200)) : undefined;
+      if (!prompt && !result) return null;
+      return { role, prompt, result };
+    })
+    .filter((entry): entry is { role: string; prompt?: string; result?: string } => entry !== null)
+    .slice(-6);
+
   const touchedFiles = extractTouchedFiles(input.items, input.gitDirtyFiles).map(clean);
   const lastError = errorItems.length > 0
     ? clean(truncateLine(errorItems[errorItems.length - 1].body || errorItems[errorItems.length - 1].title, 240))
@@ -149,6 +166,17 @@ export function buildCrossAgentHandoffPack(input: HandoffPackInput): string {
     lines.push(zh ? "## 近期进展与结论" : "## Recent Progress & Decisions");
     for (const update of recentUpdates) {
       lines.push(`- ${update}`);
+    }
+  }
+
+  if (subagentSummaries.length > 0) {
+    lines.push("");
+    lines.push(zh ? "## 多 Agent 协作结果" : "## Subagent Outcomes");
+    for (const sub of subagentSummaries) {
+      const parts = [`**${sub.role}**`];
+      if (sub.prompt) parts.push(`${zh ? "问" : "Q"}: ${sub.prompt}`);
+      if (sub.result) parts.push(`${zh ? "答" : "A"}: ${sub.result}`);
+      lines.push(`- ${parts.join(" · ")}`);
     }
   }
 

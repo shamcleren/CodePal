@@ -27,12 +27,16 @@ export type JumpTargetAgent =
   | "cursor"
   | "codex"
   | "claude"
+  | "antigravity"
   | "codebuddy"
+  | "opencode"
+  | "gemini"
   | "qoder"
   | "qwen"
   | "factory"
   | "goland"
-  | "pycharm";
+  | "pycharm"
+  | "jetbrains";
 
 export type ActivityKind = "message" | "tool" | "note" | "system";
 export type ActivitySource = "user" | "assistant" | "agent" | "tool" | "system";
@@ -202,17 +206,26 @@ export function isPendingAction(value: unknown): value is PendingAction {
   return true;
 }
 
+const JUMP_TARGET_AGENTS = new Set<string>([
+  "cursor",
+  "codex",
+  "claude",
+  "antigravity",
+  "codebuddy",
+  "opencode",
+  "gemini",
+  "qoder",
+  "qwen",
+  "factory",
+  "goland",
+  "pycharm",
+  "jetbrains",
+]);
+
 export function isSessionJumpTarget(value: unknown): value is SessionJumpTarget {
   if (!value || typeof value !== "object") return false;
   const o = value as Record<string, unknown>;
-  if (
-    o.agent !== "cursor" &&
-    o.agent !== "codex" &&
-    o.agent !== "claude" &&
-    o.agent !== "codebuddy" &&
-    o.agent !== "goland" &&
-    o.agent !== "pycharm"
-  ) {
+  if (typeof o.agent !== "string" || !JUMP_TARGET_AGENTS.has(o.agent)) {
     return false;
   }
   if (o.fallbackBehavior !== "activate_app") {

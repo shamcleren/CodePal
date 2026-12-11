@@ -61,26 +61,46 @@ export function SessionActionBar({
   if (!caps) return null;
 
   const canJump = caps.jump.support === "supported" || caps.jump.support === "best_effort";
+  const canOpenRepo = caps.openRepo.support === "supported";
 
-  if (!canJump) return null;
+  if (!canJump && !canOpenRepo) return null;
 
   return (
     <div className="session-action-bar">
-      <button
-        type="button"
-        className="session-action-bar__btn"
-        title={toolLabel ? `${i18n.t("actionBar.jump")} · ${toolLabel}` : i18n.t("actionBar.jump")}
-        onClick={() => void executeAction("jump")}
-        disabled={feedback?.action === "jump" && feedback.status === "loading"}
-      >
-        <span className="session-action-bar__icon">↗</span>
-        <span className="session-action-bar__label">
-          {toolLabel ? `${i18n.t("actionBar.jump")} ${toolLabel}` : i18n.t("actionBar.jump")}
-        </span>
-        {caps.jump.support === "best_effort" ? (
-          <span className="session-action-bar__confidence" title={caps.jump.reason}>~</span>
-        ) : null}
-      </button>
+      {canOpenRepo ? (
+        <button
+          type="button"
+          className="session-action-bar__btn"
+          title={i18n.t("actionBar.openRepo")}
+          onClick={() => void executeAction("openRepo")}
+          disabled={feedback?.action === "openRepo" && feedback.status === "loading"}
+        >
+          <span className="session-action-bar__icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4">
+              <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+            </svg>
+          </span>
+          <span className="session-action-bar__label">{i18n.t("actionBar.openRepo")}</span>
+        </button>
+      ) : null}
+
+      {canJump ? (
+        <button
+          type="button"
+          className="session-action-bar__btn"
+          title={toolLabel ? `${i18n.t("actionBar.jump")} · ${toolLabel}` : i18n.t("actionBar.jump")}
+          onClick={() => void executeAction("jump")}
+          disabled={feedback?.action === "jump" && feedback.status === "loading"}
+        >
+          <span className="session-action-bar__icon" aria-hidden="true">↗</span>
+          <span className="session-action-bar__label">
+            {toolLabel ? `${i18n.t("actionBar.jump")} ${toolLabel}` : i18n.t("actionBar.jump")}
+          </span>
+          {caps.jump.support === "best_effort" ? (
+            <span className="session-action-bar__confidence" title={caps.jump.reason}>~</span>
+          ) : null}
+        </button>
+      ) : null}
 
       {feedback?.status === "error" ? (
         <span className="session-action-bar__feedback session-action-bar__feedback--error">

@@ -75,4 +75,40 @@ describe("handoffPack", () => {
     expect(md).not.toContain("supersecretvalue123");
     expect(md).toContain("~/code/CodePal");
   });
+
+  it("includes folded multi-agent subagent outcomes in the handoff pack", () => {
+    const md = buildCrossAgentHandoffPack({
+      session: {
+        id: "ag-1",
+        tool: "antigravity",
+        status: "completed",
+        title: "Verify jump accuracy",
+        projectPath: "/Users/alice/code/CodePal",
+      },
+      items: [
+        {
+          id: "sub-1",
+          kind: "note",
+          source: "system",
+          timestamp: 5000,
+          title: "[Subagent:Codebase Researcher]",
+          body: "Found all jump targets",
+          meta: {
+            subagent: {
+              id: "child-1",
+              role: "Codebase Researcher",
+              prompt: "Audit all jump handlers",
+              result: "Identified CodeBuddy CN alias and tmux foreground activation gaps.",
+            },
+          },
+        },
+      ],
+      locale: "zh-CN",
+    });
+
+    expect(md).toContain("## 多 Agent 协作结果");
+    expect(md).toContain("**Codebase Researcher**");
+    expect(md).toContain("Audit all jump handlers");
+    expect(md).toContain("Identified CodeBuddy CN alias");
+  });
 });

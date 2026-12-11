@@ -39,7 +39,9 @@ export function SessionWorkspace({
   const zh = locale.startsWith("zh");
   const [query, setQuery] = useState("");
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"list" | "board">(readInitialViewMode);
+  const [viewMode, setViewMode] = useState<"list" | "board">(() =>
+    initialFocusId ? "list" : readInitialViewMode(),
+  );
   const [onboardingAudit, setOnboardingAudit] = useState<EnvironmentAuditReport | null>(null);
   const [filter, setFilter] = useState<SessionFilter>("all");
   const [requestedFocus, setRequestedFocus] = useState(initialFocusId);

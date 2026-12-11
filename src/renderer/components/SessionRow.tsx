@@ -150,7 +150,9 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
 
   const i18n = useI18n();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [jumping, setJumping] = useState(false);
+  const [jumpFailed, setJumpFailed] = useState(false);
   const meta = toolDisplay(session.tool);
   const stateLabel = i18n.t(`session.state.${session.status}`);
   const reason = attentionItem ? attentionReason(attentionItem, session, i18n) : undefined;
@@ -169,12 +171,29 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   async function handleQuickJump() {
     if (jumping) return;
     setJumping(true);
+    setJumpFailed(false);
     try {
-      await window.codepal.executeSessionAction(session.id, "jump");
+      const result = await window.codepal.executeSessionAction(session.id, "jump");
+      if (!result?.ok) {
+        setJumpFailed(true);
+        window.setTimeout(() => setJumpFailed(false), 2500);
+      }
     } catch {
-      // fail-open
+      setJumpFailed(true);
+      window.setTimeout(() => setJumpFailed(false), 2500);
     } finally {
       setJumping(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await window.codepal.deleteSession(session.id);
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(false);
     }
   }
 
@@ -283,7 +302,8 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
           <button
             type="button"
             className="session-row__delete-btn session-row__delete-btn--yes"
-            onClick={() => void window.codepal.deleteSession(session.id)}
+            disabled={deleting}
+            onClick={() => void handleConfirmDelete()}
           >
             {i18n.t("common.confirm")}
           </button>
@@ -304,8 +324,12 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
                 session.status === "running" || session.status === "waiting" || session.status === "error"
                   ? " session-row__quick-jump--active"
                   : ""
-              }`}
-              title={i18n.t("session.observe.quickJump", { tool: meta.label })}
+              }${jumpFailed ? " session-row__quick-jump--error" : ""}`}
+              title={
+                jumpFailed
+                  ? i18n.t("actionBar.error")
+                  : i18n.t("session.observe.quickJump", { tool: meta.label })
+              }
               aria-label={i18n.t("session.observe.quickJump", { tool: meta.label })}
               disabled={jumping}
               onClick={(e) => {
@@ -313,7 +337,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
                 void handleQuickJump();
               }}
             >
-              ↗
+              {jumpFailed ? "!" : "↗"}
             </button>
           ) : null}
           <button

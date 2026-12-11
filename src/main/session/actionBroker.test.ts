@@ -168,6 +168,73 @@ describe("ActionBroker", () => {
         }),
       );
     });
+
+    it("normalizes terminalContext.app via appNameForOpen and resolves JetBrains editorName", async () => {
+      const jumpService = createMockJumpService();
+      const vscodeSession = baseSession({
+        tool: "claude",
+        projectPath: "/Users/dev/codepal",
+        terminalContext: { app: "vscode", tty: "/dev/ttys002" },
+      });
+      const broker1 = createActionBroker({
+        sessionStore: createMockStore(vscodeSession),
+        jumpService,
+        terminalTextSender: createMockTerminalTextSender(),
+        openPath: createMockOpenPath(),
+      });
+      await broker1.executeAction("s1", "jump");
+      expect(jumpService.jumpTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          appName: "Visual Studio Code",
+          tty: "/dev/ttys002",
+        }),
+      );
+
+      const jetbrainsSession = baseSession({
+        tool: "jetbrains",
+        projectPath: "/Users/dev/backend",
+        meta: { editorName: "JetBrainsWebStorm" },
+      });
+      const broker2 = createActionBroker({
+        sessionStore: createMockStore(jetbrainsSession),
+        jumpService,
+        terminalTextSender: createMockTerminalTextSender(),
+        openPath: createMockOpenPath(),
+      });
+      await broker2.executeAction("s1", "jump");
+      expect(jumpService.jumpTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          agent: "jetbrains",
+          appName: "WebStorm",
+          workspacePath: "/Users/dev/backend",
+        }),
+      );
+    });
+
+    it("builds a live CLI jump target when running Claude has a workspacePath but no terminalContext", async () => {
+      const jumpService = createMockJumpService();
+      const session = baseSession({
+        tool: "claude",
+        status: "running",
+        projectPath: "/Users/dev/codepal",
+      });
+      const broker = createActionBroker({
+        sessionStore: createMockStore(session),
+        jumpService,
+        terminalTextSender: createMockTerminalTextSender(),
+        openPath: createMockOpenPath(),
+      });
+
+      const result = await broker.executeAction("s1", "jump");
+      expect(result.ok).toBe(true);
+      expect(jumpService.jumpTo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agent: "claude",
+          workspacePath: "/Users/dev/codepal",
+          sessionId: "s1",
+        }),
+      );
+    });
   });
 
   describe("sendMessage", () => {
@@ -245,6 +312,21 @@ describe("ActionBroker", () => {
       const result = await broker.executeAction("s1", "openRepo");
       expect(result.ok).toBe(false);
       expect(result.error).toBe("No repository path available");
+    });
+
+    it("surfaces Electron shell.openPath error strings as failures", async () => {
+      const openPath = vi.fn().mockResolvedValue("Failed to open path");
+      const session = baseSession({ projectPath: "/Users/dev/missing" });
+      const broker = createActionBroker({
+        sessionStore: createMockStore(session),
+        jumpService: createMockJumpService(),
+        terminalTextSender: createMockTerminalTextSender(),
+        openPath,
+      });
+
+      const result = await broker.executeAction("s1", "openRepo");
+      expect(result.ok).toBe(false);
+      expect(result.error).toBe("Failed to open path");
     });
   });
 });

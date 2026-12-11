@@ -57,10 +57,23 @@ describe("SessionActionBar", () => {
     expect(html).toBe("");
   });
 
-  it("renders nothing when only openRepo is supported (jump not available)", () => {
+  it("renders openRepo button when openRepo is supported even if jump is unsupported", () => {
     const html = render(
       <SessionActionBar sessionId="s1" capabilities={fullCaps({ openRepo: supported })} />,
     );
-    expect(html).toBe("");
+    expect(html).toContain("Open folder");
+    expect(html).toContain("session-action-bar__btn");
+  });
+
+  it("renders both Open folder and Jump buttons when both are supported", () => {
+    const html = render(
+      <SessionActionBar
+        sessionId="s1"
+        toolLabel="Codex"
+        capabilities={fullCaps({ jump: supported, openRepo: supported })}
+      />,
+    );
+    expect(html).toContain("Open folder");
+    expect(html).toContain("Jump Codex");
   });
 });

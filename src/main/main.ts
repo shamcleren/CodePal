@@ -822,6 +822,14 @@ function wireActionResponseIpc(
       detail: typeof params.text === "string" ? params.text.slice(0, 80) : undefined,
     });
     if (result.ok) {
+      if (
+        (actionType === "jump" || actionType === "openRepo") &&
+        trayPopoverWindow &&
+        !trayPopoverWindow.isDestroyed() &&
+        trayPopoverWindow.isVisible()
+      ) {
+        trayPopoverWindow.hide();
+      }
       broadcastSessions();
     }
     return result;
@@ -835,11 +843,16 @@ function wireActionResponseIpc(
       timestamp: Date.now(),
       ok: true,
     });
-    const ok = sessionStore.closeSession(sessionId);
-    if (ok) {
+    const closedInMemory = sessionStore.closeSession(sessionId);
+    try {
+      historyStore?.deleteSession(sessionId);
+    } catch (error) {
+      console.error("[CodePal] failed to delete persisted session:", error);
+    }
+    if (closedInMemory) {
       broadcastSessions();
     }
-    return ok;
+    return closedInMemory;
   });
 }
 

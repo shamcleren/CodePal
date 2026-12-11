@@ -868,7 +868,10 @@ export function SessionHistoryTimeline({
       jumpErrorTimerRef.current = null;
     }
     setJumpError(null);
-    const result = await window.codepal.jumpToSessionTarget(session.externalApproval?.jumpTarget);
+    const result =
+      typeof window.codepal.executeSessionAction === "function"
+        ? await window.codepal.executeSessionAction(session.id, "jump")
+        : await window.codepal.jumpToSessionTarget(session.externalApproval?.jumpTarget);
     if (!result.ok) {
       const msg = i18n.t("session.externalApproval.jumpError");
       setJumpError(msg);

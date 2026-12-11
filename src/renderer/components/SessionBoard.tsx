@@ -36,6 +36,7 @@ export function SessionBoard({
   const { t, locale } = useI18n();
   const [now, setNow] = useState(() => Date.now());
   const [jumpingId, setJumpingId] = useState<string | null>(null);
+  const [failedJumpId, setFailedJumpId] = useState<string | null>(null);
 
   useEffect(() => {
     if (runningRows.length === 0) return undefined;
@@ -74,10 +75,16 @@ export function SessionBoard({
   async function handleJump(sessionId: string) {
     if (jumpingId) return;
     setJumpingId(sessionId);
+    setFailedJumpId(null);
     try {
-      await window.codepal.executeSessionAction(sessionId, "jump");
+      const result = await window.codepal.executeSessionAction(sessionId, "jump");
+      if (!result?.ok) {
+        setFailedJumpId(sessionId);
+        window.setTimeout(() => setFailedJumpId((cur) => (cur === sessionId ? null : cur)), 2500);
+      }
     } catch {
-      // fail-open
+      setFailedJumpId(sessionId);
+      window.setTimeout(() => setFailedJumpId((cur) => (cur === sessionId ? null : cur)), 2500);
     } finally {
       setJumpingId(null);
     }
@@ -174,10 +181,14 @@ export function SessionBoard({
                             type="button"
                             className="session-board__btn session-board__btn--primary"
                             disabled={jumpingId === session.id}
-                            title={t("session.observe.quickJump", { tool: meta.label })}
+                            title={
+                              failedJumpId === session.id
+                                ? t("actionBar.error")
+                                : t("session.observe.quickJump", { tool: meta.label })
+                            }
                             onClick={() => void handleJump(session.id)}
                           >
-                            ↗ {t("actionBar.jump")}
+                            {failedJumpId === session.id ? `! ${t("actionBar.error")}` : `↗ ${t("actionBar.jump")}`}
                           </button>
                         ) : null}
                       </div>
