@@ -20,6 +20,7 @@ export type LaunchCodePalOptions = {
    */
   homeDir?: string;
   extraEnv?: Record<string, string>;
+  mainModule?: string;
   packagedExecutable?: string;
 };
 
@@ -50,7 +51,7 @@ async function waitForTcpListener(host: string, port: number): Promise<void> {
 export async function launchCodePal(
   options: LaunchCodePalOptions,
 ): Promise<LaunchedCodePal> {
-  const mainJs = path.join(repoRoot, "out/main/main.js");
+  const mainJs = options.mainModule ?? path.join(repoRoot, "out/main/main.js");
   const env: NodeJS.ProcessEnv = { ...process.env };
 
   let resolvedHomeDir = options.homeDir;
