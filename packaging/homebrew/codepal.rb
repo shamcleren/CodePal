@@ -1,5 +1,5 @@
 cask "codepal" do
-  version "1.4.8"
+  version "1.4.9"
   sha256 :no_check
 
   url "https://github.com/shamcleren/CodePal/releases/download/v#{version}/CodePal-#{version}-arm64.dmg"
