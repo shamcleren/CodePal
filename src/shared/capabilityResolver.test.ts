@@ -62,6 +62,33 @@ describe("resolveSessionCapabilities", () => {
       const cursor = resolveSessionCapabilities(baseSession({ tool: "cursor" }));
       expect(cursor.jump.support).toBe("best_effort");
     });
+
+    it("is supported for Codex sessions with a valid thread UUID and best_effort otherwise", () => {
+      const precise = resolveSessionCapabilities(
+        baseSession({
+          tool: "codex",
+          id: "019d5259-c667-7f20-8671-cfef325536d3",
+        }),
+      );
+      expect(precise.jump.support).toBe("supported");
+      expect(precise.jump.confidence).toBe("high");
+
+      const prefixed = resolveSessionCapabilities(
+        baseSession({
+          tool: "codex",
+          id: "codex:019d5259-c667-7f20-8671-cfef325536d3",
+        }),
+      );
+      expect(prefixed.jump.support).toBe("supported");
+
+      const nonUuid = resolveSessionCapabilities(
+        baseSession({
+          tool: "codex",
+          id: "codex-synthetic-session",
+        }),
+      );
+      expect(nonUuid.jump.support).toBe("best_effort");
+    });
   });
 
   describe("sendMessage", () => {

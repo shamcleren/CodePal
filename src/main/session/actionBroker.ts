@@ -1,6 +1,9 @@
 import type { SessionRecord } from "../../shared/sessionTypes";
 import type { SessionActionType } from "../../shared/capabilityTypes";
-import { resolveDesktopAgentAppName } from "../../shared/capabilityResolver";
+import {
+  extractCodexThreadId,
+  resolveDesktopAgentAppName,
+} from "../../shared/capabilityResolver";
 import type { SessionJumpService } from "../jump/sessionJumpService";
 import type { TerminalTextSender } from "../terminal/terminalTextSender";
 
@@ -46,13 +49,21 @@ export function createActionBroker(deps: ActionBrokerDeps) {
   }
 
   async function handleJump(session: SessionRecord): Promise<ActionResult> {
-    const target =
+    const rawTarget =
       session.externalApproval?.jumpTarget ??
       buildJumpTargetFromTerminalContext(session) ??
       buildDesktopAgentJumpTarget(session);
-    if (!target) {
+    if (!rawTarget) {
       return { ok: false, action: "jump", sessionId: session.id, error: "No jump target available" };
     }
+    const codexThreadId = extractCodexThreadId(session);
+    const target: import("../../shared/sessionTypes").SessionJumpTarget = {
+      ...rawTarget,
+      sessionId: rawTarget.sessionId ?? session.id,
+      ...(codexThreadId && !rawTarget.conversationId
+        ? { conversationId: codexThreadId }
+        : {}),
+    };
     const result = await deps.jumpService.jumpTo(target);
     return result.ok
       ? { ok: true, action: "jump", sessionId: session.id }

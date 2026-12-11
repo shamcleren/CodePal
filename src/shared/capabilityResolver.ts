@@ -29,12 +29,29 @@ const DESKTOP_AGENT_APP_NAMES: Record<string, string> = {
   jetbrains: "GoLand",
 };
 
+const CODEX_THREAD_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function normalizeCodexThreadId(rawId: string | undefined): string | undefined {
+  if (typeof rawId !== "string") return undefined;
+  const trimmed = rawId.trim().replace(/^codex:/i, "");
+  return CODEX_THREAD_UUID_RE.test(trimmed) ? trimmed : undefined;
+}
+
+export function extractCodexThreadId(
+  session: Pick<SessionRecord, "id" | "tool">,
+): string | undefined {
+  if (session.tool.trim().toLowerCase() !== "codex") return undefined;
+  return normalizeCodexThreadId(session.id);
+}
+
 export function resolveDesktopAgentAppName(tool: string): string | undefined {
   return DESKTOP_AGENT_APP_NAMES[tool.trim().toLowerCase()];
 }
 
 function hasPreciseJumpTarget(session: SessionRecord): boolean {
   if (session.externalApproval?.jumpTarget) return true;
+  if (extractCodexThreadId(session)) return true;
   const ctx = session.terminalContext;
   if (!ctx) return false;
   return Boolean(

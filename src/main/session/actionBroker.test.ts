@@ -134,6 +134,36 @@ describe("ActionBroker", () => {
           agent: "antigravity",
           appName: "Antigravity",
           workspacePath: "/Users/dev/starlight-nest",
+          sessionId: "s1",
+          fallbackBehavior: "activate_app",
+        }),
+      );
+    });
+
+    it("passes Codex thread UUID as conversationId and sessionId for precise deep-link jump", async () => {
+      const jumpService = createMockJumpService();
+      const threadId = "019d5259-c667-7f20-8671-cfef325536d3";
+      const session = baseSession({
+        id: threadId,
+        tool: "codex",
+        projectPath: "/Users/dev/codepal",
+      });
+      const broker = createActionBroker({
+        sessionStore: createMockStore(session),
+        jumpService,
+        terminalTextSender: createMockTerminalTextSender(),
+        openPath: createMockOpenPath(),
+      });
+
+      const result = await broker.executeAction(threadId, "jump");
+      expect(result.ok).toBe(true);
+      expect(jumpService.jumpTo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agent: "codex",
+          appName: "Codex",
+          workspacePath: "/Users/dev/codepal",
+          sessionId: threadId,
+          conversationId: threadId,
           fallbackBehavior: "activate_app",
         }),
       );

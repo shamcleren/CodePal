@@ -205,4 +205,62 @@ describe("sessionJumpService", () => {
 
     expect(result).toEqual({ ok: true, mode: "activate_app" });
   });
+
+  it("uses codex://threads/<uuid> deep-link for precise Codex session jump", async () => {
+    const { exec, calls } = mockExec((file) => (file === "open" ? "ok" : "fail"));
+    const service = createSessionJumpService({ execFileImpl: exec });
+
+    const threadId = "019d5259-c667-7f20-8671-cfef325536d3";
+    const result = await service.jumpTo({
+      agent: "codex",
+      appName: "Codex",
+      workspacePath: "/Users/dev/codepal",
+      sessionId: `codex:${threadId}`,
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "precise" });
+    expect(calls).toEqual([
+      {
+        file: "open",
+        args: [`codex://threads/${threadId}`],
+      },
+    ]);
+  });
+
+  it("prefers tmux pane over Codex deep-link when terminal pane context exists", async () => {
+    const { exec, calls } = mockExec((file) => (file === "tmux" ? "ok" : "fail"));
+    const service = createSessionJumpService({ execFileImpl: exec });
+
+    const result = await service.jumpTo({
+      agent: "codex",
+      appName: "Terminal",
+      tmuxPane: "%9",
+      sessionId: "019d5259-c667-7f20-8671-cfef325536d3",
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "precise" });
+    expect(calls[0]).toEqual({ file: "tmux", args: ["switch-client", "-t", "%9"] });
+    expect(calls.some((c) => c.file === "open")).toBe(false);
+  });
+
+  it("ignores non-UUID Codex session IDs and falls back to Codex/ChatGPT app activation", async () => {
+    const { exec, calls } = mockExec((file, args) => {
+      if (file === "open" && args[0] === "-a" && args[1] === "ChatGPT") return "ok";
+      return "fail";
+    });
+    const service = createSessionJumpService({ execFileImpl: exec });
+
+    const result = await service.jumpTo({
+      agent: "codex",
+      appName: "Codex",
+      sessionId: "../not-a-uuid",
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "activate_app" });
+    expect(calls.some((c) => c.args.some((a) => a.startsWith("codex://")))).toBe(false);
+    expect(calls.at(-1)).toEqual({ file: "open", args: ["-a", "ChatGPT"] });
+  });
 });

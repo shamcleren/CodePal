@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { SessionJumpTarget } from "../../shared/sessionTypes";
+import { normalizeCodexThreadId } from "../../shared/capabilityResolver";
 
 const execFileAsyncDefault = promisify(execFile);
 
@@ -127,16 +128,30 @@ end tell`;
   return execQuiet(exec, "osascript", ["-e", script]);
 }
 
+async function focusCodexThreadDeepLink(
+  target: SessionJumpTarget,
+  exec: ExecFileLike,
+): Promise<boolean> {
+  if (target.agent !== "codex") return false;
+  const threadId =
+    normalizeCodexThreadId(target.conversationId) ??
+    normalizeCodexThreadId(target.sessionId);
+  if (!threadId) return false;
+  return execQuiet(exec, "open", [`codex://threads/${threadId}`]);
+}
+
 function buildDefaultFindWindow(exec: ExecFileLike) {
   return async function defaultFindWindow(target: SessionJumpTarget): Promise<boolean> {
     // Priority order: tmux first (hierarchical — the pane lives inside some
     // terminal emulator, so landing the client on the right pane implicitly
-    // focuses the outer window), then the emulator-specific strategies.
+    // focuses the outer window), then the emulator-specific strategies, then
+    // native desktop deep-links (such as Codex `codex://threads/<uuid>`).
     if (await focusTmuxPane(target, exec)) return true;
     if (await focusWezTermPane(target, exec)) return true;
     if (await focusKittyWindow(target, exec)) return true;
     if (await focusITerm2Session(target, exec)) return true;
     if (await focusTerminalAppByTty(target, exec)) return true;
+    if (await focusCodexThreadDeepLink(target, exec)) return true;
     if (await focusGhosttySession(target, exec)) return true;
     return false;
   };
