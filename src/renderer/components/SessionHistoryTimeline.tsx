@@ -820,7 +820,7 @@ export function SessionHistoryTimeline({
           return;
         }
 
-        if (detailsRef.current && !shouldStickToBottomRef.current) {
+        if (showRawLog && detailsRef.current && !shouldStickToBottomRef.current) {
           pendingScrollRestoreRef.current = captureScrollAnchor(detailsRef.current);
         }
         setPersistedItems((current) => appendUniqueHistoryItems(current, page.items));
@@ -879,18 +879,8 @@ export function SessionHistoryTimeline({
     }
   }
 
-  function maybePrefetchHistory(node: HTMLDivElement) {
-    if (
-      !shouldPrefetchHistoryPage({
-        scrollTop: node.scrollTop,
-        hasMore: historyHasMore,
-        loading: historyLoading,
-      })
-    ) {
-      return;
-    }
-
-    if (!historyCursor) {
+  function fetchOlderHistoryPage() {
+    if (!historyHasMore || historyLoading || !historyCursor) {
       return;
     }
 
@@ -910,7 +900,7 @@ export function SessionHistoryTimeline({
           return;
         }
         const target = detailsRef.current;
-        if (target) {
+        if (showRawLog && target) {
           pendingScrollRestoreRef.current = captureScrollAnchor(target);
         }
         setPersistedItems((current) => appendUniqueHistoryItems(current, page.items));
@@ -931,9 +921,31 @@ export function SessionHistoryTimeline({
       });
   }
 
+  function maybePrefetchHistory(node: HTMLDivElement) {
+    if (!showRawLog) {
+      return;
+    }
+    if (
+      !shouldPrefetchHistoryPage({
+        scrollTop: node.scrollTop,
+        hasMore: historyHasMore,
+        loading: historyLoading,
+      })
+    ) {
+      return;
+    }
+    fetchOlderHistoryPage();
+  }
+
   useLayoutEffect(() => {
     const node = detailsRef.current;
     if (!expanded || !node) {
+      lastExpandedRef.current = expanded;
+      return;
+    }
+
+    if (!showRawLog) {
+      pendingScrollRestoreRef.current = null;
       lastExpandedRef.current = expanded;
       return;
     }
@@ -1048,7 +1060,7 @@ export function SessionHistoryTimeline({
   }
 
   function handleDetailsScroll() {
-    if (isRestoringScrollRef.current) {
+    if (!showRawLog || isRestoringScrollRef.current) {
       return;
     }
     const node = detailsRef.current;
@@ -1062,7 +1074,7 @@ export function SessionHistoryTimeline({
   }
 
   function handleDetailsWheel(event: WheelEvent<HTMLDivElement>) {
-    if (isRestoringScrollRef.current) {
+    if (!showRawLog || isRestoringScrollRef.current) {
       return;
     }
     const node = detailsRef.current;
@@ -1136,13 +1148,15 @@ export function SessionHistoryTimeline({
       </div>
       {footerUsageSummary ? <SessionFooterUsageStats summary={footerUsageSummary} /> : null}
       <div className="session-row__footer-actions">
-        <button
-          type="button"
-          className="session-row__footer-button session-row__footer-button--ghost"
-          onClick={scrollToLatest}
-        >
-          {i18n.t("session.footer.backToLatest")}
-        </button>
+        {showRawLog ? (
+          <button
+            type="button"
+            className="session-row__footer-button session-row__footer-button--ghost"
+            onClick={scrollToLatest}
+          >
+            {i18n.t("session.footer.backToLatest")}
+          </button>
+        ) : null}
         <button
           type="button"
           className="session-row__footer-button"
@@ -1194,27 +1208,14 @@ export function SessionHistoryTimeline({
         onScroll={handleDetailsScroll}
         onWheel={handleDetailsWheel}
       >
-      {historyStatus ? (
-        historyStatus.kind === "error" ? (
-          <button
-            type="button"
-            className="session-row__history-status session-row__history-status--error session-row__history-status--action"
-            onClick={retryInitialHistoryLoad}
-          >
-            {i18n.t("session.history.retry")}
-          </button>
-        ) : historyStatus.kind === "loading-more" ? null : (
-          <div
-            className={`session-row__history-status ${
-              historyStatus.kind === "hint"
-                ? "session-row__history-status--hint"
-                : "session-row__history-status--loading"
-            }`}
-            role="status"
-          >
-            {i18n.t(historyStatus.textKey)}
-          </div>
-        )
+      {historyStatus?.kind === "error" ? (
+        <button
+          type="button"
+          className="session-row__history-status session-row__history-status--error session-row__history-status--action"
+          onClick={retryInitialHistoryLoad}
+        >
+          {i18n.t("session.history.retry")}
+        </button>
       ) : null}
       {showLoadingPanel ? (
         <div className="session-row__loading" aria-label={i18n.t("session.loading")}>
@@ -1342,11 +1343,34 @@ export function SessionHistoryTimeline({
         </div>
       ) : null}
       {!showLoadingPanel && showRawLog ? (
-        <HoverDetails
-          items={mergedItems}
-          sessionStatus={session.status}
-          scrollContainerRef={detailsRef}
-        />
+        <>
+          {historyStatus && historyStatus.kind !== "error" && historyStatus.kind !== "loading-more" ? (
+            <div
+              className={`session-row__history-status ${
+                historyStatus.kind === "hint"
+                  ? "session-row__history-status--hint"
+                  : "session-row__history-status--loading"
+              }`}
+              role="status"
+            >
+              <span>{i18n.t(historyStatus.textKey)}</span>
+              {historyStatus.kind === "hint" && historyHasMore ? (
+                <button
+                  type="button"
+                  className="session-briefing__raw-toggle"
+                  onClick={fetchOlderHistoryPage}
+                >
+                  {i18n.t("session.briefing.loadOlder")}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <HoverDetails
+            items={mergedItems}
+            sessionStatus={session.status}
+            scrollContainerRef={detailsRef}
+          />
+        </>
       ) : null}
       {(session.pendingActions?.length ?? 0) > 0 ? (
         <div className="session-row__interaction">

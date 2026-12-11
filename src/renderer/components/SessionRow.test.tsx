@@ -1294,5 +1294,7 @@ describe("SessionRow pending action", () => {
     expect(html).toContain("Project looks promising; pricing confirmed.");
     expect(html).toContain("View raw log (1)");
     expect(html).not.toContain("session-stream__item--message");
+    expect(html).not.toContain("Back to latest");
+    expect(html).not.toContain("Older history is available");
   });
 });

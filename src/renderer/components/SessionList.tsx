@@ -395,6 +395,12 @@ export function SessionList({
         ? new ResizeObserver(pinToExpandedBottom)
         : null;
     observer?.observe(row);
+    const listNode = row.closest<HTMLElement>(".session-list");
+    const cancelOnUserScroll = () => {
+      observer?.disconnect();
+    };
+    listNode?.addEventListener("wheel", cancelOnUserScroll, { passive: true, once: true });
+    listNode?.addEventListener("touchstart", cancelOnUserScroll, { passive: true, once: true });
     stopObserving = window.setTimeout(() => {
       observer?.disconnect();
     }, 800);
@@ -403,6 +409,8 @@ export function SessionList({
       window.cancelAnimationFrame(firstFrame);
       window.cancelAnimationFrame(secondFrame);
       window.clearTimeout(stopObserving);
+      listNode?.removeEventListener("wheel", cancelOnUserScroll);
+      listNode?.removeEventListener("touchstart", cancelOnUserScroll);
       observer?.disconnect();
     };
   }, [expandedSessionId, expandedRowVisible]);
