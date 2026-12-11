@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SessionRecord } from "../../shared/sessionTypes";
+import { buildTraySessionSnapshot } from "../../shared/traySessions";
+import type { SessionUsage } from "../../shared/usageTypes";
+import { RUNNING_FOLLOW_UP_MS } from "../../shared/workItems";
 import {
   formatTraySessionTitle,
   formatTraySessionTooltipLine,
-  summarizeTraySessions,
 } from "./trayStatusTitle";
 
 function makeSession(overrides: Partial<SessionRecord>): SessionRecord {
@@ -25,17 +27,54 @@ describe("trayStatusTitle", () => {
     expect(formatTraySessionTitle({ running: 3, attention: 2 })).toBe(" !2 ●3");
   });
 
-  it("counts waiting, errored, and same-workspace colliding sessions in attention", () => {
-    const summary = summarizeTraySessions(
+  it("shows both same-directory sessions from the menu bar in the popover", () => {
+    const { snapshot } = buildTraySessionSnapshot(
       [
-        makeSession({ id: "s1", status: "running", projectPath: "/repo/a", tool: "claude" }),
-        makeSession({ id: "s2", status: "running", projectPath: "/repo/a", tool: "codex" }),
-        makeSession({ id: "s3", status: "waiting", projectPath: "/repo/b", tool: "cursor" }),
+        makeSession({ id: "build", projectPath: "/repo/hourwing", tool: "codex" }),
+        makeSession({ id: "study", projectPath: "/repo/life-memory", tool: "codex" }),
+        makeSession({ id: "review", projectPath: "/repo/hourwing", tool: "codex" }),
       ],
+      new Map(),
       10_000,
     );
-    expect(summary.running).toBe(2);
-    expect(summary.attention).toBe(3);
+    const summary = { running: snapshot.runningCount, attention: snapshot.attention.length };
+    expect(formatTraySessionTitle(summary)).toBe(" !2 ●3");
+    expect(snapshot.attention.map(({ session, reasons }) => ({ id: session.id, reasons }))).toEqual([
+      { id: "build", reasons: [{ kind: "workspace_collision", severity: "warning", peerCount: 2 }] },
+      { id: "review", reasons: [{ kind: "workspace_collision", severity: "warning", peerCount: 2 }] },
+    ]);
+    expect(snapshot.running.map(({ session }) => session.id)).toEqual(["study"]);
+  });
+
+  it("keeps every counted session visible and shows multiple reasons on one row", () => {
+    const usage = new Map<string, SessionUsage>([["usage", {
+      sessionId: "usage", agent: "claude", updatedAt: 10_000, sources: [], completeness: "partial",
+      context: { percent: 96 }, cost: { estimated: 11, currency: "USD" },
+    }]]);
+    const sessions = [
+      makeSession({ id: "usage" }),
+      makeSession({ id: "error", status: "error" }),
+      ...Array.from({ length: 5 }, (_, index) => makeSession({ id: `waiting-${index}`, status: "waiting" })),
+    ];
+    const { snapshot } = buildTraySessionSnapshot(sessions, usage, 10_000);
+    expect(snapshot.attention).toHaveLength(7);
+    expect(snapshot.attention.find(({ session }) => session.id === "usage")?.reasons.map(({ kind }) => kind))
+      .toEqual(["context_cliff", "cost_spike"]);
+  });
+
+  it("refreshes follow-up at the quiet threshold and clears collisions when one session finishes", () => {
+    const active = makeSession({ id: "active", projectPath: "/repo/a" });
+    const peer = makeSession({ id: "peer", projectPath: "/repo/a", status: "completed" });
+    const threshold = active.updatedAt + RUNNING_FOLLOW_UP_MS;
+    const usage = new Map();
+    const colliding = buildTraySessionSnapshot([active, { ...peer, status: "running" }], usage, threshold);
+    expect(colliding.snapshot.attention).toHaveLength(2);
+    const before = buildTraySessionSnapshot([active, peer], usage, threshold);
+    expect(before.nextFollowUpAt).toBe(threshold + 1);
+    expect(before.snapshot.attention).toEqual([]);
+    const after = buildTraySessionSnapshot([active, peer], usage, before.nextFollowUpAt);
+    expect(after.snapshot.attention).toEqual([{ session: active, reasons: [{ kind: "needs_follow_up" }] }]);
+    expect(after.snapshot.recentDone.map((session) => session.id)).toEqual(["peer"]);
   });
 
   it("formats bilingual tooltip lines", () => {

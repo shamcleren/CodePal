@@ -222,6 +222,31 @@ describe("syncModelPricingFromRemote", () => {
     expect(upsertModelPricing).toHaveBeenCalledWith(expect.objectContaining({ modelId: "claude-fable-5" }));
   });
 
+  it("stores hidden rates without recording a price change when an existing row is hidden", async () => {
+    const old = pricingRow({ modelId: "old-model", isCurrent: true });
+    const hidden = { ...old, isCurrent: false };
+    const historical = pricingRow({ modelId: "historical-model", isCurrent: false });
+    const rows = new Map([[old.modelId, old]]);
+    const upsertModelPricingHistory = vi.fn();
+    let hash: string | null = null;
+    const options = {
+      remoteUrl: DEFAULT_MODEL_PRICING_REMOTE_URL,
+      fetchImpl: vi.fn(async () => new Response(JSON.stringify({ pricing: [hidden, historical] }))),
+      historyStore: {
+        getModelPricing: () => [...rows.values()],
+        upsertModelPricing: (row: ModelPricing) => { rows.set(row.modelId, row); },
+        upsertModelPricingHistory,
+        getPricingManifestHash: () => hash,
+        setPricingManifestHash: (value: string) => { hash = value; },
+      },
+    };
+
+    await expect(syncModelPricingFromRemote(options)).resolves.toMatchObject({ ok: true, imported: 2, historyImported: 1 });
+    expect([...rows.values()]).toEqual([hidden, historical]);
+    expect(upsertModelPricingHistory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(historical));
+    await expect(syncModelPricingFromRemote(options)).resolves.toMatchObject({ ok: true, unchanged: true });
+  });
+
   it("rejects invalid remote pricing without writing partial rows", async () => {
     const upsertModelPricing = vi.fn();
     const upsertModelPricingHistory = vi.fn();

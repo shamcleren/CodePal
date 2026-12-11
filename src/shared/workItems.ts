@@ -8,6 +8,10 @@ export type WorkItemState =
   | "completed"
   | "deferred";
 
+export type AttentionWorkState = "waiting" | "needs_follow_up" | "failed";
+
+export const RUNNING_FOLLOW_UP_MS = 10 * 60_000;
+
 /** How urgently the user should attend to this item */
 export type WorkItemPriority = "critical" | "high" | "medium" | "low";
 
@@ -61,7 +65,7 @@ function deriveState(session: SessionRecord, now: number): WorkItemState {
   if (session.externalApproval) return "waiting";
 
   // Running with no recent activity for >10min → needs_follow_up
-  if (session.status === "running" && session.updatedAt && now - session.updatedAt > 10 * 60 * 1000) {
+  if (session.status === "running" && session.updatedAt && now - session.updatedAt > RUNNING_FOLLOW_UP_MS) {
     return "needs_follow_up";
   }
 
@@ -153,7 +157,7 @@ function truncate(text: string, maxLen: number): string {
   return text.slice(0, maxLen - 1) + "…";
 }
 
-export function isAttentionItem(item: WorkItem): boolean {
+export function isAttentionItem(item: WorkItem): item is WorkItem & { state: AttentionWorkState } {
   return item.state === "waiting" || item.state === "needs_follow_up" || item.state === "failed";
 }
 

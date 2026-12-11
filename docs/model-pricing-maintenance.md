@@ -7,8 +7,9 @@
 The app checks this manifest on startup and every 8 hours, then upserts rows into the
 local `model_pricing` table. The default source falls back to the built-in manifest
 when the published file is unavailable or older than the bundled copy. An already
-installed newer manifest is not overwritten. A configured custom feed is used as-is. Prices are stored as USD per 1M tokens. The remote manifest
-only lists recommended, non-deprecated models; installed clients maintain their own append-only
+installed newer manifest is not overwritten. A configured custom feed is used as-is. Prices are stored as USD per 1M tokens. The current price table
+shows recommended models. Rows marked `isCurrent: false` still supply rates for cost estimates.
+Installed clients maintain their own append-only
 `model_pricing_history` snapshots when a model first appears or its price changes.
 
 ## Update Flow
@@ -18,8 +19,9 @@ When asked to update model pricing:
 1. Check the default supported model set.
    - Agent-specific models: `REQUIRED_MODEL_IDS` in `src/main/pricing/modelPricingCatalog.test.ts`
    - Newly observed agent models from local history when relevant, especially CodeBuddy `extra.modelId`
-2. Keep only currently available models in `pricing`.
-   - Remove stale / retired / dated snapshot rows from `pricing`.
+2. Keep the current price table focused on recommended models.
+   - Set `isCurrent: false` for superseded models with rates that are still needed for estimates.
+   - Remove retired or dated snapshot rows when their rates are already covered by existing pricing history.
    - Do not add a remote `pricingHistory` section for routine updates; clients derive history locally.
 3. Prefer official provider pricing pages. If a provider publishes tiered prices, use the default short-context interactive tier unless the model ID itself encodes a long-context variant.
 4. Keep every `modelId` unique and exactly equal to the model string written into `token_usage.model`.
@@ -47,5 +49,10 @@ npm test -- src/main/pricing/modelPricingSync.test.ts
 - [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/): first-party default peak-hour rates, not off-peak or aggregator rates.
 - [Kimi](https://platform.kimi.ai/docs/pricing/chat): direct K3 and K3.1 rates and 5-minute cache writes. K2 remains available to existing API accounts until its announced retirement.
 - [Xiaomi MiMo](https://platform.xiaomimimo.com/token-plan/): older V2.5 IDs were retired and removed from the current manifest.
+
+On 2026-12-11, the [OpenAI standard rates](https://developers.openai.com/api/docs/pricing?context-length=short)
+confirmed the listed Astra prices. The current table features GPT-6.2 Astra and the latest
+models in the Sol, Terra, Luna, Fable, Opus, Sonnet and Haiku families. Earlier versions
+retain their listed rates for cost estimates.
 
 Displayed costs estimate API-equivalent usage; they are not subscription invoices.

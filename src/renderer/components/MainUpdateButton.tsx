@@ -4,9 +4,11 @@ import { useI18n } from "../i18n";
 type MainUpdateButtonProps = {
   state: AppUpdateState | null;
   busy: boolean;
-  onOpenMaintenance: () => void;
   onInstall: () => void;
-};
+} & (
+  | { onOpenMaintenance: () => void; onCheck?: never; onDownload?: never }
+  | { onOpenMaintenance?: never; onCheck: () => void; onDownload: () => void }
+);
 
 function formatPercent(value: number | null): string | null {
   return value == null ? null : `${Math.round(value)}%`;
@@ -16,6 +18,8 @@ export function MainUpdateButton({
   state,
   busy,
   onOpenMaintenance,
+  onCheck,
+  onDownload,
   onInstall,
 }: MainUpdateButtonProps) {
   const { t } = useI18n();
@@ -28,8 +32,11 @@ export function MainUpdateButton({
   let tone = "neutral";
   let onClick = onOpenMaintenance;
 
-  if (state.phase === "available" && state.availableVersion) {
-    label = t("update.main.available", { version: state.availableVersion });
+  if (state.phase === "available" && (state.availableVersion || onDownload)) {
+    label = state.availableVersion
+      ? t("update.main.available", { version: state.availableVersion })
+      : t("update.download");
+    onClick = onDownload ?? onOpenMaintenance;
   } else if (state.phase === "downloading") {
     const percent = formatPercent(state.downloadPercent);
     label = percent
@@ -39,8 +46,12 @@ export function MainUpdateButton({
     label = t("update.main.downloaded");
     onClick = onInstall;
   } else if (state.phase === "error") {
-    label = t("update.main.error");
+    label = t(onCheck ? "update.retry" : "update.main.error");
     tone = "error";
+    onClick = onCheck ?? onOpenMaintenance;
+  } else if (onCheck) {
+    label = t(state.phase === "checking" ? "update.checking" : "update.check");
+    onClick = onCheck;
   }
 
   if (!label) {
@@ -51,7 +62,10 @@ export function MainUpdateButton({
     <button
       type="button"
       className={`app-update-button app-update-button--${tone}`}
-      disabled={busy && state.phase !== "error"}
+      disabled={onCheck
+        ? busy || state.phase === "checking" || state.phase === "downloading"
+        : busy && state.phase !== "error"}
+      title={onCheck && state.phase === "error" ? state.errorMessage ?? undefined : undefined}
       onClick={onClick}
     >
       {label}

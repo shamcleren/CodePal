@@ -9,6 +9,7 @@ import {
 import { createActionResponseTransport } from "./actionResponse/createActionResponseTransport";
 import { generateHtmlReport } from "./report/generateHtmlReport";
 import { deriveAnalyticsWorkHealth } from "../shared/analyticsWorkHealth";
+import { buildTraySessionSnapshot, type TraySessionSnapshot } from "../shared/traySessions";
 import { deriveWorkItems } from "../shared/workItems";
 import { dispatchActionResponse } from "./actionResponse/dispatchActionResponse";
 import type { ActionResponseResult } from "./actionResponse/dispatchActionResponse";
@@ -34,7 +35,6 @@ import { createQuotaTrayIcon, createTray } from "./tray/createTray";
 import {
   formatTraySessionTitle,
   formatTraySessionTooltipLine,
-  summarizeTraySessions,
 } from "./tray/trayStatusTitle";
 import { createFloatingWindow, ensureWindowWithinWorkArea } from "./window/createFloatingWindow";
 import {
@@ -50,7 +50,7 @@ import {
   isSessionJumpTarget,
 } from "../shared/sessionTypes";
 import type { AppUpdateState } from "../shared/updateTypes";
-import type { UsageOverview } from "../shared/usageTypes";
+import type { SessionUsage, UsageOverview } from "../shared/usageTypes";
 import type { TokenTrendGranularity } from "../shared/analyticsTypes";
 import type { AppLocale, ResolvedLocale } from "../shared/i18nTypes";
 import { createUsageSnapshotCache, hydrateUsageStoreFromCache } from "./usage/usageSnapshotCache";
@@ -131,6 +131,9 @@ let lastTrayPopoverAutoHideAt = 0;
 let tray: Tray | null = null;
 let trayQuotaImageKey = "[]";
 let traySessionTitle = "";
+let latestTraySessionSnapshot: TraySessionSnapshot | null = null;
+let trayUsageBySession = new Map<string, SessionUsage>();
+let nextTrayFollowUpAt = Infinity;
 let latestQuotaTooltip = "CodePal";
 let latestSessionTooltipLine: string | null = null;
 let trayLocale: "zh-CN" | "en" = "en";
@@ -166,9 +169,12 @@ function syncTrayTooltip() {
   tray.setToolTip(parts.length > 0 ? parts.join("\n\n") : "CodePal");
 }
 
-function updateTraySessionIndicator(sessions: SessionRecord[]) {
+function updateTraySessions(sessions: SessionRecord[], now = Date.now()) {
   if (!tray || tray.isDestroyed()) return;
-  const summary = summarizeTraySessions(sessions);
+  const { snapshot, nextFollowUpAt } = buildTraySessionSnapshot(sessions, trayUsageBySession, now);
+  latestTraySessionSnapshot = snapshot;
+  nextTrayFollowUpAt = nextFollowUpAt;
+  const summary = { running: snapshot.runningCount, attention: snapshot.attention.length };
   latestSessionTooltipLine = formatTraySessionTooltipLine(summary, trayLocale);
   if (process.platform === "darwin") {
     const nextTitle = formatTraySessionTitle(summary);
@@ -178,6 +184,9 @@ function updateTraySessionIndicator(sessions: SessionRecord[]) {
     }
   }
   syncTrayTooltip();
+  if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
+    trayPopoverWindow.webContents.send("codepal:tray-sessions", snapshot);
+  }
 }
 
 function broadcastSessions() {
@@ -189,13 +198,10 @@ function broadcastSessions() {
       payload.map((session) => `${session.tool}:${session.status}:${session.id}`),
     );
   }
-  updateTraySessionIndicator(payload);
+  updateTraySessions(payload);
   const win = mainWindow;
   if (win && !win.isDestroyed()) {
     win.webContents.send("codepal:sessions", payload);
-  }
-  if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
-    trayPopoverWindow.webContents.send("codepal:sessions", payload);
   }
 }
 
@@ -203,12 +209,13 @@ const sessionBroadcastScheduler = createSessionBroadcastScheduler(broadcastSessi
 
 function broadcastUsageOverview() {
   const payload = usageOverviewForRenderer(historyStore);
+  trayUsageBySession = new Map(payload.sessions.map((entry) => [entry.sessionId, entry]));
+  if (tray && !tray.isDestroyed()) {
+    updateTraySessions(sessionStore.getSessions());
+  }
   const win = mainWindow;
   if (win && !win.isDestroyed()) {
     win.webContents.send("codepal:usage-overview", payload);
-  }
-  if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
-    trayPopoverWindow.webContents.send("codepal:usage-overview", payload);
   }
 }
 
@@ -227,9 +234,11 @@ function usageOverviewForRenderer(currentHistoryStore: ReturnType<typeof createA
 }
 
 function broadcastUpdateState(state: AppUpdateState) {
-  const win = mainWindow;
-  if (!win || win.isDestroyed()) return;
-  win.webContents.send("codepal:update-state", state);
+  for (const win of [mainWindow, trayPopoverWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send("codepal:update-state", state);
+    }
+  }
 }
 
 function sweepExpiredPendingActions() {
@@ -240,6 +249,8 @@ function sweepExpiredPendingActions() {
   const changed = pendingChanged || staleActiveChanged || staleSessionsChanged;
   if (changed) {
     sessionBroadcastScheduler.request();
+  } else if (now >= nextTrayFollowUpAt) {
+    updateTraySessions(sessionStore.getSessions(), now);
   }
 }
 
@@ -300,6 +311,7 @@ function wireActionResponseIpc(
     }
     return sessions;
   });
+  ipcMain.handle("codepal:get-tray-sessions", () => latestTraySessionSnapshot);
   ipcMain.handle("codepal:clear-session-history", () => {
     sessionStore.clearHistorySessions();
     const sessions = sessionStore.getSessions();
@@ -657,7 +669,7 @@ function wireActionResponseIpc(
     const previousSettings = settingsService.getSettings();
     const settings = settingsService.updateSettings((payload ?? {}) as AppSettingsPatch);
     trayLocale = resolveReportLocale(settings.locale, app.getLocale());
-    updateTraySessionIndicator(sessionStore.getSessions());
+    updateTraySessions(sessionStore.getSessions());
     if (
       currentHistoryStore &&
       shouldApplyHistorySettingsAtRuntime(previousSettings, settings)
@@ -1705,11 +1717,12 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
               trayPopoverWindow = null;
             });
           }
+          updateTraySessions(sessionStore.getSessions());
           positionTrayPopoverWindow(trayPopoverWindow, bounds);
           showTrayPopoverWindow(trayPopoverWindow);
         },
       });
-      updateTraySessionIndicator(sessionStore.getSessions());
+      updateTraySessions(sessionStore.getSessions());
       accountQuotaRuntime?.startMenu();
 
       pendingExpirySweepTimer = setInterval(sweepExpiredPendingActions, 1_000);

@@ -41,61 +41,13 @@
   font-size: 12px;
   min-width: 0;
 }
-.account-quotas__nav-item {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  min-width: 0;
-}
-.account-quotas__nav-item > span {
+.account-quotas__navigator > span {
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
 }
-.account-quotas__nav-item--safe > strong {
-  color: var(--status-running, var(--text));
-}
-.account-quotas__nav-item--warn > strong {
-  color: var(--status-waiting, var(--status-error, var(--text)));
-}
-.account-quotas__nav-item--depleted > strong {
-  color: var(--muted);
-  font-weight: 500;
-}
-.account-quotas__value-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.account-quotas__badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  border: 1px solid var(--line-subtle);
-  color: var(--text-muted);
-  background: var(--workspace-surface);
-}
-.account-quotas__badge[data-status="safe"] {
-  color: var(--status-running, var(--text));
-  border-color: color-mix(in srgb, var(--status-running, var(--workspace-ink)) 38%, var(--line-subtle));
-  background: color-mix(in srgb, var(--status-running, var(--workspace-ink)) 10%, transparent);
-}
-.account-quotas__badge[data-status="fast"] {
-  color: var(--status-waiting, var(--text));
-  border-color: color-mix(in srgb, var(--status-waiting, var(--warning)) 42%, var(--line-subtle));
-  background: color-mix(in srgb, var(--status-waiting, var(--warning)) 12%, transparent);
-}
-.account-quotas__badge[data-status="critical"],
-.account-quotas__badge[data-status="depleted"] {
-  color: var(--status-error, var(--danger, var(--text)));
-  border-color: color-mix(in srgb, var(--status-error, var(--danger)) 42%, var(--line-subtle));
-  background: color-mix(in srgb, var(--status-error, var(--danger)) 11%, transparent);
+.account-quotas__navigator > strong {
+  color: var(--running);
 }
 .account-quotas__pacing {
   display: flex;
@@ -106,16 +58,6 @@
 .account-quotas__pacing-sub {
   color: var(--muted);
   font-size: 11px;
-}
-.account-quotas__pacing[data-status="fast"] {
-  color: var(--status-waiting, var(--text));
-}
-.account-quotas__pacing[data-status="critical"],
-.account-quotas__pacing[data-status="depleted"] {
-  color: var(--status-error, var(--text));
-}
-.account-quotas__pacing[data-status="safe"] {
-  color: var(--status-running, var(--muted));
 }
 .account-quotas__card {
   display: grid;
@@ -132,9 +74,17 @@
 .account-quotas__provider h4 { font-size: 16px; line-height: 1.35; letter-spacing: -.02em; }
 .account-quotas__provider p, .account-quotas__card small { font-size: 11px; }
 .account-quotas__window {
+  --quota-accent: var(--running);
   display: grid; gap: 3px;
   padding-top: 10px;
   border-top: 1px solid var(--line-subtle);
+}
+.account-quotas__window[data-pacing="fast"] { --quota-accent: var(--waiting); }
+.account-quotas__window:is([data-pacing="critical"], [data-pacing="depleted"]) { --quota-accent: var(--error); }
+.account-quotas__remaining { color: var(--quota-accent); }
+.account-quotas__window .quota-bar > span { background: var(--quota-accent); }
+.account-quotas__window[data-pacing="depleted"] .quota-bar {
+  background: color-mix(in srgb, var(--quota-accent) 20%, var(--surface-muted));
 }
 .account-quotas__window-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: 12px; }
 .account-quotas__window strong { font-size: 16px; line-height: 1.3; font-variant-numeric: tabular-nums; }

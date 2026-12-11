@@ -1,7 +1,7 @@
 {
   "currency": "USD",
   "unit": "per_1m_tokens",
-  "updatedAt": "2026-12-02T07:34:29Z",
+  "updatedAt": "2026-12-11T06:27:34Z",
   "pricing": [
     {
       "modelId": "gpt-6.2-astra",
@@ -22,6 +22,7 @@
     {
       "modelId": "gpt-6.1-sol",
       "displayName": "GPT-6.1 Sol",
+      "isCurrent": false,
       "inputPerMillion": "2",
       "outputPerMillion": "10",
       "cacheReadPerMillion": "0.10",
@@ -38,6 +39,7 @@
     {
       "modelId": "gpt-6-astra",
       "displayName": "GPT-6 Astra",
+      "isCurrent": false,
       "inputPerMillion": "10",
       "outputPerMillion": "50",
       "cacheReadPerMillion": "1",
@@ -54,6 +56,7 @@
     {
       "modelId": "gpt-6-sol",
       "displayName": "GPT-6 Sol",
+      "isCurrent": false,
       "inputPerMillion": "2",
       "outputPerMillion": "10",
       "cacheReadPerMillion": "0.20",
@@ -62,6 +65,7 @@
     {
       "modelId": "gpt-5.6-sol",
       "displayName": "GPT-5.6 Sol",
+      "isCurrent": false,
       "inputPerMillion": "5",
       "outputPerMillion": "30",
       "cacheReadPerMillion": "0.50",
@@ -70,6 +74,7 @@
     {
       "modelId": "gpt-5.6-terra",
       "displayName": "GPT-5.6 Terra",
+      "isCurrent": false,
       "inputPerMillion": "2",
       "outputPerMillion": "12",
       "cacheReadPerMillion": "0.20",
@@ -78,6 +83,7 @@
     {
       "modelId": "gpt-5.6-luna",
       "displayName": "GPT-5.6 Luna",
+      "isCurrent": false,
       "inputPerMillion": "0.20",
       "outputPerMillion": "1.20",
       "cacheReadPerMillion": "0.02",
@@ -94,6 +100,7 @@
     {
       "modelId": "claude-fable-5-1",
       "displayName": "Claude Fable 5.1",
+      "isCurrent": false,
       "inputPerMillion": "10",
       "outputPerMillion": "50",
       "cacheReadPerMillion": "0.25",
@@ -110,6 +117,7 @@
     {
       "modelId": "claude-opus-5",
       "displayName": "Claude Opus 5",
+      "isCurrent": false,
       "inputPerMillion": "5",
       "outputPerMillion": "25",
       "cacheReadPerMillion": "0.50",
@@ -222,6 +230,7 @@
     {
       "modelId": "claude-fable-5",
       "displayName": "Claude Fable 5",
+      "isCurrent": false,
       "inputPerMillion": "10",
       "outputPerMillion": "50",
       "cacheReadPerMillion": "1",
@@ -230,6 +239,7 @@
     {
       "modelId": "claude-opus-4-8",
       "displayName": "Claude Opus 4.8",
+      "isCurrent": false,
       "inputPerMillion": "5",
       "outputPerMillion": "25",
       "cacheReadPerMillion": "0.50",
@@ -238,6 +248,7 @@
     {
       "modelId": "claude-sonnet-4-6",
       "displayName": "Claude Sonnet 4.6",
+      "isCurrent": false,
       "inputPerMillion": "3",
       "outputPerMillion": "15",
       "cacheReadPerMillion": "0.30",
@@ -246,6 +257,7 @@
     {
       "modelId": "claude-haiku-4-5",
       "displayName": "Claude Haiku 4.5",
+      "isCurrent": false,
       "inputPerMillion": "1",
       "outputPerMillion": "5",
       "cacheReadPerMillion": "0.10",
@@ -254,6 +266,7 @@
     {
       "modelId": "gpt-5.5",
       "displayName": "GPT-5.5",
+      "isCurrent": false,
       "inputPerMillion": "5",
       "outputPerMillion": "30",
       "cacheReadPerMillion": "0.50",

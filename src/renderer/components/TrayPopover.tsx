@@ -4,18 +4,18 @@ import { defaultAppSettings, type AppSettings } from "../../shared/appSettings";
 import {
   computeRunningHeartbeat,
   countSessionSubagents,
-  POPOVER_RECENT_COMPLETED_WINDOW_MS,
-  selectRecentCompletedSessions,
 } from "../../shared/sessionObservation";
 import { formatSessionDuration } from "../../shared/sessionTiming";
-import type { UsageOverview } from "../../shared/usageTypes";
+import type { SessionRecord } from "../../shared/sessionTypes";
+import type { TrayAttentionReason, TraySessionSnapshot } from "../../shared/traySessions";
+import type { AppUpdateState } from "../../shared/updateTypes";
 import { toolDisplay } from "../agentDisplay";
 import { resolveAppTheme } from "../App";
 import { createI18nValue, I18nProvider, resolveLocale } from "../i18n";
-import type { MonitorSessionRow } from "../monitorSession";
 import { quotaProviderIcons } from "../quotaProviderIcons";
-import { hydrateRowsIfEmpty, reconcileRows } from "../sessionBootstrap";
-import { buildSessionDashboard } from "../sessionDashboard";
+import { sessionRecordToRow } from "../sessionRows";
+import { formatUsageCost } from "../usageFormat";
+import { MainUpdateButton } from "./MainUpdateButton";
 import "./TrayPopover.css";
 
 function systemPrefersLightTheme(): boolean {
@@ -26,13 +26,60 @@ function systemPrefersLightTheme(): boolean {
   );
 }
 
+function describeAttention(
+  reason: TrayAttentionReason,
+  session: SessionRecord,
+  { t, locale }: ReturnType<typeof createI18nValue>,
+  now: number,
+): { reason: string; action: string } {
+  switch (reason.kind) {
+    case "waiting": {
+      const request = session.pendingActions?.[0];
+      const approval = session.externalApproval || request?.type === "approval";
+      const message = t(approval ? "dashboard.reason.approval" : request ? "dashboard.reason.pending" : "dashboard.reason.waiting");
+      const title = (session.externalApproval?.title ?? request?.title)?.trim();
+      return {
+        reason: title ? `${message} · ${title}` : message,
+        action: t(approval ? "tray.attention.action.approval" : "tray.attention.action.waiting"),
+      };
+    }
+    case "failed":
+      return { reason: t("dashboard.reason.failed"), action: t("tray.attention.action.failed") };
+    case "needs_follow_up": {
+      const duration = formatSessionDuration(Math.max(0, now - session.updatedAt), locale);
+      return { reason: t("dashboard.reason.quiet", { duration }), action: t("tray.attention.action.quiet") };
+    }
+    case "workspace_collision":
+      return {
+        reason: t("tray.attention.reason.collision", { count: reason.peerCount ?? 2 }),
+        action: t("tray.attention.action.collision"),
+      };
+    case "tool_thrash":
+      return {
+        reason: t("tray.attention.reason.tool", { tool: reason.toolName ?? t("stream.tools"), count: reason.errorCount ?? 3 }),
+        action: t("tray.attention.action.tool"),
+      };
+    case "context_cliff":
+      return {
+        reason: t("tray.attention.reason.context", { percent: reason.percent }),
+        action: t("tray.attention.action.context"),
+      };
+    case "cost_spike":
+      return {
+        reason: t("diag.costSpike", { cost: formatUsageCost(reason.costUsd ?? 0, { currency: "USD", locale }) }),
+        action: t("tray.attention.action.cost"),
+      };
+  }
+}
+
 export function TrayPopover() {
-  const [rows, setRows] = useState<MonitorSessionRow[]>([]);
-  const [usageOverview, setUsageOverview] = useState<UsageOverview | null>(null);
+  const [snapshot, setSnapshot] = useState<TraySessionSnapshot | null>(null);
   const [quotaDisplay, setQuotaDisplay] = useState<QuotaMenuDisplay | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(defaultAppSettings);
   const [systemPrefersLight, setSystemPrefersLight] = useState(systemPrefersLightTheme);
   const [busySessionId, setBusySessionId] = useState<string | null>(null);
+  const [updateState, setUpdateState] = useState<AppUpdateState | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
 
   const resolvedLocale = resolveLocale(
     appSettings.locale,
@@ -61,20 +108,13 @@ export function TrayPopover() {
 
   useEffect(() => {
     let active = true;
-    const unsub = window.codepal.onSessions((sessions) => {
-      setRows((current) => reconcileRows(current, sessions, resolvedLocale));
+    let receivedUpdate = false;
+    const unsub = window.codepal.onTraySessions((nextSnapshot) => {
+      receivedUpdate = true;
+      setSnapshot(nextSnapshot);
     });
-    void window.codepal.getSessions().then((sessions) => {
-      if (active) setRows((current) => hydrateRowsIfEmpty(current, sessions, resolvedLocale));
-    }).catch(() => {});
-    return () => { active = false; unsub(); };
-  }, [resolvedLocale]);
-
-  useEffect(() => {
-    let active = true;
-    const unsub = window.codepal.onUsageOverview((overview) => setUsageOverview(overview));
-    void window.codepal.getUsageOverview().then((overview) => {
-      if (active) setUsageOverview(overview);
+    void window.codepal.getTraySessions().then((initialSnapshot) => {
+      if (active && !receivedUpdate) setSnapshot(initialSnapshot);
     }).catch(() => {});
     return () => { active = false; unsub(); };
   }, []);
@@ -90,20 +130,28 @@ export function TrayPopover() {
     return () => { active = false; unsub(); };
   }, []);
 
-  const dashboard = useMemo(
-    () => buildSessionDashboard(rows, Date.now(), usageOverview),
-    [rows, usageOverview],
-  );
-  const contextBySession = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const entry of usageOverview?.sessions ?? []) {
-      const pct = entry.context?.percent;
-      if (typeof pct === "number" && Number.isFinite(pct)) {
-        map.set(entry.sessionId, Math.max(0, Math.min(100, Math.round(pct))));
-      }
-    }
-    return map;
-  }, [usageOverview]);
+  useEffect(() => {
+    let active = true;
+    let receivedUpdate = false;
+    const unsub = window.codepal.onUpdateState((state) => {
+      receivedUpdate = true;
+      setUpdateState(state);
+    });
+    void window.codepal.getUpdateState().then((state) => {
+      if (active && !receivedUpdate) setUpdateState(state);
+    }).catch(() => {});
+    return () => { active = false; unsub(); };
+  }, []);
+
+  const { attentionList, runningList, recentDoneList } = useMemo(() => ({
+    attentionList: (snapshot?.attention ?? []).map(({ session, reasons }) => ({
+      session: sessionRecordToRow(session, resolvedLocale), reasons,
+    })),
+    runningList: (snapshot?.running ?? []).map(({ session, contextPercent }) => ({
+      session: sessionRecordToRow(session, resolvedLocale), contextPercent,
+    })),
+    recentDoneList: (snapshot?.recentDone ?? []).map((session) => sessionRecordToRow(session, resolvedLocale)),
+  }), [snapshot, resolvedLocale]);
 
   async function jumpToAgent(sessionId: string) {
     setBusySessionId(sessionId);
@@ -120,15 +168,26 @@ export function TrayPopover() {
     void window.codepal.openMainWorkspace?.({ view: "sessions", sessionId });
   }
 
+  async function runUpdateAction(action: () => Promise<AppUpdateState>) {
+    setUpdateBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      setUpdateState((current) => current && { ...current, phase: "error", errorMessage });
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
   const now = Date.now();
-  const attentionList = dashboard.attention.slice(0, 5);
-  const attentionIds = new Set(attentionList.map((row) => row.id));
-  const runningList = dashboard.running.filter((row) => !attentionIds.has(row.id)).slice(0, 5);
-  const recentDoneList = selectRecentCompletedSessions(rows, now, {
-    windowMs: POPOVER_RECENT_COMPLETED_WINDOW_MS,
-    limit: 4,
-    excludeIds: attentionIds,
-  });
+  const runningCount = snapshot?.runningCount ?? 0;
+  const attentionCount = attentionList.length;
+  const sessionCount = snapshot?.sessionCount ?? 0;
+  const attentionTitleCounts = new Map<string, number>();
+  for (const { session } of attentionList) {
+    attentionTitleCounts.set(session.titleLabel, (attentionTitleCounts.get(session.titleLabel) ?? 0) + 1);
+  }
 
   return (
     <I18nProvider locale={resolvedLocale}>
@@ -137,17 +196,17 @@ export function TrayPopover() {
           <div className="tray-popover__brand">
             <strong>CodePal</strong>
             <span className="tray-popover__counts">
-              {dashboard.running.length > 0
+              {runningCount > 0
                 ? zh
-                  ? `${dashboard.running.length} 运行中`
-                  : `${dashboard.running.length} running`
+                  ? `${runningCount} 运行中`
+                  : `${runningCount} running`
                 : zh
                   ? "空闲"
                   : "Idle"}
-              {dashboard.attention.length > 0
+              {attentionCount > 0
                 ? zh
-                  ? ` · ${dashboard.attention.length} 待关注`
-                  : ` · ${dashboard.attention.length} attention`
+                  ? ` · ${attentionCount} 待关注`
+                  : ` · ${attentionCount} need attention`
                 : ""}
             </span>
           </div>
@@ -164,36 +223,44 @@ export function TrayPopover() {
           {attentionList.length > 0 ? (
             <section className="tray-popover__section">
               <h3 className="tray-popover__section-title tray-popover__section-title--warn">
-                {zh ? `待关注 (${dashboard.attention.length})` : `Needs attention (${dashboard.attention.length})`}
+                {zh ? `待关注 (${attentionCount})` : `Needs attention (${attentionCount})`}
               </h3>
               <ul className="tray-popover__list">
-                {attentionList.map((session) => {
+                {attentionList.map(({ session, reasons }) => {
                   const meta = toolDisplay(session.tool);
-                  const item = dashboard.attentionById.get(session.id);
+                  const repeatedTitle = (attentionTitleCounts.get(session.titleLabel) ?? 0) > 1;
                   return (
                     <li key={session.id} className="tray-popover__row tray-popover__row--warn">
-                      <button
-                        type="button"
-                        className="tray-popover__row-main"
-                        disabled={busySessionId === session.id}
-                        title={zh ? `跳转到 ${meta.label}` : `Open in ${meta.label}`}
-                        onClick={() => void jumpToAgent(session.id)}
-                      >
-                        <span className="tray-popover__row-title">{session.titleLabel}</span>
-                        <span className="tray-popover__row-meta">
-                          {meta.label}
-                          {session.projectName ? ` · ${session.projectName}` : ""}
-                          {item?.nextAction ? ` · ${item.nextAction}` : ""}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="tray-popover__jump"
-                        disabled={busySessionId === session.id}
-                        onClick={() => void jumpToAgent(session.id)}
-                      >
-                        {zh ? "跳转" : "Jump"}
-                      </button>
+                      <div className="tray-popover__attention-head">
+                        <button
+                          type="button"
+                          className="tray-popover__row-main"
+                          disabled={busySessionId === session.id}
+                          title={repeatedTitle ? `${session.titleLabel} · ${session.id}` : session.titleLabel}
+                          onClick={() => void jumpToAgent(session.id)}
+                        >
+                          <span className="tray-popover__row-title">{session.titleLabel}</span>
+                          <span className="tray-popover__row-meta">
+                            {meta.label}
+                            {session.projectName ? ` · ${session.projectName}` : ""}
+                            {repeatedTitle ? ` · #${session.shortId}` : ""}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tray-popover__jump"
+                          disabled={busySessionId === session.id}
+                          onClick={() => void jumpToAgent(session.id)}
+                        >
+                          {zh ? "跳转" : "Jump"}
+                        </button>
+                      </div>
+                      <ul className="tray-popover__attention-reasons">
+                        {reasons.map((signal) => {
+                          const { reason, action } = describeAttention(signal, session, i18n, now);
+                          return <li key={signal.kind}><strong>{reason}</strong><p>{action}</p></li>;
+                        })}
+                      </ul>
                     </li>
                   );
                 })}
@@ -207,9 +274,8 @@ export function TrayPopover() {
                 {zh ? `运行中 (${runningList.length})` : `Running (${runningList.length})`}
               </h3>
               <ul className="tray-popover__list">
-                {runningList.map((session) => {
+                {runningList.map(({ session, contextPercent: ctx }) => {
                   const meta = toolDisplay(session.tool);
-                  const ctx = contextBySession.get(session.id);
                   const subagents = countSessionSubagents(session.activityItems);
                   const heartbeat = computeRunningHeartbeat(session, now);
                   return (
@@ -293,8 +359,8 @@ export function TrayPopover() {
               <strong>{zh ? "当前没有活跃中的 Agent 会话" : "No active agent sessions right now"}</strong>
               <p>
                 {zh
-                  ? `共记录 ${rows.length} 个最近会话。启动 Claude / Codex / Cursor / Antigravity 后会自动出现。`
-                  : `${rows.length} recent sessions tracked. Active agents will appear here automatically.`}
+                  ? `共记录 ${sessionCount} 个最近会话。启动 Claude / Codex / Cursor / Antigravity 后会自动出现。`
+                  : `${sessionCount} recent sessions tracked. Active agents will appear here automatically.`}
               </p>
             </div>
           ) : null}
@@ -353,6 +419,13 @@ export function TrayPopover() {
           >
             {i18n.t("app.settings")}
           </button>
+          <MainUpdateButton
+            state={updateState}
+            busy={updateBusy}
+            onCheck={() => void runUpdateAction(() => window.codepal.checkForUpdates())}
+            onDownload={() => void runUpdateAction(() => window.codepal.downloadUpdate())}
+            onInstall={() => void runUpdateAction(() => window.codepal.installUpdate())}
+          />
         </footer>
       </div>
     </I18nProvider>

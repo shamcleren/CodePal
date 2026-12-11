@@ -68,7 +68,7 @@ function pricingSnapshotEffectiveFrom(payload: unknown, now: () => number): numb
   return parsed ?? now();
 }
 
-function currentRemotePricing(pricing: ModelPricing[]): ModelPricing[] {
+function normalizeRemotePricing(pricing: ModelPricing[]): ModelPricing[] {
   return pricing.map((row) => ({ ...row, isCurrent: row.isCurrent !== false }));
 }
 
@@ -80,17 +80,18 @@ function pricingAmountsEqual(left: ModelPricing | undefined, right: ModelPricing
     left.cacheCreationPerMillion === right.cacheCreationPerMillion;
 }
 
-function localCurrentPricingMatchesRemote(
+function localPricingMatchesRemote(
   localPricing: ModelPricing[],
   remotePricing: ModelPricing[],
 ): boolean {
   const remoteIds = new Set(remotePricing.map((row) => row.modelId));
-  const localCurrent = localPricing.filter((row) => row.isCurrent !== false);
-  if (localCurrent.length !== remoteIds.size) return false;
-  const localById = new Map(localCurrent.map((row) => [row.modelId, row]));
+  if (localPricing.some((row) => row.isCurrent !== false && !remoteIds.has(row.modelId))) return false;
+  const localById = new Map(localPricing.map((row) => [row.modelId, row]));
   return remotePricing.every((row) => {
     const local = localById.get(row.modelId);
-    return local?.isCurrent !== false && pricingAmountsEqual(local, row);
+    return local !== undefined &&
+      (local.isCurrent !== false) === (row.isCurrent !== false) &&
+      pricingAmountsEqual(local, row);
   });
 }
 
@@ -143,11 +144,11 @@ export async function syncModelPricingFromRemote(
     }
 
     const pricing = rowsFromManifestPayload(payload);
-    const remotePricing = currentRemotePricing(pricing);
+    const remotePricing = normalizeRemotePricing(pricing);
     const localPricing = options.historyStore.getModelPricing?.() ?? [];
     const nextHash = manifestHash(payload);
     const previousHash = options.historyStore.getPricingManifestHash?.() ?? null;
-    if (previousHash && previousHash === nextHash && localCurrentPricingMatchesRemote(localPricing, remotePricing)) {
+    if (previousHash && previousHash === nextHash && localPricingMatchesRemote(localPricing, remotePricing)) {
       return {
         ok: true,
         imported: 0,
@@ -167,12 +168,13 @@ export async function syncModelPricingFromRemote(
       const previous = localById.get(row.modelId);
       options.historyStore.upsertModelPricing(row);
       imported += 1;
-      if (!previous || previous.isCurrent === false || !pricingAmountsEqual(previous, row)) {
+      const reactivated = previous?.isCurrent === false && row.isCurrent !== false;
+      if (!previous || reactivated || !pricingAmountsEqual(previous, row)) {
         options.historyStore.upsertModelPricingHistory?.({
           ...row,
           effectiveFrom,
           changeKind: previous ? "price_change" : "new_model",
-          isCurrent: true,
+          isCurrent: row.isCurrent !== false,
         });
         historyImported += 1;
       }

@@ -73,6 +73,7 @@ describe("model pricing manifest", () => {
   });
 
   it.each([
+    ["gpt-6.2-astra", "8", "40", "0.40", "10"],
     ["gpt-6.2-sol", "2", "10", "0.10", "2.50"],
     ["claude-sonnet-5-5", "2", "10", "0.10", "2.50"],
     ["gemini-4-hydrogen", "1.50", "7.50", "0.075", "0"],
@@ -88,6 +89,20 @@ describe("model pricing manifest", () => {
       cacheReadPerMillion: cacheRead,
       cacheCreationPerMillion: cacheWrite,
     });
+  });
+
+  it("retains the last known prices of models removed from the current table", () => {
+    const rows = rowsFromManifestPayload(loadManifest());
+    expect(rows.find((row) => row.modelId === "gpt-6-astra")).toMatchObject({
+      inputPerMillion: "10",
+      outputPerMillion: "50",
+      cacheReadPerMillion: "1",
+      cacheCreationPerMillion: "12.50",
+      isCurrent: false,
+    });
+    for (const modelId of ["gpt-5.5", "claude-fable-5", "claude-fable-5-1", "claude-opus-4-8", "claude-opus-5"]) {
+      expect(rows.find((row) => row.modelId === modelId)?.isCurrent).toBe(false);
+    }
   });
 
   it("covers current OpenAI GPT-5.4 models with standard short-context pricing", () => {

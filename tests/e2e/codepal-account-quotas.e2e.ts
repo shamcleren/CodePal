@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createHistoryStore } from "../../src/main/history/historyStore";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
 import { launchCodePal } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
@@ -10,7 +11,9 @@ test("reads quota through Electron and keeps it separate from token analytics", 
   test.skip(!(await canListen()));
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "codepal-quota-home-"));
   const bin = path.join(homeDir, "bin");
-  const reset = new Date(Date.now() + 60_000).toISOString();
+  const now = Date.now();
+  const resetAt = now + 8 * 60 * 60_000;
+  const reset = new Date(resetAt).toISOString();
   const fixture = JSON.stringify({
     status: "SUCCESS", num_turns: 0,
     command: { name: "usage", data: { groups: [
@@ -21,6 +24,15 @@ test("reads quota through Electron and keeps it separate from token analytics", 
   await fs.mkdir(bin);
   const prefsDir = path.join(homeDir, "Library/Application Support/CodePal");
   await fs.mkdir(prefsDir, { recursive: true });
+  const history = createHistoryStore({ dbPath: path.join(prefsDir, "history.sqlite") });
+  try {
+    history.writeQuotaSamples([
+      { provider: "antigravity", windowId: "gemini", label: "Gemini Models · Weekly", remainingPercent: 90, resetAt, sampledAt: now - 45 * 60_000 },
+      { provider: "antigravity", windowId: "gemini", label: "Gemini Models · Weekly", remainingPercent: 75, resetAt, sampledAt: now - 15 * 60_000 },
+    ]);
+  } finally {
+    history.close();
+  }
   await fs.writeFile(path.join(prefsDir, "quota-menu-pins.json"), JSON.stringify({
     cursorAllowed: true,
     pins: [{ provider: "cursor", windowId: "other-models", label: "Other Models" }],
@@ -62,6 +74,17 @@ done
     expect(await page.evaluate(() => "setCursorQuotaAccess" in window.codepal)).toBe(false);
     await expect(antigravity).toContainText(/75% left|剩余 75%/);
     await expect(antigravity).toContainText(/(?:^|\D)0% left|剩余 0%/);
+    const atRisk = antigravity.locator(".account-quotas__window").filter({ hasText: /75% left|剩余 75%/ });
+    const depleted = antigravity.locator(".account-quotas__window").filter({ hasText: /(?:^|\D)0% left|剩余 0%/ });
+    await expect(atRisk).toHaveAttribute("data-pacing", "fast");
+    await expect(atRisk).toContainText(/耗尽|short/);
+    await expect(depleted).toHaveAttribute("data-pacing", "depleted");
+    await expect(depleted).toContainText(/距重置还有|Resets in/);
+    const remainingColors = await section.locator(".account-quotas__remaining").evaluateAll((values) =>
+      values.map((value) => getComputedStyle(value).color),
+    );
+    expect(new Set(remainingColors).size).toBe(3);
+    await expect(section).not.toContainText(/撑不到重置|可撑到重置|已耗尽|Won't last|On track|Depleted/);
     if (process.platform === "darwin") {
       await expect(cursor).toContainText(/90% left|剩余 90%/);
       await expect(cursor).toContainText(/100% left|剩余 100%/);

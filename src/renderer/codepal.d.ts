@@ -29,6 +29,7 @@ import type {
   SessionMemorySearchHit,
 } from "../shared/historyTypes";
 import type { SessionJumpTarget, SessionRecord } from "../shared/sessionTypes";
+import type { TraySessionSnapshot } from "../shared/traySessions";
 import type { SessionActionType, SessionCapabilityManifest } from "../shared/capabilityTypes";
 import type { AppUpdateState } from "../shared/updateTypes";
 import type { UsageOverview, TokenStatsResult, ModelPricing, SessionStatsEntry, SessionTokenUsageResult } from "../shared/usageTypes";
@@ -43,6 +44,8 @@ export type CodePalApi = {
     endMs: number,
   ) => Promise<ProjectDailyGitActivity[]>;
   onSessions: (handler: (sessions: SessionRecord[]) => void) => () => void;
+  getTraySessions: () => Promise<TraySessionSnapshot | null>;
+  onTraySessions: (handler: (snapshot: TraySessionSnapshot) => void) => () => void;
   getQuotaMenuDisplay: () => Promise<QuotaMenuDisplay>;
   onQuotaMenuDisplay: (handler: (display: QuotaMenuDisplay) => void) => () => void;
   getQuotaMenuPins: () => Promise<AccountQuotaMenuItem[]>;

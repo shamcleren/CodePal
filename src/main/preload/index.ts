@@ -28,6 +28,7 @@ import type {
   SessionMemorySearchHit,
 } from "../../shared/historyTypes";
 import type { SessionRecord, SessionJumpTarget } from "../../shared/sessionTypes";
+import type { TraySessionSnapshot } from "../../shared/traySessions";
 import type { SessionCapabilityManifest, SessionActionType } from "../../shared/capabilityTypes";
 import type { AppUpdateState } from "../../shared/updateTypes";
 import type { UsageOverview, TokenStatsResult, ModelPricing, SessionStatsEntry } from "../../shared/usageTypes";
@@ -64,6 +65,15 @@ contextBridge.exposeInMainWorld("codepal", {
     return () => {
       ipcRenderer.removeListener(channel, listener);
     };
+  },
+  getTraySessions() {
+    return ipcRenderer.invoke("codepal:get-tray-sessions") as Promise<TraySessionSnapshot | null>;
+  },
+  onTraySessions(handler: (snapshot: TraySessionSnapshot) => void) {
+    const channel = "codepal:tray-sessions";
+    const listener = (_event: Electron.IpcRendererEvent, snapshot: TraySessionSnapshot) => handler(snapshot);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
   },
   getQuotaMenuDisplay() {
     return ipcRenderer.invoke("codepal:get-quota-menu-display") as Promise<QuotaMenuDisplay>;

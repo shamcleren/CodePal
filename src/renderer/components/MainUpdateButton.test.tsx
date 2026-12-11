@@ -21,13 +21,13 @@ function createState(overrides: Partial<AppUpdateState> = {}): AppUpdateState {
   };
 }
 
-function renderButton(state: AppUpdateState | null) {
+function renderButton(state: AppUpdateState | null, direct = false) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <MainUpdateButton
         state={state}
         busy={false}
-        onOpenMaintenance={vi.fn()}
+        {...(direct ? { onCheck: vi.fn(), onDownload: vi.fn() } : { onOpenMaintenance: vi.fn() })}
         onInstall={vi.fn()}
       />
     </I18nProvider>,
@@ -69,5 +69,12 @@ describe("MainUpdateButton", () => {
     expect(renderButton(createState({ phase: "error", errorMessage: "network" }))).toContain(
       "Update failed",
     );
+  });
+
+  it("offers direct checks and retries and disables the button while an update is running", () => {
+    expect(renderButton(createState(), true)).toContain("Check for Updates");
+    expect(renderButton(createState({ phase: "error", errorMessage: "offline" }), true)).toContain("Retry update");
+    expect(renderButton(createState({ phase: "checking" }), true)).toContain('disabled=""');
+    expect(renderButton(createState({ phase: "downloading", downloadPercent: 42 }), true)).toContain('disabled=""');
   });
 });
