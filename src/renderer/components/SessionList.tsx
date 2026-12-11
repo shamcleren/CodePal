@@ -229,7 +229,7 @@ export function SessionList({
   );
   const [dragState, setDragState] = useState<SessionDragState | null>(null);
   const rowRefs = useRef(new Map<string, HTMLElement>());
-  const focusButtonId = useRef(initiallyExpandedSessionId);
+  const focusButtonId = useRef<string | undefined>(undefined);
   const lastAutoScrolledRow = useRef<HTMLElement | null>(null);
   const draggedProjectKey = useRef<string | null>(null);
   const projectOrderBeforeDrag = useRef<string[] | null>(null);
@@ -264,6 +264,7 @@ export function SessionList({
     if (!initiallyExpandedSessionId) return;
     const target = sessions.find((row) => row.id === initiallyExpandedSessionId);
     if (!target) return;
+    focusButtonId.current = target.id;
     const rawProjectPath = target.projectPath?.trim() || UNKNOWN_PROJECT_PATH;
     const key = isUnknownProjectPath(rawProjectPath) ? UNKNOWN_PROJECT_PATH : rawProjectPath;
     setCollapsedProjectKeys((current) => current.has(key) ? toggleSetValue(current, key) : current);
@@ -366,6 +367,7 @@ export function SessionList({
     if (focusButtonId.current === expandedSessionId) {
       row.querySelector<HTMLButtonElement>(".session-row__summary")?.focus({ preventScroll: true });
       focusButtonId.current = undefined;
+      lastAutoScrolledRow.current = null;
     }
 
     if (lastAutoScrolledRow.current === row) return;
@@ -414,7 +416,7 @@ export function SessionList({
       listNode?.removeEventListener("touchstart", cancelOnUserScroll);
       observer?.disconnect();
     };
-  }, [expandedSessionId, expandedRowVisible]);
+  }, [expandedSessionId, expandedRowVisible, initiallyExpandedSessionId]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {

@@ -677,9 +677,9 @@ export function App() {
       </aside>
       <Activity mode={activeView === "sessions" ? "visible" : "hidden"}>
         <main className="workspace-main workspace-main--sessions" inert={settingsOpen}>
-          <SessionWorkspace key={sessionFocus.sequence} rows={rows} loadState={sessionLoadState}
+          <SessionWorkspace rows={rows} loadState={sessionLoadState}
             historyVersion={historyStoreVersion} usageOverview={usageOverview} onRespond={handleRespond}
-            initialFocusId={sessionFocus.id} onOpenIntegrations={() => openSettingsSection("integrations")} quotaStrip={quotaStrip} />
+            focusRequest={sessionFocus} onOpenIntegrations={() => openSettingsSection("integrations")} quotaStrip={quotaStrip} />
         </main>
       </Activity>
       {activeView !== "sessions" && <main className={`workspace-main workspace-main--${activeView}`} inert={settingsOpen}>

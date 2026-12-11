@@ -27,7 +27,7 @@ function renderButton(state: AppUpdateState | null, direct = false) {
       <MainUpdateButton
         state={state}
         busy={false}
-        {...(direct ? { onCheck: vi.fn(), onDownload: vi.fn() } : { onOpenMaintenance: vi.fn() })}
+        {...(direct ? { onDownload: vi.fn() } : { onOpenMaintenance: vi.fn() })}
         onInstall={vi.fn()}
       />
     </I18nProvider>,
@@ -71,10 +71,18 @@ describe("MainUpdateButton", () => {
     );
   });
 
-  it("offers direct checks and retries and disables the button while an update is running", () => {
-    expect(renderButton(createState(), true)).toContain("Check for Updates");
-    expect(renderButton(createState({ phase: "error", errorMessage: "offline" }), true)).toContain("Retry update");
-    expect(renderButton(createState({ phase: "checking" }), true)).toContain('disabled=""');
-    expect(renderButton(createState({ phase: "downloading", downloadPercent: 42 }), true)).toContain('disabled=""');
+  it("keeps the popover action hidden until a new version is found", () => {
+    expect(renderButton(createState(), true)).toBe("");
+    expect(renderButton(createState({ phase: "checking" }), true)).toBe("");
+    expect(renderButton(createState({ phase: "skipped", availableVersion: "1.0.3" }), true)).toBe("");
+    expect(renderButton(createState({ phase: "error", errorMessage: "offline" }), true)).toBe("");
+  });
+
+  it("shows the popover action as a known update progresses", () => {
+    const availableVersion = "1.0.3";
+    expect(renderButton(createState({ phase: "available", availableVersion }), true)).toContain("Update 1.0.3");
+    expect(renderButton(createState({ phase: "downloading", availableVersion, downloadPercent: 42 }), true)).toContain('disabled=""');
+    expect(renderButton(createState({ phase: "downloaded", availableVersion }), true)).toContain("Restart to update");
+    expect(renderButton(createState({ phase: "error", availableVersion }), true)).toContain("Retry update");
   });
 });

@@ -41,10 +41,19 @@ test("lists the sessions counted by the macOS tray and supports direct updates",
     await expect(attention.getByText(/确认是否会改同一批文件/)).toHaveCount(2);
     await expect(attention.getByRole("button", { name: "跳转", exact: true })).toHaveCount(2);
 
-    await popover.getByRole("button", { name: "检查更新", exact: true }).click();
-    await popover.getByRole("button", { name: "更新 2.0.0", exact: true }).click();
-    await popover.getByRole("button", { name: "重启更新", exact: true }).click();
+    const header = popover.getByRole("banner");
+    const footer = popover.getByRole("contentinfo");
+    await expect(header.getByRole("button")).toHaveText(["打开工作台"]);
+    await expect(footer.getByRole("button")).toHaveText(["工作回顾", "用量分析", "设置"]);
+
+    // The mock service publishes an available version while the popover is open.
+    await workspace.evaluate(() => window.codepal.checkForUpdates());
+    await expect(header.getByRole("button")).toHaveText(["更新 2.0.0", "打开工作台"]);
+    await header.getByRole("button", { name: "更新 2.0.0", exact: true }).click();
+    await header.getByRole("button", { name: "重启更新", exact: true }).click();
     await expect.poll(() => popover.evaluate(async () => (await window.codepal.getUpdateState()).currentVersion)).toBe("2.0.0");
+    await expect(header.getByRole("button")).toHaveText(["打开工作台"]);
+    await expect(footer.getByRole("button")).toHaveCount(3);
 
     await sendStatusChange({
       type: "status_change", sessionId: "review", task: "Review project changes", tool: "codex",

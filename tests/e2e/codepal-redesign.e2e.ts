@@ -58,7 +58,7 @@ test("filters sessions and keeps navigation usable in a compact window", async (
     await problem.click();
     await expect(problem).toHaveAttribute("aria-expanded", "true");
     await nav.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
-    await nav.getByRole("button", { name: /^Sessions$|^会话$/ }).click();
+    await nav.getByRole("button", { name: /^Sessions$|^会话总览$/ }).click();
     await expect(search).toHaveValue("Build release");
     await expect(attention).toHaveAttribute("aria-pressed", "true");
     await expect(problem).toHaveAttribute("aria-expanded", "true");

@@ -48,6 +48,10 @@ test("renders Work Review from live sessions and jumps back to the current sessi
     await expect(page.getByRole("main").getByText("Ship Work Review E2E coverage", { exact: true })).toBeVisible({
       timeout: 15_000,
     });
+    const search = page.locator(".session-search input");
+    await search.evaluate((input) => { input.dataset.workReviewProbe = "retained"; });
+    await search.fill("hide the target session");
+    await expect(page.locator(".session-list")).toBeHidden();
     await page.getByRole("navigation").getByRole("button", { name: /Work Review|工作回顾/ }).click();
     await expect(page.getByRole("heading", { name: /Work Review|工作回顾/ })).toBeVisible({
       timeout: 15_000,
@@ -64,9 +68,16 @@ test("renders Work Review from live sessions and jumps back to the current sessi
 
     await page.getByRole("button", { name: /Open session|查看会话/ }).click();
     await expect(page.locator(".session-list")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole("main").getByText("Ship Work Review E2E coverage", { exact: true })).toBeVisible({
-      timeout: 15_000,
-    });
+    const session = page.locator(".session-row__summary").filter({ hasText: "Ship Work Review E2E coverage" });
+    await expect(session).toHaveAttribute("aria-expanded", "true");
+    await expect(session).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(search).toHaveAttribute("data-work-review-probe", "retained");
+
+    await page.getByRole("navigation").getByRole("button", { name: /Work Review|工作回顾/ }).click();
+    await page.getByRole("button", { name: /Open session|查看会话/ }).click();
+    await expect(session).toHaveAttribute("aria-expanded", "true");
+    await expect(session).toBeFocused();
   } finally {
     await codepal.close().catch(() => undefined);
     await collector.close().catch(() => undefined);

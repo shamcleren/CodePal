@@ -210,13 +210,21 @@ export function TrayPopover() {
                 : ""}
             </span>
           </div>
-          <button
-            type="button"
-            className="tray-popover__open-btn"
-            onClick={() => void window.codepal.openMainWorkspace?.({ view: "sessions" })}
-          >
-            {zh ? "打开工作台" : "Workspace"}
-          </button>
+          <div className="tray-popover__header-actions">
+            <MainUpdateButton
+              state={updateState}
+              busy={updateBusy}
+              onDownload={() => void runUpdateAction(() => window.codepal.downloadUpdate())}
+              onInstall={() => void runUpdateAction(() => window.codepal.installUpdate())}
+            />
+            <button
+              type="button"
+              className="tray-popover__open-btn"
+              onClick={() => void window.codepal.openMainWorkspace?.({ view: "sessions" })}
+            >
+              {zh ? "打开工作台" : "Workspace"}
+            </button>
+          </div>
         </header>
 
         <div className="tray-popover__body">
@@ -419,13 +427,6 @@ export function TrayPopover() {
           >
             {i18n.t("app.settings")}
           </button>
-          <MainUpdateButton
-            state={updateState}
-            busy={updateBusy}
-            onCheck={() => void runUpdateAction(() => window.codepal.checkForUpdates())}
-            onDownload={() => void runUpdateAction(() => window.codepal.downloadUpdate())}
-            onInstall={() => void runUpdateAction(() => window.codepal.installUpdate())}
-          />
         </footer>
       </div>
     </I18nProvider>

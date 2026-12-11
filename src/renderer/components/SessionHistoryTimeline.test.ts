@@ -149,6 +149,26 @@ describe("mergeSessionTimelineItems", () => {
     expect(mergeSessionTimelineItems(live, [])).toBe(live);
   });
 
+  it("normalizes long live output once while merging a full history page", () => {
+    const body = "Tool output with several words and spaces.\n".repeat(400);
+    let liveBodyReads = 0;
+    const live = timelineItem({ id: "live-tool", kind: "tool", source: "tool", timestamp: 50_000 });
+    Object.defineProperty(live, "body", { get() { liveBodyReads += 1; return body; } });
+    const history = Array.from({ length: 100 }, (_, index) => activityItem({
+      id: `history-${index}`,
+      kind: "tool",
+      source: "tool",
+      timestamp: index,
+      body: index === 0 ? body : `History output ${index}`,
+    }));
+
+    const merged = mergeSessionTimelineItems([live], history);
+
+    expect(merged).toHaveLength(100);
+    expect(merged[0]).toBe(live);
+    expect(liveBodyReads).toBe(1);
+  });
+
   it("filters low-value Claude lifecycle notes from expanded history while keeping real content", () => {
     const merged = mergeSessionTimelineItems(
       [

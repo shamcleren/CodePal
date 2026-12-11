@@ -33,8 +33,6 @@ const LOW_VALUE_LIFECYCLE_BODIES = new Set([
   "Context compacted",
   "Turn aborted",
 ]);
-const DUPLICATE_HISTORY_TIME_WINDOW_MS = 5_000;
-
 export type SessionFooterUsageSummary = {
   requestCount: number;
   inputTokens: number;
@@ -318,20 +316,6 @@ function shouldHideLowValueLifecycleItem(item: Pick<ActivityItem, "kind" | "sour
   );
 }
 
-function sameRenderableHistoryItem(left: TimelineItem, right: ActivityItem): boolean {
-  if (left.kind !== right.kind || left.source !== right.source) {
-    return false;
-  }
-
-  const leftBody = normalizeComparableText(left.body);
-  const rightBody = normalizeComparableText(right.body);
-  if (!leftBody || leftBody !== rightBody) {
-    return false;
-  }
-
-  return Math.abs(left.timestamp - right.timestamp) <= DUPLICATE_HISTORY_TIME_WINDOW_MS;
-}
-
 export function mergeHistoryStatusState(options: {
   historyError: string | null;
   historyLoading: boolean;
@@ -395,9 +379,6 @@ export function mergeSessionTimelineItems(
       continue;
     }
     if (seen.has(item.id)) {
-      continue;
-    }
-    if (filteredLive.some((existing) => sameRenderableHistoryItem(existing, item))) {
       continue;
     }
     const normalized = normalizeComparableText(item.body);
@@ -760,7 +741,6 @@ export function SessionHistoryTimeline({
       })),
     ];
   }, [mergedItemsBase, localUserMessages]);
-  const summaryText = buildSessionSummaryText(session, mergedItems);
   const hasRenderablePrimaryContent = mergedItems.some(
     (item) => item.kind === "message" || item.kind === "tool",
   );
@@ -1101,7 +1081,7 @@ export function SessionHistoryTimeline({
   }
 
   async function copySummary() {
-    await window.codepal.writeClipboardText(summaryText);
+    await window.codepal.writeClipboardText(buildSessionSummaryText(session, mergedItems));
     setSummaryCopied(true);
     window.setTimeout(() => {
       setSummaryCopied(false);

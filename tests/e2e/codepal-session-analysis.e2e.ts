@@ -139,7 +139,7 @@ test("opens the same session analysis from the timeline and ranking and preserve
     await expect(opener).toBeFocused();
     expect(await history.evaluate((el) => el.scrollTop)).toBeCloseTo(previousScroll, 0);
     const nav = page.getByRole("navigation", { name: "工作台导航" });
-    await nav.getByRole("button", { name: "分析", exact: true }).click();
+    await nav.getByRole("button", { name: "用量分析", exact: true }).click();
     await page.getByRole("button", { name: "7 天", exact: true }).click();
     await page.getByRole("button", { name: "会话排行", exact: true }).click();
     const ranking = page.getByRole("region", { name: "会话排行" });

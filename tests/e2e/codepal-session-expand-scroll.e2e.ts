@@ -169,7 +169,7 @@ test("keeps the session list pinned to the expanded row bottom", async () => {
     });
     const nav = page.getByRole("navigation", { name: "工作台导航" });
     await nav.getByRole("button", { name: "订阅额度" }).click();
-    await nav.getByRole("button", { name: "会话", exact: true }).click();
+    await nav.getByRole("button", { name: "会话总览", exact: true }).click();
     await expect(details).toBeVisible();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     expect(await details.evaluate((node) => node.scrollTop)).toBeCloseTo(readingPosition, 0);

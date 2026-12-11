@@ -6,8 +6,8 @@ type MainUpdateButtonProps = {
   busy: boolean;
   onInstall: () => void;
 } & (
-  | { onOpenMaintenance: () => void; onCheck?: never; onDownload?: never }
-  | { onOpenMaintenance?: never; onCheck: () => void; onDownload: () => void }
+  | { onOpenMaintenance: () => void; onDownload?: never }
+  | { onOpenMaintenance?: never; onDownload: () => void }
 );
 
 function formatPercent(value: number | null): string | null {
@@ -18,7 +18,6 @@ export function MainUpdateButton({
   state,
   busy,
   onOpenMaintenance,
-  onCheck,
   onDownload,
   onInstall,
 }: MainUpdateButtonProps) {
@@ -32,10 +31,8 @@ export function MainUpdateButton({
   let tone = "neutral";
   let onClick = onOpenMaintenance;
 
-  if (state.phase === "available" && (state.availableVersion || onDownload)) {
-    label = state.availableVersion
-      ? t("update.main.available", { version: state.availableVersion })
-      : t("update.download");
+  if (state.phase === "available" && state.availableVersion) {
+    label = t("update.main.available", { version: state.availableVersion });
     onClick = onDownload ?? onOpenMaintenance;
   } else if (state.phase === "downloading") {
     const percent = formatPercent(state.downloadPercent);
@@ -46,12 +43,10 @@ export function MainUpdateButton({
     label = t("update.main.downloaded");
     onClick = onInstall;
   } else if (state.phase === "error") {
-    label = t(onCheck ? "update.retry" : "update.main.error");
+    if (onDownload && (!state.availableVersion || state.availableVersion === state.skippedVersion)) return null;
+    label = t(onDownload ? "update.retry" : "update.main.error");
     tone = "error";
-    onClick = onCheck ?? onOpenMaintenance;
-  } else if (onCheck) {
-    label = t(state.phase === "checking" ? "update.checking" : "update.check");
-    onClick = onCheck;
+    onClick = onDownload ?? onOpenMaintenance;
   }
 
   if (!label) {
@@ -62,10 +57,8 @@ export function MainUpdateButton({
     <button
       type="button"
       className={`app-update-button app-update-button--${tone}`}
-      disabled={onCheck
-        ? busy || state.phase === "checking" || state.phase === "downloading"
-        : busy && state.phase !== "error"}
-      title={onCheck && state.phase === "error" ? state.errorMessage ?? undefined : undefined}
+      disabled={onDownload ? busy || state.phase === "downloading" : busy && state.phase !== "error"}
+      title={onDownload && state.phase === "error" ? state.errorMessage ?? undefined : undefined}
       onClick={onClick}
     >
       {label}

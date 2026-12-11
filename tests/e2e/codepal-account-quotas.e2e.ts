@@ -109,7 +109,7 @@ done
         { provider: "codex", windowId: "codex:secondary", label: "Codex · 7d" },
         { provider: "codex", windowId: "codex:primary", label: "Codex · 5h" },
       ] });
-      await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
+      await page.getByRole("button", { name: /^(Sessions|会话总览)$/ }).click();
       const strip = page.getByRole("button", { name: /View pinned subscription quotas|查看已固定的订阅额度/ });
       await expect(strip).toBeVisible();
       await expect(strip.locator(".pinned-quota-strip__window b")).toHaveText([/80%/, /40%/]);
@@ -129,7 +129,7 @@ done
       await section.locator(".account-quotas__pin-settings > summary").click();
       await section.getByRole("button", { name: /Move Antigravity left|左移 Antigravity/ }).click();
       await expect(section.getByRole("button", { name: /Move Antigravity left|左移 Antigravity/ })).toBeDisabled();
-      await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
+      await page.getByRole("button", { name: /^(Sessions|会话总览)$/ }).click();
       await expect(strip.locator(".pinned-quota-strip__group").first()).toHaveAttribute("title", /^Antigravity\n.*75%.*(?:Resets|重置)/);
       await expect(strip.locator(".pinned-quota-strip__group").last()).toHaveAttribute("title", /^Codex\n/);
       await strip.click();
@@ -142,7 +142,7 @@ done
       await expect(thirdParty).toHaveAttribute("aria-pressed", "true");
       const saved = JSON.parse(await fs.readFile(path.join(prefsDir, "quota-menu-pins.json"), "utf8"));
       expect(saved.pins).toHaveLength(5);
-      await page.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
+      await page.getByRole("button", { name: /^(Sessions|会话总览)$/ }).click();
       const icons = strip.locator("img");
       await expect(icons).toHaveCount(3);
       await expect.poll(() => icons.evaluateAll((images) =>

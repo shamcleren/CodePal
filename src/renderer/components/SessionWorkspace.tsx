@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import type { MonitorSessionRow } from "../monitorSession";
 import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
@@ -24,14 +24,14 @@ function readInitialViewMode(): "list" | "board" {
 }
 
 export function SessionWorkspace({
-  rows, loadState, historyVersion, usageOverview, onRespond, initialFocusId, onOpenIntegrations, quotaStrip,
+  rows, loadState, historyVersion, usageOverview, onRespond, focusRequest, onOpenIntegrations, quotaStrip,
 }: {
   rows: MonitorSessionRow[];
   loadState: "loading" | "ready" | "error";
   historyVersion: number;
   usageOverview: UsageOverview | null;
   onRespond: ComponentProps<typeof SessionList>["onRespond"];
-  initialFocusId?: string;
+  focusRequest: { id?: string; sequence: number };
   onOpenIntegrations: () => void;
   quotaStrip?: ReactNode;
 }) {
@@ -39,13 +39,21 @@ export function SessionWorkspace({
   const zh = locale.startsWith("zh");
   const [query, setQuery] = useState("");
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"list" | "board">(() =>
-    initialFocusId ? "list" : readInitialViewMode(),
-  );
+  const [viewMode, setViewMode] = useState(readInitialViewMode);
   const [onboardingAudit, setOnboardingAudit] = useState<EnvironmentAuditReport | null>(null);
   const [filter, setFilter] = useState<SessionFilter>("all");
-  const [requestedFocus, setRequestedFocus] = useState(initialFocusId);
+  const [requestedFocus, setRequestedFocus] = useState<string>();
   const focusHandled = useCallback(() => setRequestedFocus(undefined), []);
+  const lastFocusSequence = useRef(0);
+  useLayoutEffect(() => {
+    if (!focusRequest.id || focusRequest.sequence === lastFocusSequence.current) return;
+    lastFocusSequence.current = focusRequest.sequence;
+    setQuery("");
+    setSelectedTool(null);
+    setFilter("all");
+    setViewMode("list");
+    setRequestedFocus(focusRequest.id);
+  }, [focusRequest.id, focusRequest.sequence]);
   const searchRef = useRef<HTMLInputElement>(null);
   const findKeys = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘ F" : "Ctrl F";
   useEffect(() => {
