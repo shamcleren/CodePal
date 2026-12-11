@@ -20,6 +20,7 @@ import { lineToSessionEvent, lineToUsageSnapshot } from "./ingress/hookIngress";
 import { createIntegrationService } from "./integrations/integrationService";
 import { auditAgentEnvironment } from "./integrations/environmentAuditService";
 import { createOtlpReceiver } from "./otel/otlpReceiver";
+import { createOtlpExporter, mergeSessionExportBundle } from "./otel/otlpExporter";
 import { ensureAgentWrapperFiles } from "./integrations/agentWrappers";
 import { createIpcHub } from "./ipc/ipcHub";
 import { startTcpListener } from "./ipc/startTcpListener";
@@ -136,6 +137,7 @@ let accountQuotaRuntime: ReturnType<typeof registerAccountQuotaIpc> | undefined;
 let pendingExpirySweepTimer: ReturnType<typeof setInterval> | null = null;
 let sessionWatchers: ReturnType<typeof startSessionWatchers> | null = null;
 let otlpReceiver: ReturnType<typeof createOtlpReceiver> | null = null;
+let otlpExporter: ReturnType<typeof createOtlpExporter> | null = null;
 let historyStore: ReturnType<typeof createAppHistoryStore> | null = null;
 let historyWriter: ReturnType<typeof createDeferredHistoryWriter> | null = null;
 let usageBackfillAbortController: AbortController | null = null;
@@ -506,6 +508,50 @@ function wireActionResponseIpc(
       }
     );
   });
+  ipcMain.handle("codepal:get-otlp-exporter-status", () => {
+    const cfg = settingsService.getSettings().otlpExporter;
+    return (
+      otlpExporter?.getStatus() ?? {
+        enabled: cfg.enabled,
+        configured: false,
+        resolvedEndpoint: "",
+        exportedTraces: 0,
+        exportedSpans: 0,
+        pendingSessions: 0,
+      }
+    );
+  });
+  ipcMain.handle("codepal:test-otlp-exporter", async (_event, override: unknown) => {
+    if (!otlpExporter) {
+      return { ok: false, resolvedEndpoint: "", error: "OTLP exporter not initialized" };
+    }
+    const patch =
+      override && typeof override === "object"
+        ? (override as Partial<import("../shared/appSettings").OtlpExporterSettings>)
+        : undefined;
+    return otlpExporter.testConnection(patch);
+  });
+  ipcMain.handle("codepal:sync-otlp-exporter", async (_event, payload: unknown) => {
+    if (!otlpExporter) {
+      return {
+        ok: false,
+        sessionsScanned: 0,
+        exportedTraces: 0,
+        exportedSpans: 0,
+        error: "OTLP exporter not initialized",
+      };
+    }
+    const obj = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+    const limit =
+      typeof obj.limit === "number" && Number.isFinite(obj.limit)
+        ? Math.max(1, Math.min(100, Math.round(obj.limit)))
+        : 20;
+    const override =
+      obj.settings && typeof obj.settings === "object"
+        ? (obj.settings as Partial<import("../shared/appSettings").OtlpExporterSettings>)
+        : undefined;
+    return otlpExporter.syncRecentSessions(limit, override);
+  });
   ipcMain.handle("codepal:get-session-stats", (_event, startMs: number, endMs: number) => {
     if (!currentHistoryStore) return [];
     return currentHistoryStore.getSessionStats(startMs, endMs);
@@ -623,6 +669,16 @@ function wireActionResponseIpc(
         previousSettings.otlpReceiver.port !== settings.otlpReceiver.port)
     ) {
       await otlpReceiver.applyConfig(settings.otlpReceiver);
+    }
+    if (
+      otlpExporter &&
+      (previousSettings.otlpExporter.enabled !== settings.otlpExporter.enabled ||
+        previousSettings.otlpExporter.endpoint !== settings.otlpExporter.endpoint ||
+        previousSettings.otlpExporter.publicKey !== settings.otlpExporter.publicKey ||
+        previousSettings.otlpExporter.secretKey !== settings.otlpExporter.secretKey ||
+        previousSettings.otlpExporter.redactSecrets !== settings.otlpExporter.redactSecrets)
+    ) {
+      otlpExporter.applyConfig(settings.otlpExporter);
     }
     return settings;
   });
@@ -1085,6 +1141,7 @@ async function wireIpcHub(
           persistenceEnabled: settingsService.getSettings().history.persistenceEnabled,
         });
       }
+      otlpExporter?.notifySessionUpdated(sessionId);
     },
   });
   app.once("before-quit", antigravityTranscriptSync.dispose);
@@ -1171,6 +1228,7 @@ async function wireIpcHub(
                 persistenceEnabled: settingsService.getSettings().history.persistenceEnabled,
               });
             }
+            otlpExporter?.notifySessionUpdated(parentSessionId);
             return;
           }
         }
@@ -1178,6 +1236,7 @@ async function wireIpcHub(
         integrationService.recordEvent(event.tool, event.status, event.timestamp);
         sessionBroadcastScheduler.request();
         const session = sessionStore.getSession(event.sessionId) ?? undefined;
+        otlpExporter?.notifySessionUpdated(event.sessionId);
         if (!historyWriter) {
           return;
         }
@@ -1510,6 +1569,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         broadcastUsageOverview,
         onSessionEventAccepted: (event) => {
           const session = sessionStore.getSession(event.sessionId) ?? undefined;
+          otlpExporter?.notifySessionUpdated(event.sessionId);
           if (!historyWriter) {
             return;
           }
@@ -1524,6 +1584,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
           ? (entry) => {
               try {
                 historyStore!.writeTokenUsage(entry);
+                otlpExporter?.notifySessionUpdated(entry.sessionId);
               } catch (error) {
                 console.error("[CodePal] Failed to persist token usage:", (error as Error).message);
               }
@@ -1564,8 +1625,34 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         },
       });
       await otlpReceiver.applyConfig(appSettings.otlpReceiver);
+      otlpExporter = createOtlpExporter({
+        serviceVersion: app.getVersion(),
+        getSessionBundle: (sessionId) => {
+          const stored = historyStore ? historyStore.getSessionExportBundle(sessionId) : null;
+          const live = sessionStore.getSession(sessionId);
+          return mergeSessionExportBundle(stored, live);
+        },
+        listRecentSessionIds: (limit) => {
+          const ids = new Set<string>();
+          for (const live of sessionStore.getSessions()) {
+            ids.add(live.id);
+            if (ids.size >= limit) return [...ids];
+          }
+          if (historyStore) {
+            for (const row of historyStore.getRecentSessions({ limit })) {
+              ids.add(row.id);
+              if (ids.size >= limit) break;
+            }
+          }
+          return [...ids];
+        },
+        getMetaValue: (key) => historyStore?.getHistoryMetaValue(key) ?? null,
+        setMetaValue: (key, value) => historyStore?.setHistoryMetaValue(key, value),
+      });
+      otlpExporter.applyConfig(appSettings.otlpExporter);
       app.once("before-quit", () => {
         void otlpReceiver?.stop();
+        otlpExporter?.stop();
       });
 
       broadcastUsageOverview();

@@ -1285,6 +1285,20 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     SELECT substr(COALESCE(NULLIF(title, ''), NULLIF(latest_task, '')), 1, 240) AS title
     FROM sessions WHERE id = ?
   `);
+  const exportSessionStmt = db.prepare(`
+    SELECT id, tool, status, title, latest_task AS latestTask, model,
+           project_path AS projectPath, project_name AS projectName,
+           last_user_message_at AS startedAt, updated_at AS updatedAt
+    FROM sessions WHERE id = ?
+  `);
+  const exportActivityItemsStmt = db.prepare(`
+    SELECT item_id AS id, kind, source, title, body, timestamp, tone,
+           tool_name AS toolName, tool_phase AS toolPhase, meta_json AS metaJson
+    FROM session_activity_items
+    WHERE session_id = ?
+    ORDER BY timestamp ASC, insert_seq ASC
+    LIMIT 2000
+  `);
 
   const sessionTokenUsageStmt = db.prepare(`
     SELECT
@@ -1911,6 +1925,79 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     const record = analysisTitleStmt.get(sessionId) as { title: string | null } | undefined;
     if (record?.title) analysis.title = record.title;
     return analysis;
+  }
+
+  function getSessionExportBundle(sessionId: string): {
+    session: {
+      id: string;
+      tool: string;
+      status: string;
+      title: string | null;
+      latestTask: string | null;
+      model: string | null;
+      projectPath: string | null;
+      projectName: string | null;
+      startedAt: number | null;
+      updatedAt: number;
+    };
+    items: ActivityItem[];
+    generations: AnalysisGeneration[];
+  } | null {
+    assertOpen();
+    const row = exportSessionStmt.get(sessionId) as
+      | {
+          id: string;
+          tool: string;
+          status: string;
+          title: string | null;
+          latestTask: string | null;
+          model: string | null;
+          projectPath: string | null;
+          projectName: string | null;
+          startedAt: number | null;
+          updatedAt: number;
+        }
+      | undefined;
+    if (!row) return null;
+    const rawItems = exportActivityItemsStmt.all(sessionId) as Array<{
+      id: string;
+      kind: ActivityItem["kind"];
+      source: ActivityItem["source"];
+      title: string;
+      body: string;
+      timestamp: number;
+      tone: ActivityItem["tone"] | null;
+      toolName: string | null;
+      toolPhase: ActivityItem["toolPhase"] | null;
+      metaJson: string | null;
+    }>;
+    const items: ActivityItem[] = rawItems.map((item) => {
+      let meta: Record<string, unknown> | undefined;
+      if (item.metaJson) {
+        try {
+          const parsed = JSON.parse(item.metaJson);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            meta = parsed as Record<string, unknown>;
+          }
+        } catch {
+          // ignore malformed meta json
+        }
+      }
+      return {
+        id: item.id,
+        kind: item.kind,
+        source: item.source,
+        title: item.title,
+        body: item.body,
+        timestamp: item.timestamp,
+        ...(item.tone ? { tone: item.tone } : {}),
+        ...(item.toolName ? { toolName: item.toolName } : {}),
+        ...(item.toolPhase ? { toolPhase: item.toolPhase } : {}),
+        ...(meta ? { meta } : {}),
+      };
+    });
+    const generations = analysisGenerationsStmt.all(sessionId) as AnalysisGeneration[];
+    return { session: row, items, generations };
   }
 
   function getGlobalToolObservability(
@@ -2656,6 +2743,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     getSessionTokenUsage,
     getRankedUsageSessions,
     getSessionActivityAnalysis,
+    getSessionExportBundle,
     getGlobalToolObservability,
     getTokenUsageTrend,
     getSessionStats,

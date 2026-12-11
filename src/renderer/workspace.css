@@ -1199,3 +1199,71 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.otlp-exporter-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.otlp-exporter-form__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.otlp-exporter-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.otlp-exporter-form__label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.otlp-exporter-form__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line-subtle);
+  background: var(--workspace-surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.otlp-exporter-form__input:focus {
+  outline: none;
+  border-color: var(--workspace-ink);
+}
+
+.otlp-exporter-form__hint {
+  font-size: 11px;
+  color: var(--text-faint, var(--text-muted));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+
+.otlp-exporter-form__feedback {
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  border: 1px solid var(--line-subtle);
+}
+
+.otlp-exporter-form__feedback--ok {
+  color: var(--text);
+  background: color-mix(in srgb, var(--workspace-ink) 10%, var(--workspace-panel));
+  border-color: color-mix(in srgb, var(--workspace-ink) 35%, var(--line-subtle));
+}
+
+.otlp-exporter-form__feedback--error {
+  color: var(--danger, var(--error));
+  background: color-mix(in srgb, var(--danger, var(--error)) 8%, var(--workspace-panel));
+  border-color: color-mix(in srgb, var(--danger, var(--error)) 40%, var(--line-subtle));
+}

@@ -3,7 +3,15 @@ import type { ProjectDailyGitActivity, ProjectGitStatus } from "../../shared/git
 import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
 import type { GlobalToolObservability, SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../../shared/sessionAnalysisTypes";
 import { contextBridge, ipcRenderer } from "electron";
-import type { AppSettings, AppSettingsPatch, OtlpReceiverStatus } from "../../shared/appSettings";
+import type {
+  AppSettings,
+  AppSettingsPatch,
+  OtlpExporterSettings,
+  OtlpExporterStatus,
+  OtlpExporterSyncResult,
+  OtlpExporterTestResult,
+  OtlpReceiverStatus,
+} from "../../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../../shared/analyticsTypes";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 import type {
@@ -357,5 +365,14 @@ contextBridge.exposeInMainWorld("codepal", {
   },
   getOtlpStatus() {
     return ipcRenderer.invoke("codepal:get-otlp-status") as Promise<OtlpReceiverStatus>;
+  },
+  getOtlpExporterStatus() {
+    return ipcRenderer.invoke("codepal:get-otlp-exporter-status") as Promise<OtlpExporterStatus>;
+  },
+  testOtlpExporter(override?: Partial<OtlpExporterSettings>) {
+    return ipcRenderer.invoke("codepal:test-otlp-exporter", override) as Promise<OtlpExporterTestResult>;
+  },
+  syncOtlpExporter(payload?: { limit?: number; settings?: Partial<OtlpExporterSettings> }) {
+    return ipcRenderer.invoke("codepal:sync-otlp-exporter", payload ?? {}) as Promise<OtlpExporterSyncResult>;
   },
 });

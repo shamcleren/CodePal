@@ -4,7 +4,15 @@ import type { EnvironmentAuditReport } from "../shared/environmentAuditTypes";
 import type { GlobalToolObservability, SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../shared/sessionAnalysisTypes";
 import type { ProjectDailyGitActivity, ProjectGitStatus } from "../shared/gitContextTypes";
 import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
-import type { AppSettings, AppSettingsPatch, OtlpReceiverStatus } from "../shared/appSettings";
+import type {
+  AppSettings,
+  AppSettingsPatch,
+  OtlpExporterSettings,
+  OtlpExporterStatus,
+  OtlpExporterSyncResult,
+  OtlpExporterTestResult,
+  OtlpReceiverStatus,
+} from "../shared/appSettings";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendResult } from "../shared/analyticsTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
 import type {
@@ -124,6 +132,12 @@ export type CodePalApi = {
   openMainWorkspace?: (target?: { view?: string; sessionId?: string; openSettings?: boolean }) => Promise<void>;
   getEnvironmentAudit?: () => Promise<EnvironmentAuditReport>;
   getOtlpStatus?: () => Promise<OtlpReceiverStatus>;
+  getOtlpExporterStatus?: () => Promise<OtlpExporterStatus>;
+  testOtlpExporter?: (override?: Partial<OtlpExporterSettings>) => Promise<OtlpExporterTestResult>;
+  syncOtlpExporter?: (payload?: {
+    limit?: number;
+    settings?: Partial<OtlpExporterSettings>;
+  }) => Promise<OtlpExporterSyncResult>;
 };
 
 declare global {

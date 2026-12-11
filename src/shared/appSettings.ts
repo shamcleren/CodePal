@@ -84,6 +84,40 @@ export type OtlpReceiverStatus = {
   error?: string;
 };
 
+export type OtlpExporterSettings = {
+  enabled: boolean;
+  endpoint: string;
+  publicKey: string;
+  secretKey: string;
+  redactSecrets: boolean;
+};
+
+export type OtlpExporterStatus = {
+  enabled: boolean;
+  configured: boolean;
+  resolvedEndpoint: string;
+  exportedTraces: number;
+  exportedSpans: number;
+  pendingSessions: number;
+  lastExportAt?: number;
+  lastError?: string;
+};
+
+export type OtlpExporterTestResult = {
+  ok: boolean;
+  resolvedEndpoint: string;
+  statusCode?: number;
+  error?: string;
+};
+
+export type OtlpExporterSyncResult = {
+  ok: boolean;
+  sessionsScanned: number;
+  exportedTraces: number;
+  exportedSpans: number;
+  error?: string;
+};
+
 export type ProviderGatewayAuthScheme = "bearer";
 
 export type ProviderGatewayType = "anthropic-compatible" | "openai-chat-compatible";
@@ -116,6 +150,7 @@ export type AppSettings = {
   reports: ReportSettings;
   pricing: PricingSettings;
   otlpReceiver: OtlpReceiverSettings;
+  otlpExporter: OtlpExporterSettings;
   providerGateway: ProviderGatewaySettings;
   codebuddy: CodeBuddySettings;
 };
@@ -129,6 +164,7 @@ export type AppSettingsPatch = {
   reports?: Partial<ReportSettings>;
   pricing?: Partial<PricingSettings>;
   otlpReceiver?: Partial<OtlpReceiverSettings>;
+  otlpExporter?: Partial<OtlpExporterSettings>;
   providerGateway?: Partial<ProviderGatewaySettings>;
   codebuddy?: Partial<Pick<CodeBuddySettings, "refreshIntervalMinutes">> & {
     code?: Partial<CodeBuddyEndpointSettings>;
@@ -263,6 +299,27 @@ export const defaultOtlpReceiverSettings: OtlpReceiverSettings = {
   enabled: false,
   port: DEFAULT_OTLP_RECEIVER_PORT,
 };
+
+export const defaultOtlpExporterSettings: OtlpExporterSettings = {
+  enabled: false,
+  endpoint: "",
+  publicKey: "",
+  secretKey: "",
+  redactSecrets: false,
+};
+
+export function resolveOtlpTracesEndpoint(rawEndpoint: string): string {
+  const trimmed = rawEndpoint.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (!/^https?:\/\//i.test(trimmed)) return "";
+  if (/\/v1\/traces$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/\/api\/public\/otel$/i.test(trimmed)) {
+    return `${trimmed}/v1/traces`;
+  }
+  return `${trimmed}/api/public/otel/v1/traces`;
+}
 
 export const defaultProviderGatewaySettings: ProviderGatewaySettings = {
   enabled: false,
@@ -432,6 +489,7 @@ export const defaultAppSettings: AppSettings = {
   reports: { ...defaultReportSettings },
   pricing: { ...defaultPricingSettings },
   otlpReceiver: { ...defaultOtlpReceiverSettings },
+  otlpExporter: { ...defaultOtlpExporterSettings },
   providerGateway: defaultProviderGatewaySettings,
   codebuddy: {
     refreshIntervalMinutes: DEFAULT_CODEBUDDY_QUOTA_REFRESH_INTERVAL_MINUTES,
@@ -474,6 +532,9 @@ export function cloneAppSettings(settings: AppSettings): AppSettings {
     },
     otlpReceiver: {
       ...settings.otlpReceiver,
+    },
+    otlpExporter: {
+      ...settings.otlpExporter,
     },
     providerGateway: {
       ...settings.providerGateway,
@@ -930,6 +991,32 @@ function normalizeOtlpReceiverSettings(value: unknown): OtlpReceiverSettings {
   };
 }
 
+function normalizeOtlpExporterSettings(value: unknown): OtlpExporterSettings {
+  const candidate = asRecord(value);
+  if (!candidate) {
+    return { ...defaultOtlpExporterSettings };
+  }
+  const endpoint =
+    typeof candidate.endpoint === "string" ? candidate.endpoint.trim() : "";
+  const publicKey =
+    typeof candidate.publicKey === "string" ? candidate.publicKey.trim() : "";
+  const secretKey =
+    typeof candidate.secretKey === "string" ? candidate.secretKey.trim() : "";
+  return {
+    enabled:
+      typeof candidate.enabled === "boolean"
+        ? candidate.enabled
+        : defaultOtlpExporterSettings.enabled,
+    endpoint,
+    publicKey,
+    secretKey,
+    redactSecrets:
+      typeof candidate.redactSecrets === "boolean"
+        ? candidate.redactSecrets
+        : defaultOtlpExporterSettings.redactSecrets,
+  };
+}
+
 export function normalizeAppSettings(value: unknown): AppSettings {
   const candidate = asRecord(value);
   if (!candidate) {
@@ -942,6 +1029,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
   const reports = normalizeReportSettings(candidate.reports);
   const pricing = normalizePricingSettings(candidate.pricing);
   const otlpReceiver = normalizeOtlpReceiverSettings(candidate.otlpReceiver);
+  const otlpExporter = normalizeOtlpExporterSettings(candidate.otlpExporter);
   const providerGateway = normalizeProviderGatewaySettings(candidate.providerGateway);
   const codebuddy = asRecord(candidate.codebuddy);
 
@@ -954,6 +1042,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     reports,
     pricing,
     otlpReceiver,
+    otlpExporter,
     providerGateway,
     codebuddy: {
       refreshIntervalMinutes: normalizeCodeBuddyRefreshIntervalMinutes(
@@ -998,6 +1087,10 @@ export function mergeAppSettings(
     otlpReceiver: {
       ...current.otlpReceiver,
       ...(incoming.otlpReceiver ?? {}),
+    },
+    otlpExporter: {
+      ...current.otlpExporter,
+      ...(incoming.otlpExporter ?? {}),
     },
     providerGateway: {
       ...current.providerGateway,

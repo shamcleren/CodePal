@@ -28,6 +28,7 @@ import { WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceN
 import { MainUpdateButton } from "./components/MainUpdateButton";
 import { NotificationPreferencesPanel } from "./components/NotificationPreferencesPanel";
 import { OtlpReceiverPanel } from "./components/OtlpReceiverPanel";
+import { OtlpExporterPanel } from "./components/OtlpExporterPanel";
 import { UpdatePanel } from "./components/UpdatePanel";
 import { SupportPanel } from "./components/SupportPanel";
 import { WorkReviewPage } from "./components/WorkReviewPage";
@@ -858,6 +859,14 @@ export function App() {
                       onUpdate={(patch) => {
                         void updateAppSettings({
                           otlpReceiver: patch,
+                        });
+                      }}
+                    />
+                    <OtlpExporterPanel
+                      settings={appSettings.otlpExporter}
+                      onUpdate={(patch) => {
+                        void updateAppSettings({
+                          otlpExporter: patch,
                         });
                       }}
                     />
