@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import type { SessionEvent } from "../session/sessionStore";
 import { ACTIVE_SESSION_STALENESS_MS } from "../session/sessionStore";
@@ -7,6 +6,7 @@ import { isSessionStatus, type ActivityItem } from "../../shared/sessionTypes";
 import type { UsageSnapshot, TokenUsageWrite } from "../../shared/usageTypes";
 import type { ProjectAttribution } from "../../shared/projectAttribution";
 import { createAdaptivePollScheduler } from "../session/createAdaptivePollScheduler";
+import { listRecentSessionFiles, readSessionLogLines, type SessionFile } from "../session/sessionFileIO";
 import { codexCacheWriteTokens, codexInputTokensForStorage, makeCodexTokenUsageSourceKey } from "./codexUsage";
 import { resolveProjectAttribution } from "../history/projectAttribution";
 
@@ -21,6 +21,7 @@ type CodexSessionWatcherOptions = {
 
 type FileCursor = {
   offset: number;
+  inode: number;
   sessionMeta?: Record<string, unknown>;
 };
 
@@ -43,30 +44,6 @@ function attachModelToMessageItems(
         }
       : item,
   );
-}
-
-function listJsonlFiles(root: string): string[] {
-  if (!fs.existsSync(root)) return [];
-
-  const files: string[] = [];
-  const stack = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!current) continue;
-    const entries = fs.readdirSync(current, { withFileTypes: true });
-    for (const entry of entries) {
-      const pathname = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        stack.push(pathname);
-      } else if (entry.isFile() && pathname.endsWith(".jsonl")) {
-        files.push(pathname);
-      }
-    }
-  }
-  return files
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-    .slice(0, 5)
-    .sort();
 }
 
 function parseLine(line: string): Record<string, unknown> | null {
@@ -309,24 +286,18 @@ export function createCodexSessionWatcher(options: CodexSessionWatcherOptions) {
     },
   });
   let didInitialBootstrap = false;
+  let pendingPoll: Promise<boolean> | undefined;
 
-  async function pollFile(filePath: string, initialCutoffMs: number | null): Promise<boolean> {
-    const stat = fs.statSync(filePath);
-    const existing = cursors.get(filePath) ?? { offset: 0 };
-    const truncated = stat.size < existing.offset;
-    const offset = truncated ? 0 : existing.offset;
-    if (stat.size === offset && !truncated) return false;
-    const content = fs.readFileSync(filePath).subarray(offset);
-    const lastNewline = content.lastIndexOf(0x0a);
-    if (lastNewline < 0) {
-      if (truncated) cursors.delete(filePath);
-      return false;
-    }
-    const lines = content.subarray(0, lastNewline).toString("utf8").split("\n");
+  async function pollFile({ filePath, stat }: SessionFile, initialCutoffMs: number | null): Promise<boolean> {
+    const existing = cursors.get(filePath);
+    const current = existing?.inode === stat.ino && existing.offset <= stat.size ? existing : undefined;
+    const offset = current?.offset ?? 0;
+    let nextOffset = offset;
     const sessionId = sessionIdFromPath(filePath);
-    let sessionMeta = truncated ? undefined : existing.sessionMeta;
+    let sessionMeta = current?.sessionMeta;
 
-    for (const line of lines) {
+    for await (const { line, nextOffset: lineEnd } of readSessionLogLines(filePath, offset, stat.size)) {
+      nextOffset = lineEnd;
       const trimmed = line.trim();
       if (!trimmed) continue;
       const entry = parseLine(trimmed);
@@ -413,27 +384,27 @@ export function createCodexSessionWatcher(options: CodexSessionWatcherOptions) {
       });
     }
 
-    cursors.set(filePath, { offset: offset + lastNewline + 1, sessionMeta });
-    return true;
+    cursors.set(filePath, { offset: nextOffset, inode: stat.ino, sessionMeta });
+    return offset !== nextOffset;
+  }
+
+  async function pollSessions() {
+    const initialCutoffMs = didInitialBootstrap || !Number.isFinite(initialBootstrapLookbackMs)
+      ? null : Date.now() - initialBootstrapLookbackMs;
+    const files = await listRecentSessionFiles(options.sessionsRoot, 5, (filePath) => filePath.endsWith(".jsonl"));
+    if (debug) {
+      console.log("[CodePal Codex] polling root", options.sessionsRoot, "files", files.map(({ filePath }) => filePath));
+    }
+    let hadActivity = false;
+    for (const file of files) hadActivity = (await pollFile(file, initialCutoffMs)) || hadActivity;
+    didInitialBootstrap = true;
+    return hadActivity;
   }
 
   const api = {
-    async pollOnce() {
-      const initialCutoffMs = didInitialBootstrap
-        ? null
-        : Number.isFinite(initialBootstrapLookbackMs)
-          ? Date.now() - initialBootstrapLookbackMs
-          : null;
-      const files = listJsonlFiles(options.sessionsRoot);
-      if (debug) {
-        console.log("[CodePal Codex] polling root", options.sessionsRoot, "files", files);
-      }
-      let hadActivity = false;
-      for (const filePath of files) {
-        hadActivity = (await pollFile(filePath, initialCutoffMs)) || hadActivity;
-      }
-      didInitialBootstrap = true;
-      return hadActivity;
+    pollOnce() {
+      pendingPoll ??= pollSessions().finally(() => { pendingPoll = undefined; });
+      return pendingPoll;
     },
     start() {
       scheduler.start();

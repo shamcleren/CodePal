@@ -64,31 +64,54 @@ done
       extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, CODEPAL_TEST_CURSOR_MCP_GATE: "1" },
     });
     const page = await codepal.app.firstWindow();
+    await page.evaluate(() => window.codepal.updateAppSettings({ display: { theme: "paper-ops" } }));
+    await expect(page.locator(".workspace-shell")).toHaveAttribute("data-theme", "paper-ops");
     await page.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
     const section = page.getByRole("region", { name: /Subscription quotas|订阅额度/ });
-    const codex = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Codex", exact: true }) });
-    const cursor = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Cursor", exact: true }) });
-    const antigravity = section.getByRole("article").filter({ has: page.getByRole("heading", { name: "Antigravity", exact: true }) });
-    await expect(codex).toContainText(/80% left|剩余 80%/);
+    const table = section.getByRole("table", { name: /Subscription quotas|订阅额度/ });
+    const provider = (name: string) => table.locator("tbody").filter({ has: page.getByText(name, { exact: true }) });
+    const codex = provider("Codex");
+    const cursor = provider("Cursor");
+    const antigravity = provider("Antigravity");
+    await expect(codex.getByText("80%", { exact: true })).toBeVisible();
     await expect(cursor.getByRole("button", { name: /Open official Cursor Usage|打开 Cursor 官方用量/ })).toBeVisible();
     expect(await page.evaluate(() => "setCursorQuotaAccess" in window.codepal)).toBe(false);
-    await expect(antigravity).toContainText(/75% left|剩余 75%/);
-    await expect(antigravity).toContainText(/(?:^|\D)0% left|剩余 0%/);
-    const atRisk = antigravity.locator(".account-quotas__window").filter({ hasText: /75% left|剩余 75%/ });
-    const depleted = antigravity.locator(".account-quotas__window").filter({ hasText: /(?:^|\D)0% left|剩余 0%/ });
+    const atRisk = antigravity.getByRole("row").filter({ has: page.getByText("75%", { exact: true }) });
+    const depleted = antigravity.getByRole("row").filter({ has: page.getByText("0%", { exact: true }) });
     await expect(atRisk).toHaveAttribute("data-pacing", "fast");
-    await expect(atRisk).toContainText(/耗尽|short/);
+    await expect(atRisk).toContainText(/用完|~.+ left/);
     await expect(depleted).toHaveAttribute("data-pacing", "depleted");
-    await expect(depleted).toContainText(/距重置还有|Resets in/);
+    await expect(depleted.locator(".account-quotas__reset")).toContainText(/\d/);
     const remainingColors = await section.locator(".account-quotas__remaining").evaluateAll((values) =>
       values.map((value) => getComputedStyle(value).color),
     );
     expect(new Set(remainingColors).size).toBe(3);
-    await expect(section).not.toContainText(/撑不到重置|可撑到重置|已耗尽|Won't last|On track|Depleted/);
+    await expect(section).not.toContainText(/当前最宽裕|Most headroom|撑不到重置|可撑到重置|已耗尽|Won't last|On track|Depleted/);
+    await expect(section.getByRole("button", { name: /Refresh quotas|刷新额度/ })).toBeEnabled();
+    const expectAligned = async () => {
+      const columns = await table.locator(".account-quotas__window").evaluateAll((rows) =>
+        rows.map((row) => Array.from(row.children, (cell) => cell.getBoundingClientRect().left).join(",")),
+      );
+      expect(new Set(columns).size).toBe(1);
+      expect(await table.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    };
+    await expectAligned();
+    const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    await page.setViewportSize({ width: 520, height: 700 });
+    await expectAligned();
+    if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {
+      await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, "CodePal-quotas-narrow.png") });
+    }
+    await page.setViewportSize(viewport);
+    const trend = section.getByRole("region", { name: /Quota trend|额度趋势/ });
+    await expect(trend.getByRole("img")).toBeVisible();
+    const antigravityTrend = trend.getByRole("button", { name: "Antigravity", exact: true });
+    await antigravityTrend.click();
+    await expect(antigravityTrend).toHaveAttribute("aria-pressed", "true");
     if (process.platform === "darwin") {
-      await expect(cursor).toContainText(/90% left|剩余 90%/);
-      await expect(cursor).toContainText(/100% left|剩余 100%/);
-      await expect(cursor).toContainText(/(?:^|\D)0% left|剩余 0%/);
+      await expect(cursor.getByText("90%", { exact: true })).toBeVisible();
+      await expect(cursor.getByText("100%", { exact: true })).toBeVisible();
+      await expect(cursor.getByText("0%", { exact: true })).toBeVisible();
       await expect(cursor).toContainText(/Jan 16|1月16日/);
       const apiPin = cursor.getByRole("button", { name: /(?:Pin to menu bar|固定到菜单栏).*Other Models$/ });
       await expect(apiPin).toHaveAttribute("aria-pressed", "true");
@@ -171,13 +194,17 @@ done
     await expect(section).toHaveCount(0);
     await page.getByRole("button", { name: /View quotas|查看订阅额度/ }).click();
     await expect(section).toBeVisible();
-    const interval = section.getByRole("combobox", { name: /Auto-refresh interval|自动刷新间隔/ });
-    await expect(section.getByRole("combobox")).toHaveCount(1);
+    const settings = section.locator(".account-quotas__pin-settings > summary");
+    const interval = section.getByRole("combobox", { name: /Pinned quota refresh interval|已固定额度刷新间隔/ });
+    await expect(interval).toBeHidden();
+    await settings.click();
+    await expect(interval).toBeVisible();
     await expect(interval).toHaveValue("5");
     await interval.selectOption("10");
     await expect(interval).toHaveValue("10");
     await page.getByRole("button", { name: /Analytics|分析/ }).click();
     await page.getByRole("button", { name: /View quotas|查看订阅额度/ }).click();
+    await settings.click();
     await expect(interval).toHaveValue("10");
   } finally {
     await codepal?.close();

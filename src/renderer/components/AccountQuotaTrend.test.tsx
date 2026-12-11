@@ -104,7 +104,10 @@ describe("AccountQuotaTrend", () => {
     expect(quotaValueAt(row, 12 * HOUR + QUOTA_TREND_GAP_MS, 20 * HOUR)).toBeUndefined();
   });
 
-  it("stays hidden when the bridge has no quota history API", () => {
-    expect(renderToStaticMarkup(createElement(AccountQuotaTrend, { refreshKey: "", windowOrder: {} }))).toBe("");
+  it("shows how to enable recording when local history is disabled", () => {
+    const markup = renderToStaticMarkup(createElement(AccountQuotaTrend, {
+      history: { enabled: false, samples: [] }, nowMs: HOUR, failed: false, windowOrder: {},
+    }));
+    expect(markup).toContain("Turn on local history to record quota trends.");
   });
 });

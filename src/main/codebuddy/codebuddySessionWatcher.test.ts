@@ -14,6 +14,7 @@ describe("createCodeBuddySessionWatcher", () => {
   let tmpDir: string | null = null;
 
   afterEach(() => {
+    vi.restoreAllMocks();
     if (tmpDir) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
       tmpDir = null;
@@ -422,6 +423,51 @@ describe("createCodeBuddySessionWatcher", () => {
         status: "completed",
       }),
     );
+  });
+
+  it("skips unchanged message files and picks up late data and request completion", async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-codebuddy-history-updates-"));
+    const conversation = path.join(tmpDir, "history", "workspace", "session");
+    const messages = path.join(conversation, "messages");
+    const index = path.join(conversation, "index.json");
+    fs.mkdirSync(messages, { recursive: true });
+    const userFile = path.join(messages, "user.json");
+    const draftFile = path.join(messages, "draft.json");
+    const lateFile = path.join(messages, "late.json");
+    const message = (role: string, text: string, model: string) => JSON.stringify({
+      role, message: JSON.stringify({ content: [{ type: "text", text }] }),
+      extra: JSON.stringify({ requestId: "request", model }),
+    });
+    const updateRequest = (state: string) => fs.writeFileSync(index, JSON.stringify({
+      messages: [{ id: "user" }, { id: "draft" }, { id: "late" }],
+      requests: [{ id: "request", messages: ["user", "draft", "late"], state }],
+    }));
+    updateRequest("running");
+    fs.writeFileSync(userFile, message("user", "问一个问题", "original-model"));
+    fs.writeFileSync(draftFile, "{");
+
+    const onEvent = vi.fn();
+    const readFile = vi.spyOn(fs.promises, "readFile");
+    const watcher = createCodeBuddySessionWatcher({ projectsRoot: "", appHistoryRoot: tmpDir, onEvent });
+    await Promise.all([watcher.pollOnce(), watcher.pollOnce()]);
+    expect(onEvent).toHaveBeenCalledTimes(1);
+    readFile.mockClear();
+    await watcher.pollOnce();
+    expect(readFile).not.toHaveBeenCalled();
+
+    fs.writeFileSync(draftFile, message("assistant", "补全的回复", "original-model"));
+    fs.writeFileSync(lateFile, message("assistant", "晚到的回复", "original-model"));
+    await watcher.pollOnce();
+    expect(onEvent).toHaveBeenCalledTimes(3);
+
+    fs.writeFileSync(userFile, message("user", "问一个问题", "revised-model"));
+    updateRequest("complete");
+    await watcher.pollOnce();
+    expect(onEvent).toHaveBeenLastCalledWith(expect.objectContaining({
+      status: "completed", meta: expect.objectContaining({ model: "revised-model" }),
+    }));
+    await watcher.pollOnce();
+    expect(onEvent).toHaveBeenCalledTimes(4);
   });
 
   it("extracts token usage from CodeBuddy IDE history request usage", async () => {

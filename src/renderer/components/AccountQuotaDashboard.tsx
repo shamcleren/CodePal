@@ -1,76 +1,43 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  DEFAULT_QUOTA_REFRESH_MINUTES, formatQuotaResetDay, MAX_QUOTA_MENU_ITEMS, QUOTA_PROVIDER_NAMES, QUOTA_REFRESH_OPTIONS,
-  type AccountQuotaMenuItem, type AccountQuotaOverview, type AccountQuotaProvider, type AccountQuotaSample,
+  ACCOUNT_QUOTA_PROVIDERS, formatQuotaResetDay, MAX_QUOTA_MENU_ITEMS, QUOTA_PROVIDER_NAMES,
+  QUOTA_REFRESH_OPTIONS, QUOTA_SAMPLE_RETENTION_MS,
+  type AccountQuotaHistory, type AccountQuotaMenuItem, type AccountQuotaOverview,
+  type AccountQuotaProvider, type AccountQuotaReading,
 } from "../../shared/accountQuotaTypes";
-import {
-  computeWindowPacing, formatShortDuration, recommendQuotaProvider,
-  type QuotaWindowPacing,
-} from "../../shared/quotaPacing";
+import { computeWindowPacing, formatShortDuration, type QuotaWindowPacing } from "../../shared/quotaPacing";
 import { useI18n } from "../i18n";
 import { quotaProviderIcons } from "../quotaProviderIcons";
 import { AccountQuotaTrend, describeQuotaWindow } from "./AccountQuotaTrend";
 import "./AccountQuotaDashboard.css";
 
-const providers: Array<[AccountQuotaProvider, string, string, string]> = [
-  ["claude", "Claude", "Claude Code statusLine", "Claude Code statusLine"],
-  ["codex", "Codex", "官方 App Server", "Official app-server"],
-  ["cursor", "Cursor", "官方 CLI · /usage", "Official CLI · /usage"],
-  ["antigravity", "Antigravity", "Google 官方 CLI", "Official Google CLI"],
-];
+const DAY_MS = 24 * 60 * 60_000;
 
-function formatRate(rate: number): string {
-  if (rate >= 10) return `${Math.round(rate)}%/h`;
-  return `${Number(rate.toFixed(1))}%/h`;
-}
-
-function formatWindowTitle(provider: AccountQuotaProvider, windowId: string, label: string, zh: boolean): string {
-  const desc = describeQuotaWindow(provider, windowId, label, zh);
-  const providerName = QUOTA_PROVIDER_NAMES[provider];
-  if (desc.group === providerName && desc.periodLabel) {
-    return `${providerName} · ${desc.periodLabel}`;
+function quotaNotice(provider: AccountQuotaProvider, reading: AccountQuotaReading, zh: boolean) {
+  if (reading.windows.length) return null;
+  if (provider === "cursor") {
+    if (reading.status === "install") return zh ? "安装 Cursor CLI 后刷新。" : "Install the Cursor CLI, then refresh.";
+    if (reading.status === "sign-in") return zh ? "运行 cursor-agent login 后刷新。" : "Run cursor-agent login, then refresh.";
+    if (reading.status === "upgrade") return zh ? "更新 Cursor CLI 后刷新。" : "Update the Cursor CLI, then refresh.";
+    if (reading.status === "official-dashboard") return zh ? "请查看官方用量。" : "See official usage.";
   }
-  return desc.periodLabel ? `${desc.group} · ${desc.periodLabel}` : desc.group;
-}
-
-function pacingDetails(pacing: QuotaWindowPacing, zh: boolean): { primary: string; secondary?: string } | null {
-  if (pacing.status === "depleted" && pacing.timeToResetMs) {
-    const duration = formatShortDuration(pacing.timeToResetMs, zh);
-    return { primary: zh ? `距重置还有 ${duration}` : `Resets in ${duration}` };
-  }
-  if (pacing.burnPerHour !== null && pacing.projectedExhaustionMs !== null) {
-    const rate = formatRate(pacing.burnPerHour);
-    const tte = formatShortDuration(pacing.projectedExhaustionMs, zh);
-    if (pacing.willExhaustBeforeReset) {
-      const shortfall = pacing.shortfallMs ? formatShortDuration(pacing.shortfallMs, zh) : null;
-      const overage =
-        pacing.projectedOveragePercent !== null
-          ? `${Math.max(1, Math.round(pacing.projectedOveragePercent))}%`
-          : null;
-      const safeRate = pacing.safeBurnPerHour !== null ? formatRate(pacing.safeBurnPerHour) : null;
-      const primary = zh
-        ? `约 ${tte} 耗尽${shortfall ? ` · 提前 ${shortfall}` : ""}${overage ? `（缺口 ${overage}）` : ""}`
-        : `~${tte} left${shortfall ? ` · ${shortfall} short` : ""}${overage ? ` (-${overage})` : ""}`;
-      const secondary = safeRate
-        ? (zh ? `当前 ${rate} · 安全线 ≤ ${safeRate}` : `Burning ${rate} · safe ≤ ${safeRate}`)
-        : (zh ? `当前燃速 ${rate}` : `Burn rate ${rate}`);
-      return { primary, secondary };
+  if (provider === "antigravity") {
+    if (reading.status === "sign-in") return zh ? "运行 agy 登录后刷新。" : "Sign in with agy, then refresh.";
+    if (reading.status === "install" || reading.status === "upgrade") {
+      return zh ? "安装或更新 agy CLI 后刷新。" : "Install or update the agy CLI, then refresh.";
     }
-    const projectedRem =
-      pacing.projectedRemainingAtReset !== null
-        ? Math.max(0, Math.round(pacing.projectedRemainingAtReset))
-        : null;
-    const primary =
-      projectedRem !== null
-        ? (zh ? `预计重置时余 ${projectedRem}%（当前 ${rate}）` : `~${projectedRem}% left at reset (${rate})`)
-        : (zh ? `当前 ${rate}` : `Burn rate ${rate}`);
-    return { primary };
   }
-  return null;
+  if (provider === "claude") {
+    return zh ? "在「集成」中启用 Claude Code，完成一轮对话后同步。" : "Enable Claude Code in Integrations and run a turn to sync.";
+  }
+  if (provider === "codex" && reading.status === "install") {
+    return zh ? "安装 Codex CLI 后刷新。" : "Install the Codex CLI, then refresh.";
+  }
+  return zh ? "暂时未读到额度。" : "Quota is currently unavailable.";
 }
 
 export function AccountQuotaDashboard({ standalone = false }: { standalone?: boolean }) {
-  const { locale, formatDateTime } = useI18n();
+  const { locale } = useI18n();
   const zh = locale.startsWith("zh");
   const api = typeof window !== "undefined" ? window.codepal : undefined;
   const [data, setData] = useState<Partial<AccountQuotaOverview>>({});
@@ -81,28 +48,44 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   const [intervalBusy, setIntervalBusy] = useState(false);
   const [intervalError, setIntervalError] = useState(false);
   const canPin = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent) && Boolean(api?.setQuotaMenuPins);
+  const canSetInterval = Boolean(api?.getQuotaRefreshInterval && api.setQuotaRefreshInterval);
+  const canReadHistory = typeof api?.getAccountQuotaHistory === "function";
   const [request, setRequest] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [recentSamples, setRecentSamples] = useState<AccountQuotaSample[]>([]);
+  const [linkFailed, setLinkFailed] = useState(false);
+  const [readingRevision, setReadingRevision] = useState("");
+  const [history, setHistory] = useState<{ data: AccountQuotaHistory; through: number }>();
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const number = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }), [locale]);
+  const resetTime = useMemo(() => new Intl.DateTimeFormat(locale, {
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  }), [locale]);
+  const checkedTime = useMemo(() => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }), [locale]);
 
   useEffect(() => {
     if (!api?.getAccountQuota) return;
     let active = true;
     setLoading(true);
     setFailed(false);
-    const reads = providers.map(async ([provider]) => {
+    const reads = ACCOUNT_QUOTA_PROVIDERS.map(async (provider) => {
       try {
         const reading = await api.getAccountQuota(provider, request > 0);
         if (active) setData((previous) => ({ ...previous, [provider]: reading }));
+        return reading.checkedAt ?? 0;
       } catch {
         if (active) {
           setData((previous) => ({ ...previous, [provider]: { status: "unavailable", windows: [] } }));
           setFailed(true);
         }
+        return 0;
       }
     });
-    void Promise.all(reads).then(() => { if (active) setLoading(false); });
+    void Promise.all(reads).then((checks) => {
+      if (!active) return;
+      if (checks.some(Boolean)) setReadingRevision(checks.join(":"));
+      setLoading(false);
+    });
     return () => { active = false; };
   }, [api, request]);
 
@@ -125,12 +108,56 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   }, [api, canPin]);
 
   useEffect(() => {
-    if (!api?.getQuotaRefreshInterval) return;
+    if (!canSetInterval || !api) return;
     let active = true;
     void api.getQuotaRefreshInterval().then((saved) => { if (active) setIntervalMinutes(saved); })
       .catch(() => { if (active) setIntervalError(true); });
     return () => { active = false; };
-  }, [api]);
+  }, [api, canSetInterval]);
+
+  useEffect(() => {
+    if (!api?.getAccountQuotaHistory) return;
+    let active = true;
+    const through = Date.now();
+    void api.getAccountQuotaHistory(through - QUOTA_SAMPLE_RETENTION_MS, through)
+      .then((data) => {
+        if (!active) return;
+        setHistory({ data, through });
+        setHistoryFailed(false);
+      })
+      .catch(() => { if (active) setHistoryFailed(true); });
+    return () => { active = false; };
+  }, [api, readingRevision]);
+
+  const pacingByKey = useMemo(() => {
+    const now = Date.now();
+    const samples = history?.data.samples.filter((sample) => sample.sampledAt >= now - DAY_MS) ?? [];
+    const map = new Map<string, QuotaWindowPacing>();
+    for (const id of ACCOUNT_QUOTA_PROVIDERS) {
+      const reading = data[id];
+      if (!reading || (reading.status !== "ready" && reading.status !== "stale")) continue;
+      for (const row of reading.windows) {
+        if (row.resetAt !== undefined && row.resetAt <= now) continue;
+        map.set(`${id}:${row.id}`, computeWindowPacing(id, row, samples, now));
+      }
+    }
+    return map;
+  }, [data, history]);
+
+  const visibleProviderIds = useMemo(() => {
+    if (!ACCOUNT_QUOTA_PROVIDERS.some((id) => data[id]?.windows.length)) return [...ACCOUNT_QUOTA_PROVIDERS];
+    return ACCOUNT_QUOTA_PROVIDERS.filter((id) => {
+      const reading = data[id];
+      return reading ? reading.status !== "unavailable" || reading.windows.length > 0 : loading;
+    });
+  }, [data, loading]);
+
+  const trendWindowOrder = useMemo(
+    () => Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((id) => [id, (data[id]?.windows ?? []).map((row) => row.id)])),
+    [data],
+  );
+  const atPinLimit = pins.length >= MAX_QUOTA_MENU_ITEMS;
+  const pinnedProviders = [...new Set(pins.map(({ provider }) => provider))];
 
   function saveInterval(minutes: number) {
     if (!api?.setQuotaRefreshInterval || intervalBusy) return;
@@ -139,62 +166,6 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
     void api.setQuotaRefreshInterval(minutes).then(setIntervalMinutes)
       .catch(() => setIntervalError(true)).finally(() => setIntervalBusy(false));
   }
-
-  const atPinLimit = pins.length >= MAX_QUOTA_MENU_ITEMS;
-  const trendRefreshKey = providers.map(([id]) => data[id]?.checkedAt ?? 0).join(":");
-  useEffect(() => {
-    if (!api?.getAccountQuotaHistory) return;
-    let active = true;
-    const now = Date.now();
-    void api.getAccountQuotaHistory(now - 24 * 60 * 60_000, now)
-      .then((history) => { if (active) setRecentSamples(history.samples); })
-      .catch(() => { if (active) setRecentSamples([]); });
-    return () => { active = false; };
-  }, [api, trendRefreshKey]);
-
-  const { pacingByKey, headroom } = useMemo(() => {
-    const now = Date.now();
-    const map = new Map<string, QuotaWindowPacing>();
-    for (const [id] of providers) {
-      const reading = data[id];
-      if (!reading || (reading.status !== "ready" && reading.status !== "stale")) continue;
-      for (const row of reading.windows) {
-        if (row.resetAt !== undefined && row.resetAt <= now) continue;
-        map.set(`${id}:${row.id}`, computeWindowPacing(id, row, recentSamples, now));
-      }
-    }
-    return { pacingByKey: map, headroom: recommendQuotaProvider(data, map, now) };
-  }, [data, recentSamples]);
-
-  // Hide unconnected providers (especially Claude when Claude Code statusLine is not configured)
-  // as long as at least one provider has live/stale quota data.
-  const visibleProviders = useMemo(() => {
-    const anyConnected = providers.some(([id]) => {
-      const reading = data[id];
-      return Boolean(reading && (reading.status === "ready" || reading.status === "stale") && reading.windows.length > 0);
-    });
-    if (!anyConnected) return providers;
-    return providers.filter(([id]) => {
-      const reading = data[id];
-      if (!reading) return loading;
-      if (reading.windows.length > 0) return true;
-      if (id === "claude" && reading.status === "unavailable") return false;
-      return reading.status !== "unavailable";
-    });
-  }, [data, loading]);
-
-  const visibleProviderIds = useMemo(
-    () => visibleProviders.map(([id]) => id),
-    [visibleProviders],
-  );
-
-  const trendWindowOrder = useMemo(
-    () => Object.fromEntries(providers.map(([id]) => [id, (data[id]?.windows ?? []).map((row) => row.id)])),
-    [data],
-  );
-  const pinLimitMessage = zh ? `最多固定 ${MAX_QUOTA_MENU_ITEMS} 项。先取消一项，再添加新额度。`
-    : `Up to ${MAX_QUOTA_MENU_ITEMS} pins. Unpin one before adding another.`;
-  const pinnedProviders = [...new Set(pins.map(({ provider }) => provider))];
 
   function savePins(next: AccountQuotaMenuItem[]) {
     if (!api || pinBusy) return;
@@ -217,31 +188,140 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
     savePins(order.flatMap((provider) => pins.filter((pin) => pin.provider === provider)));
   }
 
-  // Existing renderer tests and browser-only previews may supply a reduced bridge.
+  function openProviderPage(open: () => Promise<unknown>) {
+    setLinkFailed(false);
+    void open().catch(() => setLinkFailed(true));
+  }
+
   if (!api?.getAccountQuota) return null;
 
   const Heading = standalone ? "h2" : "h3";
-  const healthiest = headroom.ranked.length >= 2 ? headroom.healthiest : null;
-
+  const columnCount = canPin ? 4 : 3;
+  const now = Date.now();
   return (
     <section className="account-quotas" aria-labelledby="account-quotas-title">
       <div className="account-quotas__header">
-        <div>
-          <Heading id="account-quotas-title">{zh ? "订阅额度" : "Subscription quotas"}</Heading>
-          <p>{zh ? "通过官方 CLI 查看当前账号的剩余额度和重置时间。" : "Remaining allowances and reset times from each provider’s official CLI."}</p>
-        </div>
+        <Heading id="account-quotas-title">{zh ? "订阅额度" : "Subscription quotas"}</Heading>
         <button type="button" className="analytics-page__range-btn" disabled={loading} onClick={() => setRequest((value) => value + 1)}>
           {loading ? (zh ? "查询中…" : "Checking…") : (zh ? "刷新额度" : "Refresh quotas")}
         </button>
       </div>
-      {failed ? <p role="status">{zh ? "暂时无法读取额度。" : "Quota lookup is currently unavailable."}</p> : null}
-      {canPin ? (
+      {failed ? <p role="status">{zh ? "部分额度暂时无法读取。" : "Some quotas are currently unavailable."}</p> : null}
+      {linkFailed ? <p role="status">{zh ? "未能打开官方页面。" : "Could not open the official page."}</p> : null}
+      <div className="account-quotas__table-panel">
+        <table className="account-quotas__table" aria-labelledby="account-quotas-title" aria-busy={loading}>
+          <colgroup>
+            <col />
+            <col className="account-quotas__remaining-col" />
+            <col className="account-quotas__reset-col" />
+            {canPin ? <col className="account-quotas__pin-col" /> : null}
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">{zh ? "额度" : "Allowance"}</th>
+              <th scope="col">{zh ? "剩余" : "Remaining"}</th>
+              <th scope="col">{zh ? "重置时间" : "Reset time"}</th>
+              {canPin ? <th scope="col" className="account-quotas__pin-cell">{zh ? "菜单栏" : "Menu bar"}</th> : null}
+            </tr>
+          </thead>
+          {visibleProviderIds.map((id) => {
+            const name = QUOTA_PROVIDER_NAMES[id];
+            const reading = data[id];
+            const notice = reading ? quotaNotice(id, reading, zh) : (zh ? "正在读取…" : "Checking…");
+            const staleTime = reading?.status === "stale" && reading.checkedAt
+              ? checkedTime.format(reading.checkedAt) : null;
+            const showSetup = id === "antigravity" &&
+              (reading?.status === "install" || reading?.status === "upgrade" || reading?.status === "sign-in");
+            return (
+              <tbody key={id}>
+                <tr>
+                  <th scope="rowgroup" colSpan={columnCount}>
+                    <div className="account-quotas__provider">
+                      <img src={quotaProviderIcons[id]} alt="" />
+                      <strong>{name}</strong>
+                      {reading?.status === "stale" ? <small role="status">
+                        {zh ? "上次读数" : "Last reading"}{staleTime ? " · " + staleTime : ""}
+                      </small> : null}
+                      {id === "cursor" && api.openCursorUsageDashboard ? (
+                        <button type="button" className="account-quotas__provider-link"
+                          aria-label={zh ? "打开 Cursor 官方用量" : "Open official Cursor Usage"}
+                          onClick={() => openProviderPage(api.openCursorUsageDashboard)}>
+                          {zh ? "官方用量" : "Official usage"} <span aria-hidden="true">↗</span>
+                        </button>
+                      ) : null}
+                      {showSetup && api.openAntigravityCliDocs ? (
+                        <button type="button" className="account-quotas__provider-link"
+                          onClick={() => openProviderPage(api.openAntigravityCliDocs)}>
+                          {zh ? "安装说明" : "Setup guide"} <span aria-hidden="true">↗</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </th>
+                </tr>
+                {notice ? <tr><td colSpan={columnCount} className="account-quotas__notice">{notice}</td></tr> : null}
+                {reading?.windows.map((row) => {
+                  const pinned = pins.some((pin) => pin.provider === id && pin.windowId === row.id);
+                  const expired = row.resetAt !== undefined && row.resetAt <= now;
+                  const { group, periodLabel } = describeQuotaWindow(id, row.id, row.label, zh);
+                  const label = periodLabel ? (group === name ? periodLabel : group + " · " + periodLabel) : group;
+                  const pacing = expired ? undefined : pacingByKey.get(`${id}:${row.id}`);
+                  const estimate = pacing?.willExhaustBeforeReset && pacing.status !== "depleted" && pacing.projectedExhaustionMs !== null
+                    ? formatShortDuration(pacing.projectedExhaustionMs, zh) : null;
+                  const reset = row.resetAt
+                    ? resetTime.format(row.resetAt)
+                    : row.resetDay ? formatQuotaResetDay(row.resetDay, locale) : "—";
+                  return (
+                    <tr key={row.id} className="account-quotas__window" data-pacing={pacing?.status}>
+                      <th scope="row">{label}</th>
+                      <td>
+                        {expired ? "—" : (
+                          <div className="account-quotas__meter">
+                            <strong className="account-quotas__remaining">{number.format(row.remainingPercent)}%</strong>
+                            <div className="quota-bar" role="meter" aria-valuemin={0} aria-valuemax={100}
+                              aria-valuenow={row.remainingPercent} aria-label={name + " · " + label}>
+                              <span style={{ width: row.remainingPercent + "%" }} />
+                            </div>
+                            {estimate ? (
+                              <small className="account-quotas__estimate">{zh ? "约 " + estimate + "用完" : "~" + estimate + " left"}</small>
+                            ) : null}
+                          </div>
+                        )}
+                      </td>
+                      <td className="account-quotas__reset">{expired ? (zh ? "待刷新" : "Refresh needed") : reset}</td>
+                      {canPin ? <td className="account-quotas__pin-cell">
+                        <button type="button" className="account-quotas__pin" aria-pressed={pinned}
+                          aria-label={(zh ? "固定到菜单栏" : "Pin to menu bar") + ": " + row.label}
+                          disabled={pinBusy || (!pinned && atPinLimit)}
+                          onClick={() => setPin({ provider: id, windowId: row.id, label: row.label })}>
+                          {pinned ? (zh ? "已固定" : "Pinned") : (zh ? "固定" : "Pin")}
+                        </button>
+                      </td> : null}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            );
+          })}
+        </table>
+      </div>
+      {canPin || canSetInterval ? (
         <details className="account-quotas__pin-settings">
-          <summary><strong>{zh ? "菜单栏固定项" : "Menu bar pins"}</strong>
-            <span>{pins.length} / {MAX_QUOTA_MENU_ITEMS}</span>
+          <summary>
+            <strong>{zh ? (canPin ? "菜单栏固定项" : "刷新设置") : (canPin ? "Menu bar pins" : "Refresh settings")}</strong>
+            {canPin ? <span>{pins.length} / {MAX_QUOTA_MENU_ITEMS}</span> : null}
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m5 6 3 3 3-3" /></svg>
           </summary>
-          <small>{zh ? "在下方固定额度。用箭头调整会话页和菜单栏的显示顺序。" : "Pin an allowance below. Use the arrows to reorder it in Sessions and the menu bar."}</small>
+          {interval !== undefined ? (
+            <label className="account-quotas__refresh-settings">
+              <span>{zh ? "已固定额度刷新间隔" : "Pinned quota refresh interval"}</span>
+              <select value={interval} disabled={intervalBusy}
+                onChange={(event) => saveInterval(Number(event.currentTarget.value))}>
+                {QUOTA_REFRESH_OPTIONS.map((minutes) => (
+                  <option key={minutes} value={minutes}>{zh ? minutes + " 分钟" : minutes + " min"}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {pinnedProviders.length ? <div className="account-quotas__pins">
             {pinnedProviders.map((provider, index) => {
               const name = QUOTA_PROVIDER_NAMES[provider];
@@ -249,12 +329,12 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                 <div key={provider} className="account-quotas__pin-group" role="group" aria-label={name}>
                   <strong>{name}</strong>
                   <button type="button" disabled={pinBusy || index === 0} onClick={() => moveProvider(index, -1)}
-                    aria-label={zh ? `左移 ${name}` : `Move ${name} left`}>←</button>
+                    aria-label={zh ? "左移 " + name : "Move " + name + " left"}>←</button>
                   <button type="button" disabled={pinBusy || index === pinnedProviders.length - 1} onClick={() => moveProvider(index, 1)}
-                    aria-label={zh ? `右移 ${name}` : `Move ${name} right`}>→</button>
+                    aria-label={zh ? "右移 " + name : "Move " + name + " right"}>→</button>
                   {pins.filter((pin) => pin.provider === provider).map((pin) => (
                     <button key={pin.windowId} type="button" disabled={pinBusy} onClick={() => setPin(pin)}
-                      aria-label={`${zh ? "取消固定" : "Unpin"} ${pin.label}`}>{pin.label} ×</button>
+                      aria-label={(zh ? "取消固定 " : "Unpin ") + pin.label}>{pin.label} ×</button>
                   ))}
                 </div>
               );
@@ -262,122 +342,18 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
           </div> : null}
         </details>
       ) : null}
-      {canPin && atPinLimit && <small role="status">{pinLimitMessage}</small>}
-      {pinError && <small role="status">{zh ? "未能保存菜单栏显示配置。" : "Could not save menu bar preferences."}</small>}
-      {interval !== undefined && api.setQuotaRefreshInterval ? (
-        <label className="account-quotas__refresh-settings">
-          <span>{zh ? "自动刷新间隔" : "Auto-refresh interval"}</span>
-          <select value={interval} disabled={intervalBusy}
-            aria-label={zh ? "自动刷新间隔" : "Auto-refresh interval"}
-            onChange={(event) => saveInterval(Number(event.currentTarget.value))}>
-            {QUOTA_REFRESH_OPTIONS.map((minutes) => (
-              <option key={minutes} value={minutes}>{zh ? `${minutes} 分钟` : `${minutes} min`}</option>
-            ))}
-          </select>
-          <small>{zh ? "仅后台刷新已固定额度。" : "Only pinned quotas refresh in the background."}</small>
-        </label>
+      {atPinLimit ? <small role="status">{zh ? "已达到固定上限。取消一项后可继续添加。" : "Pin limit reached. Unpin one to add another."}</small> : null}
+      {pinError ? <small role="status">{zh ? "未能保存菜单栏配置。" : "Could not save menu bar preferences."}</small> : null}
+      {intervalError ? <small role="status">{zh ? "未能读取或保存刷新间隔。" : "Could not load or save the refresh interval."}</small> : null}
+      {canReadHistory ? (
+        <AccountQuotaTrend
+          history={history?.data}
+          nowMs={history?.through ?? now}
+          failed={historyFailed}
+          windowOrder={trendWindowOrder}
+          visibleProviders={visibleProviderIds}
+        />
       ) : null}
-      {intervalError && <small role="status">{zh ? "未能读取或保存刷新间隔。" : "Could not load or save refresh intervals."}</small>}
-      {healthiest ? (
-        <div className="account-quotas__navigator" role="region" aria-label={zh ? "额度领航建议" : "Quota pacing navigator"}>
-          <span>{zh ? "当前最宽裕" : "Most headroom"}</span>
-          <strong>{QUOTA_PROVIDER_NAMES[healthiest.provider]} · {Math.round(healthiest.headroomPercent)}%</strong>
-        </div>
-      ) : null}
-      <div className="account-quotas__grid">
-        {visibleProviders.map(([id, name, sourceZh, sourceEn]) => {
-          const reading = data[id];
-          return (
-            <article key={id} className="account-quotas__card" aria-busy={loading && !reading}>
-              <header className="account-quotas__provider">
-                <img src={quotaProviderIcons[id]} alt="" />
-                <div><h4>{name}</h4><p>{zh ? sourceZh : sourceEn}{reading?.plan && " · " + reading.plan}</p></div>
-              </header>
-              {reading?.status === "stale" && <small role="status">{zh ? "本次刷新失败，显示上次读数。" : "Refresh failed, showing the previous reading."}</small>}
-              {loading && !reading && <small>{zh ? "正在读取…" : "Checking…"}</small>}
-              {reading?.windows.map((row) => {
-                const pinned = pins.some((pin) => pin.provider === id && pin.windowId === row.id);
-                const expired = row.resetAt !== undefined && row.resetAt <= Date.now();
-                const remaining = `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(row.remainingPercent)}%`;
-                const displayTitle = formatWindowTitle(id, row.id, row.label, zh);
-                const pacing = !expired ? pacingByKey.get(`${id}:${row.id}`) : undefined;
-                const details = pacing ? pacingDetails(pacing, zh) : null;
-                return (
-                  <div key={row.id} className="account-quotas__window" data-pacing={pacing?.status}>
-                    <div className="account-quotas__window-label">
-                      <span title={row.label}>{displayTitle}</span>
-                      {canPin ? <button type="button" className="account-quotas__pin" aria-pressed={pinned}
-                        aria-label={`${zh ? "固定到菜单栏" : "Pin to menu bar"}: ${row.label}`}
-                        disabled={pinBusy || (!pinned && atPinLimit)}
-                        onClick={() => setPin({ provider: id, windowId: row.id, label: row.label })}>
-                        {pinned ? (zh ? "已固定" : "Pinned") : (zh ? "固定" : "Pin")}
-                      </button> : null}
-                    </div>
-                    {expired ? <strong>{zh ? "已到重置时间，请刷新" : "Reset time passed; refresh"}</strong> : (
-                      <>
-                        <strong className="account-quotas__remaining">{zh ? `剩余 ${remaining}` : `${remaining} left`}</strong>
-                        <div className="quota-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.remainingPercent} aria-label={displayTitle}>
-                          <span style={{ width: `${row.remainingPercent}%` }} />
-                        </div>
-                      </>
-                    )}
-                    {details ? (
-                      <small className="account-quotas__pacing">
-                        {details.primary}
-                        {details.secondary ? <span className="account-quotas__pacing-sub">{details.secondary}</span> : null}
-                      </small>
-                    ) : null}
-                    {(row.resetAt || row.resetDay) && !expired ? (
-                      <small>{zh ? "重置 " : "Resets "}{row.resetAt
-                        ? formatDateTime(row.resetAt, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-                        : formatQuotaResetDay(row.resetDay!, locale)}</small>
-                    ) : null}
-                  </div>
-                );
-              })}
-              {reading?.checkedAt ? <small className="account-quotas__checked">{zh ? "查询于 " : "Checked "}{formatDateTime(reading.checkedAt, { hour: "2-digit", minute: "2-digit" })}
-                {id === "cursor" && reading.status === "ready" && (zh
-                  ? ` · 缓存 ${interval ?? DEFAULT_QUOTA_REFRESH_MINUTES} 分钟`
-                  : ` · Cached for ${interval ?? DEFAULT_QUOTA_REFRESH_MINUTES} min`)}</small> : null}
-              {id === "cursor" ? (
-                <>
-                  {reading?.status === "install" && <p>{zh ? "安装官方 Cursor CLI 可在这里查看额度。" : "Install the Cursor CLI to see your quota here."}</p>}
-                  {reading?.status === "sign-in" && <p>{zh ? "在终端运行 cursor-agent login，登录后刷新。" : "Run cursor-agent login in a terminal, then refresh."}</p>}
-                  {reading?.status === "upgrade" && <p>{zh ? "当前 CLI 的 /usage 无法提供套餐额度，请更新 Cursor CLI。" : "Update the Cursor CLI to a version with plan usage in /usage."}</p>}
-                  {reading?.status === "unavailable" && <p>{zh ? "本次未读到额度。十秒后可点「刷新额度」重试，也可在 Cursor CLI 输入 /usage 核对。" : "Try Refresh quotas again after ten seconds, or check /usage in the Cursor CLI."}</p>}
-                  <button type="button" className="analytics-page__range-btn" onClick={() => {
-                    void api.openCursorUsageDashboard().catch(() => setFailed(true));
-                  }}>{zh ? "打开 Cursor 官方用量" : "Open official Cursor Usage"}</button>
-                </>
-              ) : null}
-              {id === "antigravity" && (reading?.status === "install" || reading?.status === "upgrade" || reading?.status === "sign-in") ? (
-                <>
-                  <p>{reading.status === "sign-in"
-                    ? (zh ? "先在终端运行 agy，登录同一个 Google 账号。" : "Run agy and sign in with the same Google account.")
-                    : (zh ? "需要新版官方 agy CLI，仅安装桌面 App 不够。" : "A recent official agy CLI is required; the desktop app alone is not enough.")}</p>
-                  <button type="button" className="analytics-page__range-btn" onClick={() => {
-                    void api.openAntigravityCliDocs().catch(() => setFailed(true));
-                  }}>{zh ? "官方安装说明" : "Official setup guide"}</button>
-                </>
-              ) : null}
-              {id === "claude" && reading?.status === "unavailable" ? (
-                <p>{zh ? "尚未收到 Claude Code statusLine 额度快照。请先在「集成」中启用 Claude Code，并完成一轮对话后自动同步。" : "No Claude Code statusLine quota yet. Enable Claude integration and run a turn to sync automatically."}</p>
-              ) : null}
-              {id === "codex" && (reading?.status === "unavailable" || reading?.status === "install") ? (
-                <p>{zh ? "未读到实时额度。请在终端确认 codex --version 能运行，再检查 Codex 的登录状态。" : "No live quota. Run codex --version in a terminal, then check that Codex is signed in."}</p>
-              ) : null}
-              {id === "antigravity" && reading?.status === "unavailable" ? (
-                <p>{zh ? "未读到额度，请到官方用量面板确认。" : "No quota returned. Check the provider's usage panel."}</p>
-              ) : null}
-            </article>
-          );
-        })}
-      </div>
-      <AccountQuotaTrend
-        refreshKey={trendRefreshKey}
-        windowOrder={trendWindowOrder}
-        visibleProviders={visibleProviderIds}
-      />
     </section>
   );
 }

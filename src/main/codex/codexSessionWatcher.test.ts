@@ -150,18 +150,19 @@ describe("createCodexSessionWatcher", () => {
 
     await watcher.pollOnce();
 
-    fs.appendFileSync(
-      filePath,
-      `${JSON.stringify({
-        timestamp: "2026-04-02T08:00:51.372Z",
-        type: "event_msg",
-        payload: {
-          type: "user_message",
-          message: "好像还不对，现在的消息还是之前的？我新写的消息没有同步上？\n",
-        },
-      })}\n`,
-    );
-
+    const userLine = Buffer.from(`${JSON.stringify({
+      timestamp: "2026-04-02T08:00:51.372Z",
+      type: "event_msg",
+      payload: {
+        type: "user_message",
+        message: "好像还不对，现在的消息还是之前的？我新写的消息没有同步上？\n",
+      },
+    })}\n`);
+    const partial = userLine.indexOf(Buffer.from("好")) + 1;
+    fs.appendFileSync(filePath, userLine.subarray(0, partial));
+    await watcher.pollOnce();
+    expect(onEvent).toHaveBeenCalledTimes(1);
+    fs.appendFileSync(filePath, userLine.subarray(partial));
     await watcher.pollOnce();
 
     fs.appendFileSync(

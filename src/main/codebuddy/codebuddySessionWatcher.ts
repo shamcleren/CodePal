@@ -10,6 +10,7 @@ import type { ProjectAttribution } from "../../shared/projectAttribution";
 import type { TokenUsageWrite, UsageContext, UsageSnapshot } from "../../shared/usageTypes";
 import { ACTIVE_SESSION_STALENESS_MS, type SessionEvent } from "../session/sessionStore";
 import { createAdaptivePollScheduler } from "../session/createAdaptivePollScheduler";
+import { listRecentSessionFiles, readSessionLogLines, sessionFileRevision, type SessionFile } from "../session/sessionFileIO";
 import { resolveProjectAttribution } from "../history/projectAttribution";
 
 type CodeBuddySessionWatcherOptions = {
@@ -25,11 +26,12 @@ type CodeBuddySessionWatcherOptions = {
 
 type FileCursor = {
   offset: number;
-  remainder: string;
+  inode: number;
 };
 
 type UiFileCursor = {
   itemCount: number;
+  revision: string;
 };
 
 type HistoryFileCursor = {
@@ -41,23 +43,10 @@ type SessionToolState = {
   toolNamesByCallId: Map<string, string>;
 };
 
-type CodeBuddyHistoryMessageIndexEntry = {
-  id?: unknown;
-  role?: unknown;
-};
-
-type CodeBuddyHistoryRequestIndexEntry = {
-  id?: unknown;
-  state?: unknown;
-  startedAt?: unknown;
-  messages?: unknown;
-  model?: unknown;
-  modelId?: unknown;
-  modelName?: unknown;
-  usage?: unknown;
-  tokenUsage?: unknown;
-  rawUsage?: unknown;
-  providerData?: unknown;
+type HistoryIndex = {
+  revision: string;
+  data: Record<string, unknown> | null;
+  emptyMessages: Map<string, string>;
 };
 
 type CodeBuddyHistoryMessageDetails = {
@@ -69,86 +58,12 @@ type CodeBuddyHistoryMessageDetails = {
   workspacePath?: string;
 };
 
-function listJsonlFiles(root: string): string[] {
-  if (!fs.existsSync(root)) return [];
-
-  const files: string[] = [];
-  const stack = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!current) continue;
-    const entries = fs.readdirSync(current, { withFileTypes: true });
-    for (const entry of entries) {
-      const pathname = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        stack.push(pathname);
-      } else if (entry.isFile() && pathname.endsWith(".jsonl")) {
-        files.push(pathname);
-      }
-    }
-  }
-
-  return files
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-    .slice(0, 10)
-    .sort();
-}
-
-function listUiMessageFiles(root: string): string[] {
-  if (!root || !fs.existsSync(root)) return [];
-
-  const files: string[] = [];
-  const stack = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!current) continue;
-    const entries = fs.readdirSync(current, { withFileTypes: true });
-    for (const entry of entries) {
-      const pathname = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        stack.push(pathname);
-      } else if (entry.isFile() && entry.name === "ui_messages.json") {
-        files.push(pathname);
-      }
-    }
-  }
-
-  return files
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-    .slice(0, 10)
-    .sort();
-}
-
-function listHistoryIndexFiles(root: string): string[] {
-  if (!root || !fs.existsSync(root)) return [];
-
-  const files: string[] = [];
-  const stack = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!current) continue;
-    const entries = fs.readdirSync(current, { withFileTypes: true });
-    for (const entry of entries) {
-      const pathname = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        stack.push(pathname);
-        continue;
-      }
-      if (
-        entry.isFile() &&
-        entry.name === "index.json" &&
-        pathname.includes(`${path.sep}history${path.sep}`) &&
-        fs.existsSync(path.join(path.dirname(pathname), "messages"))
-      ) {
-        files.push(pathname);
-      }
-    }
-  }
-
-  return files
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-    .slice(0, 20)
-    .sort();
+function listHistoryIndexFiles(root: string) {
+  return listRecentSessionFiles(root, 20, (filePath, siblings) =>
+    path.basename(filePath) === "index.json" &&
+    filePath.includes(`${path.sep}history${path.sep}`) &&
+    siblings.some((entry) => entry.name === "messages" && (entry.isDirectory() || entry.isSymbolicLink())),
+  );
 }
 
 function parseLine(line: string): Record<string, unknown> | null {
@@ -508,11 +423,25 @@ function extractUserQuery(text: string | undefined): string | undefined {
   return value ? value : undefined;
 }
 
-function readCodeBuddyHistoryMessage(
+async function readCodeBuddyHistoryMessage(
   filePath: string,
-): CodeBuddyHistoryMessageDetails | null {
-  const raw = fs.readFileSync(filePath, "utf8");
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  emptyMessages: Map<string, string>,
+): Promise<CodeBuddyHistoryMessageDetails | null> {
+  const stat = await fs.promises.stat(filePath).catch(() => null);
+  if (!stat?.isFile()) return null;
+  const revision = sessionFileRevision(stat);
+  if (emptyMessages.get(filePath) === revision) return null;
+  const raw = await fs.promises.readFile(filePath, "utf8").catch(() => undefined);
+  if (raw === undefined) return null;
+  const message = parseCodeBuddyHistoryMessage(raw, stat.mtimeMs);
+  if (message) emptyMessages.delete(filePath);
+  else emptyMessages.set(filePath, revision);
+  return message;
+}
+
+function parseCodeBuddyHistoryMessage(raw: string, timestamp: number): CodeBuddyHistoryMessageDetails | null {
+  const parsed = parseJsonObject(raw);
+  if (!parsed) return null;
   const role = parsed.role === "assistant" ? "assistant" : parsed.role === "user" ? "user" : null;
   if (!role) {
     return null;
@@ -522,7 +451,6 @@ function readCodeBuddyHistoryMessage(
     typeof parsed.message === "string" ? parsed.message : undefined,
   );
   const parsedExtra = parseJsonObject(typeof parsed.extra === "string" ? parsed.extra : undefined);
-  const timestamp = fs.statSync(filePath).mtimeMs;
 
   const messageText = extractTextFromContentBlocks(parsedMessage?.content, ["text"]);
   const sourceText =
@@ -607,6 +535,7 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
   const cursors = new Map<string, FileCursor>();
   const uiCursors = new Map<string, UiFileCursor>();
   const historyCursors = new Map<string, HistoryFileCursor>();
+  const historyIndexes = new Map<string, HistoryIndex>();
   const uiSessionIds = new Map<string, string>();
   const stateBySessionId = new Map<string, SessionToolState>();
   const scheduler = createAdaptivePollScheduler({
@@ -618,19 +547,14 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
     },
   });
   let didInitialBootstrap = false;
+  let pendingPoll: Promise<boolean> | undefined;
 
-  async function pollFile(filePath: string, initialCutoffMs: number | null): Promise<boolean> {
-    const stat = fs.statSync(filePath);
-    const existing = cursors.get(filePath) ?? { offset: 0, remainder: "" };
-    const offset = stat.size < existing.offset ? 0 : existing.offset;
-    const content = fs.readFileSync(filePath).subarray(offset).toString("utf8");
-
-    let nextOffset = stat.size;
-    const text = `${existing.remainder}${content}`;
-    const lines = text.split("\n");
-    const remainder = lines.pop() ?? "";
-
-    for (const line of lines) {
+  async function pollFile({ filePath, stat }: SessionFile, initialCutoffMs: number | null): Promise<boolean> {
+    const existing = cursors.get(filePath);
+    const offset = existing?.inode === stat.ino && existing.offset <= stat.size ? existing.offset : 0;
+    let nextOffset = offset;
+    for await (const { line, nextOffset: lineEnd } of readSessionLogLines(filePath, offset, stat.size)) {
+      nextOffset = lineEnd;
       const trimmed = line.trim();
       if (!trimmed) continue;
 
@@ -694,15 +618,16 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
       }
     }
 
-    if (remainder) {
-      nextOffset -= Buffer.byteLength(remainder, "utf8");
-    }
-    cursors.set(filePath, { offset: nextOffset, remainder });
-    return offset !== nextOffset || remainder !== existing.remainder;
+    cursors.set(filePath, { offset: nextOffset, inode: stat.ino });
+    return offset !== nextOffset;
   }
 
-  async function pollUiFile(filePath: string, initialCutoffMs: number | null): Promise<boolean> {
-    const raw = fs.readFileSync(filePath, "utf8");
+  async function pollUiFile({ filePath, stat }: SessionFile, initialCutoffMs: number | null): Promise<boolean> {
+    const revision = sessionFileRevision(stat);
+    const cursor = uiCursors.get(filePath);
+    if (cursor?.revision === revision) return false;
+    const raw = await fs.promises.readFile(filePath, "utf8").catch(() => undefined);
+    if (raw === undefined) return false;
     let entries: Record<string, unknown>[];
     try {
       const parsed = JSON.parse(raw) as unknown;
@@ -710,7 +635,7 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
         ? parsed.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
         : [];
     } catch {
-      return;
+      return false;
     }
 
     const taskId = path.basename(path.dirname(filePath));
@@ -723,7 +648,6 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
     if (!existingSessionId) {
       uiSessionIds.set(filePath, sessionId);
     }
-    const cursor = uiCursors.get(filePath);
     const startIndex =
       !cursor || entries.length < cursor.itemCount ? 0 : cursor.itemCount;
 
@@ -758,28 +682,27 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
       });
     }
 
-    uiCursors.set(filePath, { itemCount: entries.length });
+    uiCursors.set(filePath, { itemCount: entries.length, revision });
     return entries.length !== (cursor?.itemCount ?? 0);
   }
 
   async function pollHistoryIndexFile(
-    filePath: string,
+    { filePath, stat }: SessionFile,
     initialCutoffMs: number | null,
   ): Promise<boolean> {
-    const raw = fs.readFileSync(filePath, "utf8");
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(raw) as Record<string, unknown>;
-    } catch {
-      return;
+    const revision = sessionFileRevision(stat);
+    let cached = historyIndexes.get(filePath);
+    if (cached?.revision !== revision) {
+      const raw = await fs.promises.readFile(filePath, "utf8").catch(() => undefined);
+      if (raw === undefined) return false;
+      cached = { revision, data: parseJsonObject(raw), emptyMessages: new Map() };
+      historyIndexes.set(filePath, cached);
     }
+    const parsed = cached.data;
+    if (!parsed) return false;
 
     const conversationDir = path.dirname(filePath);
     const messagesDir = path.join(conversationDir, "messages");
-    if (!fs.existsSync(messagesDir)) {
-      return;
-    }
-
     const sessionId = path.basename(conversationDir);
     const cursor =
       historyCursors.get(filePath) ??
@@ -790,29 +713,29 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
     const previousMessageCount = cursor.messageIds.size;
     const previousCompletedRequestCount = cursor.completedRequestIds.size;
 
-    const messageEntries = Array.isArray(parsed.messages)
-      ? parsed.messages.filter(
-          (entry): entry is CodeBuddyHistoryMessageIndexEntry =>
-            Boolean(entry && typeof entry === "object"),
-        )
-      : [];
+    const completions = [];
+    const completionMessageIds = new Set<string>();
+    for (const value of Array.isArray(parsed.requests) ? parsed.requests : []) {
+      const request = asRecord(value);
+      const requestId = firstString(request, ["id"]);
+      if (!requestId || request?.state !== "complete" || cursor.completedRequestIds.has(requestId)) continue;
+      const relatedMessageIds = Array.isArray(request.messages)
+        ? request.messages.filter((value): value is string => typeof value === "string")
+        : [];
+      for (const id of relatedMessageIds) completionMessageIds.add(id);
+      completions.push({ request, requestId, relatedMessageIds });
+    }
 
     const messageDetails = new Map<string, CodeBuddyHistoryMessageDetails>();
     let latestUserTask: string | undefined;
 
-    for (const messageEntry of messageEntries) {
-      const messageId =
-        typeof messageEntry.id === "string" && messageEntry.id.trim()
-          ? messageEntry.id.trim()
-          : null;
-      if (!messageId) {
-        continue;
-      }
+    for (const entry of Array.isArray(parsed.messages) ? parsed.messages : []) {
+      const messageId = firstString(asRecord(entry), ["id"]);
+      if (!messageId || messageDetails.has(messageId)) continue;
+      // Old messages only need to be read when they supply metadata for a newly completed request.
+      if (cursor.messageIds.has(messageId) && !completionMessageIds.has(messageId)) continue;
       const messagePath = path.join(messagesDir, `${messageId}.json`);
-      if (!fs.existsSync(messagePath)) {
-        continue;
-      }
-      const message = readCodeBuddyHistoryMessage(messagePath);
+      const message = await readCodeBuddyHistoryMessage(messagePath, cached.emptyMessages);
       if (!message) {
         continue;
       }
@@ -884,26 +807,8 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
       }
     }
 
-    const requestEntries = Array.isArray(parsed.requests)
-      ? parsed.requests.filter(
-          (entry): entry is CodeBuddyHistoryRequestIndexEntry =>
-            Boolean(entry && typeof entry === "object"),
-        )
-      : [];
-    for (const requestEntry of requestEntries) {
-      const requestId =
-        typeof requestEntry.id === "string" && requestEntry.id.trim()
-          ? requestEntry.id.trim()
-          : null;
-      if (!requestId || cursor.completedRequestIds.has(requestId)) {
-        continue;
-      }
-      if (requestEntry.state !== "complete") {
-        continue;
-      }
-      const relatedMessageIds = Array.isArray(requestEntry.messages)
-        ? requestEntry.messages.filter((value): value is string => typeof value === "string")
-        : [];
+    for (const { request: requestEntry, requestId, relatedMessageIds } of completions) {
+      if (cursor.completedRequestIds.has(requestId)) continue;
       const latestMessageTimestamp = relatedMessageIds
         .map((messageId) => messageDetails.get(messageId)?.timestamp)
         .filter((value): value is number => typeof value === "number")
@@ -917,7 +822,7 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
         cursor.completedRequestIds.add(requestId);
         continue;
       }
-      const directRequestModel = firstString(requestEntry as Record<string, unknown>, [
+      const directRequestModel = firstString(requestEntry, [
         "model",
         "modelId",
         "modelName",
@@ -929,7 +834,7 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
         .map((messageId) => messageDetails.get(messageId))
         .find((message) => message?.model)?.model;
       const relatedModel = directRequestModel ?? matchingMessageModel ?? anyRelatedMessageModel;
-      const tokenUsage = extractCodeBuddyTokenUsage(requestEntry as Record<string, unknown>);
+      const tokenUsage = extractCodeBuddyTokenUsage(requestEntry);
       const eventModel = tokenUsage?.model ?? relatedModel;
       const relatedWorkspacePath = relatedMessageIds
         .map((messageId) => messageDetails.get(messageId))
@@ -979,28 +884,30 @@ export function createCodeBuddySessionWatcher(options: CodeBuddySessionWatcherOp
     );
   }
 
+  async function pollSessions() {
+    const initialCutoffMs = didInitialBootstrap || !Number.isFinite(initialBootstrapLookbackMs)
+      ? null : Date.now() - initialBootstrapLookbackMs;
+    const [files, uiFiles, historyFiles] = await Promise.all([
+      listRecentSessionFiles(options.projectsRoot, 10, (filePath) => filePath.endsWith(".jsonl")),
+      listRecentSessionFiles(options.appTasksRoot ?? "", 10, (filePath) => path.basename(filePath) === "ui_messages.json"),
+      listHistoryIndexFiles(options.appHistoryRoot ?? ""),
+    ]);
+    const activeIndexes = new Set(historyFiles.map(({ filePath }) => filePath));
+    for (const filePath of historyIndexes.keys()) {
+      if (!activeIndexes.has(filePath)) historyIndexes.delete(filePath);
+    }
+    let hadActivity = false;
+    for (const file of files) hadActivity = (await pollFile(file, initialCutoffMs)) || hadActivity;
+    for (const file of uiFiles) hadActivity = (await pollUiFile(file, initialCutoffMs)) || hadActivity;
+    for (const file of historyFiles) hadActivity = (await pollHistoryIndexFile(file, initialCutoffMs)) || hadActivity;
+    didInitialBootstrap = true;
+    return hadActivity;
+  }
+
   const api = {
-    async pollOnce() {
-      const initialCutoffMs = didInitialBootstrap
-        ? null
-        : Number.isFinite(initialBootstrapLookbackMs)
-          ? Date.now() - initialBootstrapLookbackMs
-          : null;
-      const files = listJsonlFiles(options.projectsRoot);
-      let hadActivity = false;
-      for (const filePath of files) {
-        hadActivity = (await pollFile(filePath, initialCutoffMs)) || hadActivity;
-      }
-      const uiFiles = listUiMessageFiles(options.appTasksRoot ?? "");
-      for (const filePath of uiFiles) {
-        hadActivity = (await pollUiFile(filePath, initialCutoffMs)) || hadActivity;
-      }
-      const historyFiles = listHistoryIndexFiles(options.appHistoryRoot ?? "");
-      for (const filePath of historyFiles) {
-        hadActivity = (await pollHistoryIndexFile(filePath, initialCutoffMs)) || hadActivity;
-      }
-      didInitialBootstrap = true;
-      return hadActivity;
+    pollOnce() {
+      pendingPoll ??= pollSessions().finally(() => { pendingPoll = undefined; });
+      return pendingPoll;
     },
     start() {
       scheduler.start();

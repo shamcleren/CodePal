@@ -219,6 +219,8 @@ function broadcastUsageOverview() {
   }
 }
 
+const usageBroadcastScheduler = createSessionBroadcastScheduler(broadcastUsageOverview, 50);
+
 function usageOverviewForRenderer(currentHistoryStore: ReturnType<typeof createAppHistoryStore> | null) {
   const payload: UsageOverview = usageStore.getOverview();
   if (currentHistoryStore) {
@@ -1380,6 +1382,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         pendingExpirySweepTimer = null;
       }
       sessionBroadcastScheduler.cancel();
+      usageBroadcastScheduler.cancel();
 
 
       sessionWatchers?.stop();
@@ -1584,7 +1587,7 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
         usageStore,
         integrationService,
         broadcastSessions: sessionBroadcastScheduler.request,
-        broadcastUsageOverview,
+        broadcastUsageOverview: usageBroadcastScheduler.request,
         onSessionEventAccepted: (event) => {
           const session = sessionStore.getSession(event.sessionId) ?? undefined;
           otlpExporter?.notifySessionUpdated(event.sessionId);
