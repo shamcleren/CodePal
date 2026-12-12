@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +12,33 @@ const profile = process.env.CODEPAL_SESSION_PERF === "1";
 const count = profile ? 24 : 9;
 const rounds = profile ? 96 : 9;
 const tools = ["codex", "cursor", "claude"] as const;
+
+// A visible message can still be positioned using an estimated height. Wait for
+// the scroller and mounted rows to settle before moving or recording the anchor.
+async function waitForLogLayout(details: Locator, atBottom: boolean) {
+  await details.evaluate(async (node, requireBottom) => {
+    const start = performance.now();
+    let unchangedSince = start;
+    let last = "";
+    while (performance.now() - start < 8000) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const rows = node.querySelectorAll<HTMLElement>(".session-stream__virtual-item");
+      const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
+      const signature = [
+        node.scrollTop, node.scrollHeight, node.clientHeight, rows.length,
+        rows[0]?.dataset.timelineId, rows[0]?.offsetTop, rows[rows.length - 1]?.offsetTop,
+      ].join("/");
+      const now = performance.now();
+      if (!rows.length || (requireBottom && gap > 4) || signature !== last) {
+        last = signature;
+        unchangedSince = now;
+      } else if (now - unchangedSince >= 200) {
+        return;
+      }
+    }
+    throw new Error(`Conversation layout did not settle (bottom=${requireBottom}, geometry=${last})`);
+  }, atBottom);
+}
 
 test("keeps a long conversation readable during concurrent agent updates", async () => {
   test.skip(!(await canListen()));
@@ -67,15 +94,11 @@ test("keeps a long conversation readable during concurrent agent updates", async
     await expect(details.locator(".session-briefing__raw-toggle")).toContainText("91");
     await details.locator(".session-briefing__raw-toggle").click();
     await expect(details.getByText("Checkpoint 89", { exact: true })).toBeVisible();
+    await waitForLogLayout(details, true);
     expect(await details.locator(".session-stream__virtual-item").count()).toBeLessThan(40);
     await details.evaluate((node) => { node.scrollTop = (node.scrollHeight - node.clientHeight) / 2; });
     await expect(details.locator(".session-log-bar [role=status]")).toHaveText(/Reading history|正在阅读历史/);
-    // Let the virtual window measure the newly mounted rows before taking the anchor.
-    await details.evaluate(() => new Promise<void>((resolve) => {
-      let frames = 0;
-      const tick = () => ++frames === 8 ? resolve() : requestAnimationFrame(tick);
-      requestAnimationFrame(tick);
-    }));
+    await waitForLogLayout(details, false);
     const readAnchor = () => details.evaluate((node) => {
       const box = node.getBoundingClientRect();
       const center = box.top + box.height / 2;
