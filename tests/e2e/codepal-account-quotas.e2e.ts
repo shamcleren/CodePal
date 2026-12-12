@@ -7,7 +7,13 @@ import { startActionResponseCollector } from "./helpers/actionResponseServer";
 import { launchCodePal } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
 
-test("reads quota through Electron and keeps it separate from token analytics", async () => {
+for (const locale of ["en", "zh-CN"] as const) {
+  test(`reads quotas through Electron separately from token analytics (${locale})`, async () => {
+    await checkQuotaDashboard(locale);
+  });
+}
+
+async function checkQuotaDashboard(locale: "en" | "zh-CN") {
   test.skip(!(await canListen()));
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "codepal-quota-home-"));
   const bin = path.join(homeDir, "bin");
@@ -24,6 +30,7 @@ test("reads quota through Electron and keeps it separate from token analytics", 
   await fs.mkdir(bin);
   const prefsDir = path.join(homeDir, "Library/Application Support/CodePal");
   await fs.mkdir(prefsDir, { recursive: true });
+  await fs.writeFile(path.join(prefsDir, "settings.yaml"), `locale: ${locale}\ndisplay:\n  theme: paper-ops\n`);
   const history = createHistoryStore({ dbPath: path.join(prefsDir, "history.sqlite") });
   try {
     history.writeQuotaSamples([
@@ -64,7 +71,6 @@ done
       extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, CODEPAL_TEST_CURSOR_MCP_GATE: "1" },
     });
     const page = await codepal.app.firstWindow();
-    await page.evaluate(() => window.codepal.updateAppSettings({ display: { theme: "paper-ops" } }));
     await expect(page.locator(".workspace-shell")).toHaveAttribute("data-theme", "paper-ops");
     await page.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
     const section = page.getByRole("region", { name: /Subscription quotas|订阅额度/ });
@@ -79,16 +85,22 @@ done
     const atRisk = antigravity.getByRole("row").filter({ has: page.getByText("75%", { exact: true }) });
     const depleted = antigravity.getByRole("row").filter({ has: page.getByText("0%", { exact: true }) });
     await expect(atRisk).toHaveAttribute("data-pacing", "fast");
-    await expect(atRisk).toContainText(/用完|~.+ left/);
-    await expect(atRisk).toContainText(/比重置早|before reset/);
     await expect(depleted).toHaveAttribute("data-pacing", "depleted");
-    await expect(depleted).toContainText(/已用完|Depleted/);
     await expect(depleted.locator(".account-quotas__reset")).toContainText(/\d/);
     const remainingColors = await section.locator(".account-quotas__remaining").evaluateAll((values) =>
       values.map((value) => getComputedStyle(value).color),
     );
     expect(new Set(remainingColors).size).toBe(3);
-    await expect(section).not.toContainText(/当前最宽裕|Most headroom|撑不到重置|可撑到重置|已耗尽|Won't last|On track|Depleted/);
+    const zh = locale === "zh-CN";
+    await expect(depleted.locator(".account-quotas__estimate")).toHaveText(zh ? "已用完" : "Depleted");
+    await expect(atRisk.locator(".account-quotas__estimate")).toHaveText(
+      zh ? /预计 .+后用完，比重置早 .+/ : /~.+ left · .+ before reset/,
+    );
+    const nonEmpty = table.locator(".account-quotas__window").filter({
+      hasNot: page.getByText("0%", { exact: true }),
+    });
+    await expect(nonEmpty.filter({ hasText: /已用完|Depleted/ })).toHaveCount(0);
+    await expect(section).not.toContainText(/当前最宽裕|Most headroom|撑不到重置|可撑到重置|已耗尽|Won't last|On track/);
     await expect(section.getByRole("button", { name: /Refresh quotas|刷新额度/ })).toBeEnabled();
     const expectAligned = async () => {
       const columns = await table.locator(".account-quotas__window").evaluateAll((rows) =>
@@ -102,7 +114,7 @@ done
     await page.setViewportSize({ width: 520, height: 700 });
     await expectAligned();
     if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {
-      await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, "CodePal-quotas-narrow.png") });
+      await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, `CodePal-quotas-narrow${locale === "zh-CN" ? "-zh" : ""}.png`) });
     }
     await page.setViewportSize(viewport);
     const trend = section.getByRole("region", { name: /Quota trend|额度趋势/ });
@@ -144,7 +156,7 @@ done
       await expect(strip).toHaveAttribute("title", /5h: (剩余 )?80%[\s\S]+7d: (剩余 )?40%[\s\S]+(?:Last checked|最近读取)/);
       await expect(strip.locator("img")).toHaveJSProperty("complete", true);
       if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {
-        await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, "CodePal-session-quota-strip.png") });
+        await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, `CodePal-session-quota-strip${locale === "zh-CN" ? "-zh" : ""}.png`) });
       }
       await strip.click();
       await expect(section).toBeVisible();
@@ -181,7 +193,7 @@ done
 
     await expect(page.locator(".analytics-page__toolbar")).toHaveCount(0);
     if (process.env.CODEPAL_REDESIGN_SCREENSHOTS) {
-      await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, "CodePal-quotas.png") });
+      await page.screenshot({ path: path.join(process.env.CODEPAL_REDESIGN_SCREENSHOTS, `CodePal-quotas${locale === "zh-CN" ? "-zh" : ""}.png`) });
     }
     await page.getByRole("button", { name: /Analytics|分析/ }).click();
     await expect(page.locator(".analytics-page__toolbar")).toBeVisible();
@@ -213,4 +225,4 @@ done
     await collector.close();
     await fs.rm(homeDir, { recursive: true, force: true });
   }
-});
+}
