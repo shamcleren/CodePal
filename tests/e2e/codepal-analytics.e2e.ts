@@ -75,6 +75,7 @@ test("renders analytics from persisted token usage", async () => {
       timeout: 15_000,
     });
 
+    await page.setViewportSize({ width: 960, height: 790 });
     await page.getByRole("button", { name: /Analytics|分析/ }).click();
     await expect(page.getByRole("heading", { name: /Analytics|分析/ })).toBeVisible({
       timeout: 15_000,
@@ -92,6 +93,7 @@ test("renders analytics from persisted token usage", async () => {
       "rgb(76, 94, 86)",
     );
     await expect(page.locator(".analytics-line-chart")).toBeVisible();
+    await expect(page.locator(".analytics-line-chart__plot svg")).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".analytics-line-chart svg")).toHaveCSS("height", "240px");
     await expect(page.locator(".analytics-line-chart__axis-label").first()).toHaveCSS(
       "fill",
@@ -188,6 +190,8 @@ test("renders analytics from persisted token usage", async () => {
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect(legend).toHaveText(["CodeBuddy"]);
     await expect(agentFilter).toHaveValue("codebuddy");
+    await page.getByRole("button", { name: /Clear filters|清除筛选/ }).click();
+    await expect(agentFilter).toHaveValue("");
   } finally {
     historyStore?.close();
     await codepal.close().catch(() => undefined);

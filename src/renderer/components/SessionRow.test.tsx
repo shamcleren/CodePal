@@ -393,7 +393,8 @@ describe("SessionRow pending action", () => {
     expect(html).toContain("session-row__details-shell");
     expect(html).toContain("session-row__footer");
     expect(html).toContain("Back to latest");
-    expect(html).toContain("Copy last 10 messages");
+    expect(html).toContain("Copy summary");
+    expect(html).toContain("1 item");
     expect(html).toContain("</div><div class=\"session-row__footer\">");
 
     const footerHtml = html.slice(html.indexOf("<div class=\"session-row__footer\""));

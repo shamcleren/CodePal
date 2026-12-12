@@ -17,14 +17,17 @@ import type { ModelPricing, UsageOverview } from "../shared/usageTypes";
 import { DisplayPreferencesPanel } from "./components/DisplayPreferencesPanel";
 import { EnvironmentAuditPanel } from "./components/EnvironmentAuditPanel";
 import { HistorySettingsPanel } from "./components/HistorySettingsPanel";
-import { IntegrationPanel } from "./components/IntegrationPanel";
+import { IntegrationPanel, needsIntegrationRepair } from "./components/IntegrationPanel";
 import { AnalyticsPage } from "./components/AnalyticsPage";
 import { AccountQuotaDashboard } from "./components/AccountQuotaDashboard";
 import { CommandPalette } from "./components/CommandPalette";
 import { PinnedQuotaStrip } from "./components/PinnedQuotaStrip";
 import { SessionAnalysisDialog, type AnalysisTarget } from "./components/SessionAnalysisDialog";
+import appIcon from "../../docs/assets/icon.png?no-inline";
+import { groupSessionsByProject } from "./projectGroups";
+import { SessionProjects } from "./components/SessionProjects";
 import { SessionWorkspace } from "./components/SessionWorkspace";
-import { WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceNavigation";
+import { WorkspaceIcon, WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceNavigation";
 import { MainUpdateButton } from "./components/MainUpdateButton";
 import { NotificationPreferencesPanel } from "./components/NotificationPreferencesPanel";
 import { OtlpReceiverPanel } from "./components/OtlpReceiverPanel";
@@ -150,10 +153,13 @@ export function App() {
   const [updateBusy, setUpdateBusy] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [historyInspectTarget, setHistoryInspectTarget] = useState<AnalysisTarget | null>(null);
+  const [projectKey, setProjectKey] = useState("");
   const [sessionFocus, setSessionFocus] = useState<{ id?: string; sequence: number }>({ sequence: 0 });
   const focusSession = useCallback((id: string) => {
     setSettingsOpen(false);
     setActiveView("sessions");
+    setProjectKey("");
+    setCommandPaletteOpen(false);
     setSessionFocus((current) => ({ id, sequence: current.sequence + 1 }));
   }, []);
   useEffect(() => window.codepal.onFocusSession(focusSession), [focusSession]);
@@ -170,13 +176,13 @@ export function App() {
     function handleShortcut(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
       if (event.key.toLowerCase() !== "k") return;
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || event.isComposing || settingsOpen || document.querySelector("dialog:modal:not(.command-palette)")) return;
       event.preventDefault();
       setCommandPaletteOpen((open) => !open);
     }
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, []);
+  }, [settingsOpen]);
   const workReviewTokenRefreshKey = workReviewUsageRefreshKey(usageOverview);
   const appSettingsSaveSequence = useRef(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -187,6 +193,14 @@ export function App() {
     typeof navigator !== "undefined" ? navigator.language : undefined,
   );
   const i18n = createI18nValue(resolvedLocale);
+  const unknownProject = i18n.t("tokenStats.unknownProject");
+  const projects = useMemo(() => groupSessionsByProject(rows, unknownProject)
+    .sort((a, b) => a.name.localeCompare(b.name)), [rows, unknownProject]);
+  const selectedProject = projects.length > 1 ? projects.find((group) => group.key === projectKey) : undefined;
+  useEffect(() => {
+    if (projectKey && !selectedProject) setProjectKey("");
+  }, [projectKey, selectedProject]);
+  const projectFilter = { groups: projects, selected: selectedProject, onChange: setProjectKey };
   const resolvedTheme = resolveAppTheme(appSettings.display.theme, systemPrefersLight);
   const supportDiagnosticsReport = useMemo(
     () =>
@@ -605,12 +619,7 @@ export function App() {
   const handleRespond = useCallback((sessionId: string, actionId: string, option: string) => {
     window.codepal.respondToPendingAction(sessionId, actionId, option);
   }, []);
-  const integrationAttentionCount = (integrationDiagnostics?.agents ?? []).filter((agent) => {
-    return (
-      agent.supported &&
-      (agent.health !== "active" || (agent.id === "codex" && !agent.hookInstalled))
-    );
-  }).length;
+  const integrationAttentionCount = integrationDiagnostics?.agents.filter(needsIntegrationRepair).length ?? "—";
   const listenerSummary = integrationDiagnostics?.listener.mode === "tcp"
     ? `127.0.0.1:${integrationDiagnostics.listener.port}`
     : integrationDiagnostics?.listener.mode === "socket"
@@ -637,11 +646,7 @@ export function App() {
       <aside className="workspace-sidebar" inert={settingsOpen}>
         <div className="app-header">
           <div className="app-header__meta">
-            <span className="workspace-brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M8 7L3 12l5 5m8-10l5 5-5 5m-3-12l-2 14" />
-              </svg>
-            </span>
+            <img className="workspace-brand-mark" src={appIcon} alt="" />
             <h1 className="app-title">CodePal</h1>
           </div>
         </div>
@@ -649,7 +654,9 @@ export function App() {
           view={activeView}
           onNavigate={navigate}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        />
+        >
+          {activeView === "sessions" && <SessionProjects filter={projectFilter} />}
+        </WorkspaceNavigation>
         <div className="app-header__actions workspace-utilities">
           <MainUpdateButton
             state={updateState}
@@ -668,16 +675,14 @@ export function App() {
             aria-haspopup="dialog"
             onClick={openSettingsDrawer}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-              <path d="m10 3-.6 2.1-1.5.9-2.1-.6-2 3.4 1.5 1.6v1.9l-1.5 1.6 2 3.5 2.1-.6 1.5.9.6 2.1h4l.6-2.1 1.5-.9 2.1.6 2-3.5-1.5-1.6v-1.9l1.5-1.6-2-3.4-2.1.6-1.5-.9L14 3z" /><circle cx="12" cy="11.5" r="3" />
-            </svg>
+            <WorkspaceIcon id="settings" />
             <span>{i18n.t("app.settings")}</span>
           </button>
         </div>
       </aside>
       <Activity mode={activeView === "sessions" ? "visible" : "hidden"}>
         <main className="workspace-main workspace-main--sessions" inert={settingsOpen}>
-          <SessionWorkspace rows={rows} loadState={sessionLoadState}
+          <SessionWorkspace rows={selectedProject?.sessions ?? rows} projectFilter={projectFilter} loadState={sessionLoadState}
             historyVersion={historyStoreVersion} usageOverview={usageOverview} onRespond={handleRespond}
             focusRequest={sessionFocus} onOpenIntegrations={() => openSettingsSection("integrations")} quotaStrip={quotaStrip} />
         </main>
@@ -951,8 +956,7 @@ export function App() {
           </div>
         </div>
       </aside>
-      <CommandPalette
-        open={commandPaletteOpen}
+      {commandPaletteOpen && <CommandPalette
         rows={rows}
         onClose={() => setCommandPaletteOpen(false)}
         onNavigate={navigate}
@@ -966,7 +970,7 @@ export function App() {
             projectName: hit.projectName,
           });
         }}
-      />
+      />}
       {historyInspectTarget ? (
         <SessionAnalysisDialog
           target={historyInspectTarget}

@@ -1,39 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SessionMemorySearchHit } from "../../shared/historyTypes";
 import { toolDisplay } from "../agentDisplay";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
-import type { WorkspaceView } from "./WorkspaceNavigation";
+import { searchSessionRows } from "../sessionDashboard";
+import { ToolGlyph } from "./ToolGlyph";
+import { WorkspaceDialog } from "./WorkspaceDialog";
+import { WorkspaceIcon, type WorkspaceAction, type WorkspaceView } from "./WorkspaceNavigation";
 import "./CommandPalette.css";
 
-type PaletteEntry =
-  | {
-      id: string;
-      kind: "action";
-      title: string;
-      subtitle?: string;
-      run: () => void;
-    }
-  | {
-      id: string;
-      kind: "session";
-      session: MonitorSessionRow;
-      title: string;
-      subtitle: string;
-      run: () => void;
-    }
-  | {
-      id: string;
-      kind: "memory";
-      hit: SessionMemorySearchHit;
-      title: string;
-      subtitle: string;
-      snippet: string;
-      run: () => void;
-    };
+type PaletteEntry = {
+  id: string;
+  title: string;
+  subtitle: string;
+  snippet?: string;
+  run: () => void;
+} & ({ kind: "action"; icon: WorkspaceAction } | { kind: "session" | "memory"; tool: string });
 
 export type CommandPaletteProps = {
-  open: boolean;
   rows: MonitorSessionRow[];
   onClose: () => void;
   onNavigate: (view: WorkspaceView) => void;
@@ -42,289 +26,165 @@ export type CommandPaletteProps = {
   onInspectHistorySession: (hit: SessionMemorySearchHit) => void;
 };
 
-export function CommandPalette({
-  open,
-  rows,
-  onClose,
-  onNavigate,
-  onOpenSettings,
-  onFocusSession,
-  onInspectHistorySession,
-}: CommandPaletteProps) {
-  const { locale, formatDateTime, t } = useI18n();
-  const zh = locale.startsWith("zh");
-  const [query, setQuery] = useState("");
-  const [memoryHits, setMemoryHits] = useState<SessionMemorySearchHit[]>([]);
-  const [searchingMemory, setSearchingMemory] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-
+function useMemorySearch(query: string) {
+  const [result, setResult] = useState<{ query: string; hits: SessionMemorySearchHit[] }>();
+  const search = window.codepal?.searchSessionMemory;
   useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setMemoryHits([]);
-    setActiveIndex(0);
-    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
-    return () => window.cancelAnimationFrame(frame);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const trimmed = query.trim();
-    const searchApi = window.codepal?.searchSessionMemory;
-    if (!trimmed || !searchApi) {
-      setMemoryHits([]);
-      setSearchingMemory(false);
-      return;
-    }
+    if (!query || !search) return;
     let active = true;
-    setSearchingMemory(true);
     const timer = window.setTimeout(() => {
-      void searchApi(trimmed, 12)
-        .then((hits) => {
-          if (active) setMemoryHits(hits);
-        })
-        .catch(() => {
-          if (active) setMemoryHits([]);
-        })
-        .finally(() => {
-          if (active) setSearchingMemory(false);
-        });
+      void search(query, 12).then(
+        (hits) => { if (active) setResult({ query, hits }); },
+        () => { if (active) setResult({ query, hits: [] }); },
+      );
     }, 140);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [open, query]);
+  }, [query, search]);
+  // Never offer the previous query's results while the new query is debouncing.
+  const hits = result?.query === query ? result.hits : undefined;
+  return { hits, searching: Boolean(query && search && !hits) };
+}
 
-  const entries = useMemo<PaletteEntry[]>(() => {
-    const q = query.trim().toLowerCase();
-    const liveIds = new Set(rows.map((row) => row.id));
-    const list: PaletteEntry[] = [];
+export function CommandPalette({
+  rows, onClose, onNavigate, onOpenSettings, onFocusSession, onInspectHistorySession,
+}: CommandPaletteProps) {
+  const { locale, formatDateTime, t } = useI18n();
+  const zh = locale.startsWith("zh");
+  const [query, setQuery] = useState("");
+  const q = query.trim();
+  const { hits, searching } = useMemorySearch(q);
+  const [selectedId, setSelectedId] = useState<string>();
+  const listId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  const heading = zh ? "搜索会话、历史记录和命令" : "Search sessions, history and commands";
+  const groups = {
+    action: zh ? "快捷操作" : "Quick actions",
+    session: zh ? "当前会话" : "Sessions",
+    memory: zh ? "历史记录" : "History",
+  };
 
-    const actions: Array<{ id: string; title: string; subtitle: string; keywords: string; run: () => void }> = [
-      {
-        id: "nav:sessions",
-        title: t("nav.sessions"),
-        subtitle: zh ? "切换到实时会话控制塔" : "Switch to live Sessions",
-        keywords: "sessions 会话 实时",
-        run: () => onNavigate("sessions"),
-      },
-      {
-        id: "nav:quotas",
-        title: zh ? "订阅额度" : "Subscription quotas",
-        subtitle: zh ? "查看各家余量、燃速预测与菜单栏固定" : "Inspect allowances, burn velocity & menu pins",
-        keywords: "quotas 额度 订阅 燃速 claude codex cursor antigravity",
-        run: () => onNavigate("quotas"),
-      },
-      {
-        id: "nav:analytics",
-        title: t("nav.analytics"),
-        subtitle: zh ? "查看 Token 趋势、Cache 节省与会话排行" : "Inspect token trends, cache ROI & rankings",
-        keywords: "analytics 分析 token cost cache 费用",
-        run: () => onNavigate("analytics"),
-      },
-      {
-        id: "nav:review",
-        title: t("nav.workReview"),
-        subtitle: zh ? "按日复盘工作与导出站会日报" : "Daily work review & standup export",
-        keywords: "review 回顾 日报 周报 standup git",
-        run: () => onNavigate("review"),
-      },
-      {
-        id: "nav:settings",
-        title: t("app.settings"),
-        subtitle: zh ? "集成诊断、通知与主题设置" : "Integrations, notifications & theme preferences",
-        keywords: "settings 设置 集成 通知 主题",
-        run: onOpenSettings,
-      },
+  const entries = useMemo(() => {
+    const actions: [WorkspaceAction, string, string, string][] = [
+      ["sessions", t("nav.sessions"), zh ? "查看运行中和待关注的会话" : "Check running sessions and alerts", "sessions 会话 实时"],
+      ["quotas", zh ? "订阅额度" : "Quotas", zh ? "查看余量和重置时间" : "Check allowances and reset times", "quotas 额度 订阅 燃速 claude codex cursor antigravity"],
+      ["analytics", t("nav.analytics"), zh ? "查看用量、费用和缓存节省" : "Explore usage, cost and cache savings", "analytics 分析 token cost cache 费用"],
+      ["review", t("nav.workReview"), zh ? "回顾工作，导出日报" : "Review work and export a standup", "review 回顾 日报 周报 standup git"],
+      ["settings", t("app.settings"), zh ? "管理接入、通知和外观" : "Manage integrations, alerts and appearance", "settings 设置 集成 通知 主题"],
     ];
-
-    for (const action of actions) {
-      if (!q || `${action.title} ${action.subtitle} ${action.keywords}`.toLowerCase().includes(q)) {
-        list.push({
-          id: action.id,
-          kind: "action",
-          title: action.title,
-          subtitle: action.subtitle,
-          run: () => {
-            onClose();
-            action.run();
-          },
-        });
-      }
-    }
-
-    const matchingLive = rows
-      .filter((row) => {
-        if (!q) return row.status === "running" || row.status === "waiting" || row.status === "error";
-        const haystack = [row.titleLabel, row.projectName, row.projectPath, row.tool, row.model, row.collapsedSummary]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        return haystack.includes(q);
-      })
-      .slice(0, q ? 6 : 5);
-
-    for (const session of matchingLive) {
-      const meta = toolDisplay(session.tool);
-      list.push({
-        id: `session:${session.id}`,
-        kind: "session",
-        session,
-        title: session.titleLabel,
-        subtitle: [meta.label, session.projectName, t(`session.state.${session.status}`)].filter(Boolean).join(" · "),
-        run: () => {
-          onClose();
-          onFocusSession(session.id);
-        },
+    const commands: PaletteEntry[] = [];
+    const terms = q.toLocaleLowerCase().split(/\s+/);
+    for (const [icon, title, subtitle, keywords] of actions) {
+      const text = [title, subtitle, keywords].join(" ").toLocaleLowerCase();
+      if (!terms.every((term) => text.includes(term))) continue;
+      commands.push({
+        id: `nav:${icon}`, kind: "action", icon, title, subtitle,
+        run: () => icon === "settings" ? onOpenSettings() : onNavigate(icon),
       });
     }
 
-    for (const hit of memoryHits) {
-      const meta = toolDisplay(hit.tool);
-      const isLive = liveIds.has(hit.sessionId);
+    const list: PaletteEntry[] = q ? [] : [...commands];
+    const live = q ? searchSessionRows(rows, q).slice(0, 6)
+      : rows.filter((row) => ["running", "waiting", "error"].includes(row.status)).slice(0, 5);
+    const history = new Map(hits?.map((hit) => [hit.sessionId, hit]));
+    for (const session of live) {
+      const { id, tool, projectName, titleLabel, status } = session;
       list.push({
-        id: `memory:${hit.sessionId}`,
-        kind: "memory",
-        hit,
-        title: hit.title,
-        subtitle: [
-          meta.label,
-          hit.projectName,
-          formatDateTime(hit.matchedAt, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        snippet: hit.snippet,
-        run: () => {
-          onClose();
-          if (isLive) {
-            onFocusSession(hit.sessionId);
-          } else {
-            onInspectHistorySession(hit);
-          }
-        },
+        id: `session:${id}`, kind: "session", tool, title: titleLabel,
+        subtitle: [toolDisplay(tool).label, projectName, t(`session.state.${status}`)].filter(Boolean).join(" · "),
+        snippet: history.get(id)?.snippet,
+        run: () => onFocusSession(id),
+      });
+      history.delete(id);
+    }
+    if (q) list.push(...commands);
+    for (const hit of history.values()) {
+      const { sessionId, tool, title, snippet, projectName, matchedAt } = hit;
+      const time = formatDateTime(matchedAt, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      list.push({
+        id: `memory:${sessionId}`, kind: "memory", tool, title, snippet,
+        subtitle: [toolDisplay(tool).label, projectName, time].filter(Boolean).join(" · "),
+        run: () => rows.some((row) => row.id === sessionId) ? onFocusSession(sessionId) : onInspectHistorySession(hit),
       });
     }
-
     return list;
-  }, [query, rows, memoryHits, zh, t, formatDateTime, onClose, onNavigate, onOpenSettings, onFocusSession, onInspectHistorySession]);
+  }, [q, rows, hits, zh, t, formatDateTime, onNavigate, onOpenSettings, onFocusSession, onInspectHistorySession]);
 
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query, memoryHits.length]);
+  // Asynchronous history hits must not reset a keyboard selection.
+  const index = Math.max(0, entries.findIndex((entry) => entry.id === selectedId));
+  const current = entries[index];
+  useLayoutEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [current?.id, index, hits, q]);
 
-  if (!open) return null;
+  function openEntry(entry: PaletteEntry) {
+    onClose();
+    entry.run();
+  }
 
-  function handleKeyDown(event: React.KeyboardEvent) {
+  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key === "Escape") {
       event.preventDefault();
       onClose();
-      return;
-    }
-    if (event.key === "ArrowDown") {
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((idx) => (entries.length ? (idx + 1) % entries.length : 0));
-      return;
-    }
-    if (event.key === "ArrowUp") {
+      if (!entries.length) return;
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      setSelectedId(entries[(index + delta + entries.length) % entries.length].id);
+    } else if (event.key === "Enter" && current) {
       event.preventDefault();
-      setActiveIndex((idx) => (entries.length ? (idx - 1 + entries.length) % entries.length : 0));
-      return;
-    }
-    if (event.key === "Enter" && entries[activeIndex]) {
-      event.preventDefault();
-      entries[activeIndex].run();
+      openEntry(current);
     }
   }
 
   return (
-    <div
-      className="command-palette__backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={zh ? "全局命令与记忆检索" : "Command palette and memory search"}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      onKeyDown={handleKeyDown}
-    >
-      <div className="command-palette">
-        <div className="command-palette__input-wrap">
-          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-            <circle cx="8.5" cy="8.5" r="5.5" />
-            <path d="m13 13 4 4" />
-          </svg>
-          <input
-            ref={inputRef}
-            type="search"
-            className="command-palette__input"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={
-              zh
-                ? "搜索全部历史会话记忆、命令、项目或报错关键词…"
-                : "Search all local session history, commands, projects, or errors…"
-            }
-          />
-          <kbd className="command-palette__esc">ESC</kbd>
-        </div>
-
-        <div className="command-palette__list" role="listbox">
-          {entries.length === 0 ? (
-            <div className="command-palette__empty">
-              {searchingMemory
-                ? zh
-                  ? "正在检索本地 SQLite 记忆…"
-                  : "Searching local SQLite memory…"
-                : zh
-                  ? "没有找到匹配项"
-                  : "No matching items"}
-            </div>
-          ) : (
-            entries.map((entry, idx) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="option"
-                aria-selected={idx === activeIndex}
-                className={`command-palette__item ${idx === activeIndex ? "command-palette__item--active" : ""}`}
-                onMouseEnter={() => setActiveIndex(idx)}
-                onClick={entry.run}
-              >
-                <div className="command-palette__item-head">
-                  <span className={`command-palette__badge command-palette__badge--${entry.kind}`}>
-                    {entry.kind === "action"
-                      ? zh
-                        ? "命令"
-                        : "Action"
-                      : entry.kind === "session"
-                        ? zh
-                          ? "实时"
-                          : "Live"
-                        : zh
-                          ? "记忆"
-                          : "Memory"}
-                  </span>
-                  <strong className="command-palette__item-title">{entry.title}</strong>
-                  {entry.subtitle ? (
-                    <span className="command-palette__item-sub">{entry.subtitle}</span>
-                  ) : null}
-                </div>
-                {entry.kind === "memory" && entry.snippet ? (
-                  <p className="command-palette__snippet">{entry.snippet}</p>
-                ) : null}
-              </button>
-            ))
-          )}
-        </div>
-
-        <footer className="command-palette__footer">
-          <span>{zh ? "↑↓ 移动 · Enter 打开 · Esc 关闭" : "↑↓ Navigate · Enter Open · Esc Close"}</span>
-          {searchingMemory ? <span>{zh ? "检索中…" : "Searching…"}</span> : null}
-        </footer>
+    <WorkspaceDialog className="command-palette" label={heading} onDismiss={onClose}>
+      <div className="command-palette__input-wrap">
+        <svg viewBox="0 0 20 20" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <circle cx="8.5" cy="8.5" r="5.5" />
+          <path d="m13 13 4 4" />
+        </svg>
+        <input type="search" role="combobox" aria-label={heading} aria-expanded="true" aria-controls={listId}
+          aria-autocomplete="list" aria-activedescendant={current && `${listId}-${index}`}
+          className="command-palette__input" placeholder={heading} value={query}
+          onKeyDown={handleKeyDown}
+          onChange={(event) => {
+            setSelectedId(undefined);
+            setQuery(event.target.value);
+            if (listRef.current) listRef.current.scrollTop = 0;
+          }} />
+        <button type="button" className="command-palette__esc" aria-label={t("app.settings.close")} onClick={onClose}>Esc</button>
       </div>
-    </div>
+      <div className="command-palette__list" id={listId} role="listbox" ref={listRef} aria-label={heading}>
+        {entries.map((entry, idx) => (
+          <div key={entry.id}>
+            {entry.kind !== entries[idx - 1]?.kind && <div className="command-palette__group">{groups[entry.kind]}</div>}
+            <button type="button" role="option" id={`${listId}-${idx}`} tabIndex={-1}
+              aria-selected={idx === index} className="command-palette__item"
+              onMouseMove={() => setSelectedId(entry.id)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => openEntry(entry)}>
+              <span className="command-palette__icon">
+                {entry.kind === "action" ? <WorkspaceIcon id={entry.icon} /> : <ToolGlyph tool={entry.tool} />}
+              </span>
+              <span className="command-palette__item-title" title={entry.title}>{entry.title}</span>
+              <span className="command-palette__item-sub">{entry.subtitle}</span>
+              {entry.snippet && <span className="command-palette__snippet">{entry.snippet}</span>}
+              {idx === index && <span className="command-palette__enter" aria-hidden="true">↵</span>}
+            </button>
+          </div>
+        ))}
+      </div>
+      {!current && <div className="command-palette__empty" role="status">
+        {searching ? (zh ? "正在搜索本机历史记录…" : "Searching local history…") : (zh ? "没有找到匹配项" : "No matching items")}
+      </div>}
+      <footer className="command-palette__footer">
+        <span>{zh ? "↑ ↓ 选择　 ↵ 打开" : "↑ ↓ Select　 ↵ Open"}</span>
+        <span>{searching ? (zh ? "搜索中…" : "Searching…") : (zh ? "仅搜索本机" : "Local results")}</span>
+      </footer>
+    </WorkspaceDialog>
   );
 }

@@ -32,6 +32,18 @@ const currentSessions: SessionRecord[] = [
 ];
 
 describe("sessionBootstrap", () => {
+  it("updates jump affordances when terminal information arrives or disappears", () => {
+    const record: SessionRecord = { id: "cli", tool: "gemini", status: "running", updatedAt: 123 };
+    const initial = rowsFromSessions([record]);
+    expect(initial[0].capabilities?.jump.support).toBe("unsupported");
+    const app = reconcileRows(initial, [{ ...record, terminalContext: { app: "Terminal" } }]);
+    expect(app[0].capabilities?.jump.support).toBe("best_effort");
+    const precise = reconcileRows(app, [{ ...record, terminalContext: { tmuxPane: "%42" } }]);
+    expect(precise[0].capabilities?.jump.support).toBe("supported");
+    expect(precise[0].capabilities?.sendMessage.support).toBe("unsupported");
+    expect(reconcileRows(precise, [record])[0].capabilities?.jump.support).toBe("unsupported");
+  });
+
   it("hydrates empty rows from the current sessions snapshot", () => {
     const rows = hydrateRowsIfEmpty([], currentSessions);
 

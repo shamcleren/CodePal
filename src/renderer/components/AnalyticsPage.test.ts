@@ -124,7 +124,7 @@ describe("AnalyticsPage helpers", () => {
   it("keeps the daily trend controls visible when filtered trend data is empty", () => {
     const html = renderToStaticMarkup(createElement(AnalyticsPage));
 
-    expect(html).toContain("Daily Trend");
+    expect(html).toContain("Usage trend");
     expect(html).toContain("Trend granularity");
     expect(html).toContain("Trend metric");
     expect(html).toContain("Trend grouping");

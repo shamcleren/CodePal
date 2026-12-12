@@ -1,8 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityItem } from "./sessionTypes";
-import { buildSessionBriefing } from "./sessionBriefing";
+import { buildSessionBriefing, mergeBriefingItems } from "./sessionBriefing";
 
 describe("buildSessionBriefing", () => {
+  it("keeps newer live replies when loading reverse-ordered pages and reconciles shared event ids", () => {
+    const user: ActivityItem = { id: "1", timestamp: 1, kind: "message", source: "user", title: "User", body: "Initial request" };
+    const old: ActivityItem = { ...user, id: "2", timestamp: 2, source: "assistant", body: "Not finished" };
+    const current = { ...old, id: "3", timestamp: 3, body: "Tests passed" };
+    const merged = mergeBriefingItems([old, user], [current, { ...old, body: "Testing…" }]);
+    expect(merged.map((item) => item.body)).toEqual(["Initial request", "Testing…", "Tests passed"]);
+    expect(buildSessionBriefing({ status: "completed" }, merged)).toMatchObject({
+      objective: "Initial request", latestOutcome: "Tests passed", assistantTurnCount: 2,
+    });
+    expect(buildSessionBriefing({ status: "running", task: "Preparing database" }, [])).toMatchObject({
+      latestOutcome: "Preparing database",
+    });
+  });
+
   it("extracts objective, latest outcome, and merges Antigravity invoke_subagent with folded subagent summaries", () => {
     const items: ActivityItem[] = [
       {
@@ -71,7 +85,7 @@ describe("buildSessionBriefing", () => {
     ];
 
     const briefing = buildSessionBriefing(
-      { status: "completed", title: "Check AI Studio pricing", latestTask: "Showing lines 1-50 of 200" },
+      { status: "completed", title: "Check AI Studio pricing", task: "Showing lines 1-50 of 200" },
       items,
     );
 
@@ -136,7 +150,7 @@ describe("buildSessionBriefing", () => {
       {
         status: "running",
         title: "Investigate project",
-        latestTask: "Showing lines 1120-1175 of 1497 1120: self.connectionTestMessage = true",
+        task: "Showing lines 1120-1175 of 1497 1120: self.connectionTestMessage = true",
       },
       [],
     );

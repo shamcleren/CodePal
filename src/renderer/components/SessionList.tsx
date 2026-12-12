@@ -1,27 +1,28 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
-import type { UsageContext, UsageOverview } from "../../shared/usageTypes";
+import type { UsageOverview } from "../../shared/usageTypes";
 import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import type { SessionDiagnostic } from "../../shared/sessionDiagnostics";
-import type { WorkItem } from "../../shared/workItems";
+import type { SessionAttentionReason } from "../../shared/sessionAttention";
 import { formatSessionDuration } from "../../shared/sessionTiming";
 import {
-  UNKNOWN_PROJECT_PATH,
   isUnknownProjectPath,
   projectDisplayName,
 } from "../../shared/projectAttribution";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
-import { moveProjectKey, orderProjectGroups } from "../projectGroups";
+import { groupSessionsByProject, moveProjectKey, orderProjectGroups, sessionProjectKey } from "../projectGroups";
 import type { DropPlacement } from "../projectGroups";
 import { readSessionListPreferences, writeSessionListPreferences } from "../projectViewPreferences";
+import { GitBranch, useSessionClock, useSessionContexts } from "./SessionIndicators";
 import { SessionRow } from "./SessionRow";
 
 type SessionListProps = {
   sessions: MonitorSessionRow[];
   label?: string;
   flat?: boolean;
-  attentionById?: ReadonlyMap<string, WorkItem>;
+  scoped?: boolean;
+  attentionById?: ReadonlyMap<string, SessionAttentionReason[]>;
   diagnosticsById?: ReadonlyMap<string, SessionDiagnostic[]>;
   gitStatusByProject?: Readonly<Record<string, ProjectGitStatus>>;
   onFocusHandled?: () => void;
@@ -32,60 +33,13 @@ type SessionListProps = {
   onRespond: (sessionId: string, actionId: string, option: string) => void;
 };
 
-const SESSION_LIST_CLOCK_INTERVAL_MS = 1_000;
 const DEFAULT_VISIBLE_SESSIONS_PER_PROJECT = 3;
-
-type SessionProjectGroup = {
-  key: string;
-  name: string;
-  path?: string;
-  sessions: MonitorSessionRow[];
-};
 
 type SessionDragState = {
   projectKey: string;
   overKey?: string;
   placement?: DropPlacement;
 };
-
-function normalizeContextPercent(context: UsageContext | undefined): number | undefined {
-  const percent =
-    typeof context?.percent === "number"
-      ? context.percent
-      : typeof context?.used === "number" && typeof context.max === "number" && context.max > 0
-        ? (context.used / context.max) * 100
-        : undefined;
-  if (typeof percent !== "number" || !Number.isFinite(percent)) {
-    return undefined;
-  }
-  return Math.max(0, Math.min(100, Math.round(percent)));
-}
-
-function useSessionListNow(sessions: MonitorSessionRow[], explicitNow?: number): number {
-  const [liveNow, setLiveNow] = useState(() => explicitNow ?? Date.now());
-  const hasRunningTimer = sessions.some(
-    (session) => session.status === "running" && typeof session.latestRunningStartedAt === "number",
-  );
-
-  useEffect(() => {
-    if (explicitNow !== undefined) {
-      setLiveNow(explicitNow);
-      return;
-    }
-    if (!hasRunningTimer) {
-      return;
-    }
-    setLiveNow(Date.now());
-    const intervalId = window.setInterval(() => {
-      setLiveNow(Date.now());
-    }, SESSION_LIST_CLOCK_INTERVAL_MS);
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [explicitNow, hasRunningTimer]);
-
-  return explicitNow ?? liveNow;
-}
 
 function sessionDurationLabel(
   session: MonitorSessionRow,
@@ -106,36 +60,6 @@ function sessionDurationLabel(
     return duration ? t("session.meta.runningDuration", { duration }) : session.durationLabel;
   }
   return session.durationLabel;
-}
-
-function groupSessionsByProject(
-  sessions: MonitorSessionRow[],
-  unknownProjectLabel: string,
-): SessionProjectGroup[] {
-  const groups: SessionProjectGroup[] = [];
-  const indexByKey = new Map<string, number>();
-
-  for (const session of sessions) {
-    const projectPath = session.projectPath?.trim() || UNKNOWN_PROJECT_PATH;
-    const key = isUnknownProjectPath(projectPath) ? UNKNOWN_PROJECT_PATH : projectPath;
-    const existingIndex = indexByKey.get(key);
-    if (existingIndex !== undefined) {
-      groups[existingIndex].sessions.push(session);
-      continue;
-    }
-
-    indexByKey.set(key, groups.length);
-    groups.push({
-      key,
-      name: isUnknownProjectPath(projectPath)
-        ? unknownProjectLabel
-        : session.projectName?.trim() || projectDisplayName(projectPath),
-      ...(isUnknownProjectPath(projectPath) ? {} : { path: projectPath }),
-      sessions: [session],
-    });
-  }
-
-  return groups;
 }
 
 function toggleSetValue(current: ReadonlySet<string>, key: string): Set<string> {
@@ -200,6 +124,7 @@ export function SessionList({
   sessions,
   label,
   flat = false,
+  scoped = false,
   attentionById,
   diagnosticsById,
   gitStatusByProject,
@@ -211,7 +136,7 @@ export function SessionList({
   onRespond,
 }: SessionListProps) {
   const { locale, t } = useI18n();
-  const clockNow = useSessionListNow(sessions, now);
+  const clockNow = useSessionClock(sessions, now);
   const initialPreferencesRef = useRef<ReturnType<typeof readSessionListPreferences> | null>(null);
   if (initialPreferencesRef.current === null) {
     initialPreferencesRef.current = readSessionListPreferences();
@@ -228,7 +153,7 @@ export function SessionList({
     () => new Set(initialPreferences.expandedProjectSessionKeys),
   );
   const [dragState, setDragState] = useState<SessionDragState | null>(null);
-  const rowRefs = useRef(new Map<string, HTMLElement>());
+  const expandedRowRef = useRef<HTMLElement>(null);
   const focusButtonId = useRef<string | undefined>(undefined);
   const lastAutoScrolledRow = useRef<HTMLElement | null>(null);
   const draggedProjectKey = useRef<string | null>(null);
@@ -244,16 +169,7 @@ export function SessionList({
     });
   }, [projectOrder, collapsedProjectKeys, expandedProjectSessionKeys]);
 
-  const contextPercentBySession = useMemo(() => {
-    const next = new Map<string, number>();
-    for (const session of usageOverview?.sessions ?? []) {
-      const percent = normalizeContextPercent(session.context);
-      if (percent !== undefined) {
-        next.set(session.sessionId, percent);
-      }
-    }
-    return next;
-  }, [usageOverview]);
+  const contextPercentBySession = useSessionContexts(usageOverview);
   const projectGroups = useMemo(() => {
     if (flat) return [];
     const groups = groupSessionsByProject(sessions, t("tokenStats.unknownProject"));
@@ -265,8 +181,7 @@ export function SessionList({
     const target = sessions.find((row) => row.id === initiallyExpandedSessionId);
     if (!target) return;
     focusButtonId.current = target.id;
-    const rawProjectPath = target.projectPath?.trim() || UNKNOWN_PROJECT_PATH;
-    const key = isUnknownProjectPath(rawProjectPath) ? UNKNOWN_PROJECT_PATH : rawProjectPath;
+    const key = sessionProjectKey(target.projectPath);
     setCollapsedProjectKeys((current) => current.has(key) ? toggleSetValue(current, key) : current);
     setExpandedSessionId(target.id);
     onFocusHandled?.();
@@ -360,7 +275,7 @@ export function SessionList({
       return;
     }
 
-    const row = rowRefs.current.get(expandedSessionId);
+    const row = expandedRowRef.current;
     if (!row) {
       return;
     }
@@ -443,32 +358,22 @@ export function SessionList({
     }
   }, [sessions, initiallyExpandedSessionId]);
 
-  const registerRow = useCallback((sessionId: string) => {
-    return (node: HTMLElement | null) => {
-      if (!node) {
-        rowRefs.current.delete(sessionId);
-        return;
-      }
-      rowRefs.current.set(sessionId, node);
-    };
-  }, []);
-
   function renderSession(session: MonitorSessionRow) {
     const durationLabel = sessionDurationLabel(session, clockNow, locale, t);
     const project = isUnknownProjectPath(session.projectPath)
       ? t("tokenStats.unknownProject") : session.projectName || projectDisplayName(session.projectPath);
-    const normalizedPath = session.projectPath?.trim().replace(/\/+$/, "");
-    const gitStatus = normalizedPath ? gitStatusByProject?.[normalizedPath] : undefined;
+    const gitStatus = gitStatusByProject?.[sessionProjectKey(session.projectPath)];
     return (
       <div key={session.id} className="session-list__session-shell">
-        <SessionRow ref={registerRow(session.id)}
-          session={durationLabel === session.durationLabel ? session : { ...session, durationLabel }}
-          projectLabel={flat ? project : undefined}
-          attentionItem={attentionById?.get(session.id)}
+        <SessionRow ref={expandedSessionId === session.id ? expandedRowRef : undefined}
+          session={session} durationLabel={durationLabel}
+          projectLabel={flat && !scoped ? project : undefined}
+          attentionReasons={attentionById?.get(session.id)}
+          showBranch={flat && !scoped}
           diagnostics={diagnosticsById?.get(session.id)}
           gitStatus={gitStatus}
           contextPercent={contextPercentBySession.get(session.id)}
-          now={clockNow}
+          now={session.status === "running" ? clockNow : undefined}
           historyVersion={historyVersion} expanded={expandedSessionId === session.id} deemphasized={false}
           onToggleExpanded={toggleExpanded} onRespond={onRespond} />
       </div>
@@ -480,12 +385,14 @@ export function SessionList({
       className={`session-list ${hasExpandedSession ? "session-list--focus" : ""}`}
       aria-label={label ?? t("sessionList.title")}
     >
+      {flat && scoped && <GitBranch status={gitStatusByProject?.[sessionProjectKey(sessions[0]?.projectPath)]} />}
       {flat && sessions.map(renderSession)}
       {projectGroups.map((group) => {
         const projectCollapsed = collapsedProjectKeys.has(group.key);
         const sessionsExpanded = expandedProjectSessionKeys.has(group.key);
         const visibleSessions = visibleSessionsForProject(group.sessions, sessionsExpanded, expandedSessionId);
         const hiddenSessionCount = group.sessions.length - visibleSessions.length;
+        const git = group.path ? gitStatusByProject?.[group.path] : undefined;
         const contentId = projectContentId("session-project", group.key);
 
         return (
@@ -524,6 +431,7 @@ export function SessionList({
                 <span className="session-list__project-marker" aria-hidden="true" />
                 <span className="session-list__project-name">{group.name}</span>
                 <span className="session-list__project-count">{group.sessions.length}</span>
+                <GitBranch status={git} />
               </button>
               <button type="button" className="session-list__project-drag" draggable
                 aria-label={`${t("projectGroup.dragProject")} · ${group.name}`} aria-keyshortcuts="ArrowUp ArrowDown"
@@ -548,6 +456,7 @@ export function SessionList({
                     aria-expanded={sessionsExpanded}
                     onClick={() => toggleProjectSessionsExpanded(group.key)}
                   >
+                    <span className="session-list__chevron" aria-hidden="true" />
                     {sessionsExpanded
                       ? t("projectGroup.showLess")
                       : t("projectGroup.showMore", { count: hiddenSessionCount })}

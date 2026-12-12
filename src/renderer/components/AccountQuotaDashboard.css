@@ -89,7 +89,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.account-quotas__estimate { grid-column: 1 / -1; }
+.account-quotas .account-quotas__estimate { grid-column: 1 / -1; color: var(--quota-accent); margin-top: 2px; text-wrap: pretty; }
 .account-quotas__window .quota-bar > span { background: var(--quota-accent); }
 .account-quotas__window[data-pacing="depleted"] .quota-bar {
   background: color-mix(in srgb, var(--quota-accent) 20%, var(--surface-muted));

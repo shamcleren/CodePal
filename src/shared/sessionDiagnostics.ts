@@ -1,7 +1,7 @@
 import { resolveModelPricing } from "./modelPricing";
 import { isUnknownProjectPath } from "./projectAttribution";
 import type { ActivityItem, SessionRecord } from "./sessionTypes";
-import type { ModelPricing, ModelTokenStats, SessionUsage } from "./usageTypes";
+import type { ModelPricing, ModelTokenStats, SessionUsage, UsageContext } from "./usageTypes";
 
 export type SessionDiagnosticKind =
   | "tool_thrash"
@@ -126,6 +126,14 @@ export function detectWorkspaceCollisions(
   return collisions;
 }
 
+export function sessionContextPercent(context?: UsageContext): number | undefined {
+  if (!context) return undefined;
+  const { percent, used, max } = context;
+  const value = typeof percent === "number" && Number.isFinite(percent) ? percent
+    : typeof used === "number" && typeof max === "number" && max > 0 ? used / max * 100 : NaN;
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : undefined;
+}
+
 /**
  * Runs deterministic local diagnostics on a session without any LLM calls or network access.
  */
@@ -161,15 +169,7 @@ export function diagnoseSession(
     }
   }
 
-  const contextPercent =
-    typeof usage?.context?.percent === "number" && Number.isFinite(usage.context.percent)
-      ? Math.round(usage.context.percent)
-      : typeof usage?.context?.used === "number" &&
-          typeof usage?.context?.max === "number" &&
-          usage.context.max > 0
-        ? Math.round((usage.context.used / usage.context.max) * 100)
-        : undefined;
-
+  const contextPercent = sessionContextPercent(usage?.context);
   if (isActive && contextPercent !== undefined && contextPercent >= 85) {
     diagnostics.push({
       kind: "context_cliff",

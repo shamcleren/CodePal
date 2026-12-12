@@ -121,8 +121,17 @@ function computeDurationMs(startedAt?: number, completedAt?: number): number | u
 
 const FOLDED_BADGE_PATTERN = /^\[(Team:[^\]]+|Subagent(?::[^\]]+)?)\]\s*/;
 
+/** History pages arrive newest first. Live events can overlap the last persisted page. */
+export function mergeBriefingItems(...sources: readonly ActivityItem[][]): ActivityItem[] {
+  const events = new Map<string, ActivityItem>();
+  for (const items of sources) {
+    for (const item of items) events.set(item.id, item);
+  }
+  return [...events.values()].sort((a, b) => a.timestamp - b.timestamp);
+}
+
 export function buildSessionBriefing(
-  session: Pick<SessionRecord, "status" | "title" | "latestTask">,
+  session: Pick<SessionRecord, "status" | "title" | "task">,
   items: ActivityItem[],
 ): SessionBriefing {
   const toolCounts = new Map<string, number>();
@@ -318,8 +327,8 @@ export function buildSessionBriefing(
     }
   }
 
-  if (!latestOutcome && session.latestTask && !isNoisyBriefingText(session.latestTask)) {
-    const fallback = cleanText(session.latestTask, 320);
+  if (!latestOutcome && session.task && !isNoisyBriefingText(session.task)) {
+    const fallback = cleanText(session.task, 320);
     if (fallback && fallback !== objective && fallback !== cleanText(session.title, 320)) {
       latestOutcome = fallback;
     }

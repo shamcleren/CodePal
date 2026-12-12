@@ -49,10 +49,19 @@ test("filters sessions and keeps navigation usable in a compact window", async (
     const desktopFirst = await groups.first().getAttribute("aria-label") === "Desktop";
     await desktop.locator(".session-list__project-drag").press(desktopFirst ? "ArrowDown" : "ArrowUp");
     await expect(desktopFirst ? groups.last() : groups.first()).toHaveAttribute("aria-label", "Desktop");
-    const attention = page.getByRole("button", { name: /Needs attention 2|待关注 2/ });
+    const attention = page.getByRole("button", { name: /Needs attention 4|待关注 4/ });
+    // Both running agents share Storefront. The main view must include the same warnings as the tray.
+    await expect(attention).toBeVisible();
     await attention.click();
-    await expect(sessions.locator(".session-row")).toHaveCount(2);
+    await expect(sessions.locator(".session-row")).toHaveCount(4);
     await expect(sessions.locator(".session-row").first()).toContainText("Build release package");
+    await expect(sessions.locator(".session-row--error")).toContainText("Build release package");
+    await expect(sessions.locator(".session-row--waiting")).toContainText("Review account settings");
+    await expect(sessions.locator(".session-row--running .session-row__diag")).toHaveText([
+      /Same-workspace|同目录/, /Same-workspace|同目录/,
+    ]);
+    await expect(sessions.locator(".session-row--running")).toContainText([/Update checkout flow|Run API integration tests/, /Update checkout flow|Run API integration tests/]);
+    await expect(sessions.locator(".session-row--error .session-row__quick-jump")).toBeVisible();
     const problem = sessions.getByRole("button", { name: /Build release package · Cursor/ });
     await search.fill("Build release");
     await problem.click();
@@ -73,7 +82,11 @@ test("filters sessions and keeps navigation usable in a compact window", async (
     await search.fill("no matching title");
     await expect(page.getByText(/No matching sessions|没有匹配的会话/)).toBeVisible();
     await page.getByRole("button", { name: /Clear search|清除搜索/ }).click();
+    await expect(sessions.locator(".session-row")).toHaveCount(4);
+    const projects = nav.getByRole("group", { name: /Filter by project|按项目筛选/ });
+    await projects.getByRole("button", { name: /Storefront/ }).click();
     await expect(sessions.locator(".session-row")).toHaveCount(2);
+    await expect(problem).toBeHidden();
     await search.fill("another query");
     await codepal.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("codepal:focus-session", "search-omega"));
     await expect(problem).toBeFocused();
@@ -84,6 +97,38 @@ test("filters sessions and keeps navigation usable in a compact window", async (
     await expect(nav).toHaveCSS("flex-direction", "row");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     if (shots) await page.screenshot({ path: path.join(shots, "CodePal-compact.png") });
+    const projectSelect = page.getByRole("combobox", { name: /Filter by project|按项目筛选/ });
+    await expect(projectSelect).toHaveValue("");
+    await projectSelect.selectOption({ label: "Desktop" });
+    const board = page.locator(".session-board");
+    await page.getByRole("button", { name: /^(Board|看板)$/ }).click();
+    await expect(board.locator(".session-board__card")).toHaveCount(2);
+    const boardProblem = board.getByRole("button", { name: "Build release package" });
+    await expect(boardProblem).toBeInViewport({ ratio: 1 });
+    await boardProblem.click();
+    const details = page.locator(".board-detail");
+    await expect(details).toBeVisible();
+    await expect(details).toContainText("Build release package");
+    await expect(details.locator(".session-briefing__action")).toContainText(/last error|最后一条错误/);
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+    await expect(boardProblem).toBeFocused();
+    await expect(projectSelect).toHaveValue("/demo/Desktop");
+    await projectSelect.selectOption("");
+    await page.getByRole("button", { name: /^(Running 2|运行中 2)/ }).click();
+    await expect(board.locator(".session-board__lane")).toHaveCount(1);
+    await expect(board.locator(".session-board__card--running")).toHaveCount(2);
+    await expect(board).toContainText("Update checkout flow");
+    await expect(board).toContainText("Run API integration tests");
+    await search.fill("API");
+    await expect(board.locator(".session-board__card")).toHaveCount(1);
+    await expect(board).toContainText("Run API integration tests");
+    await search.fill("no matching title");
+    await expect(page.getByText(/No matching sessions|没有匹配的会话/)).toBeVisible();
+    await search.fill("");
+    await attention.click();
+    await expect(board.locator(".session-board__lane--attention .session-board__card")).toHaveCount(4);
+    expect(await board.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     for (const label of [/Analytics|分析/, /Work Review|工作回顾|工作复盘/, /^Quotas$|^订阅额度$/]) {
       const link = nav.getByRole("button", { name: label });
       await link.click();
@@ -98,7 +143,7 @@ test("filters sessions and keeps navigation usable in a compact window", async (
     await page.reload();
     await expect(page.getByRole("heading", { name: "Session overview" })).toBeVisible();
     await expect(page.locator(".workspace-shell")).toHaveAttribute("data-theme", "paper-ops");
-    await expect(page.getByRole("button", { name: /Needs attention 2/ })).toBeInViewport();
+    await expect(page.getByRole("button", { name: /Needs attention 4/ })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     if (shots) await page.screenshot({ path: path.join(shots, "CodePal-compact-light.png") });
   } finally {

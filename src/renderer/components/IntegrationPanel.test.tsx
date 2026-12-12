@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { IntegrationDiagnostics } from "../../shared/integrationTypes";
 import { I18nProvider } from "../i18n";
-import { IntegrationPanel } from "./IntegrationPanel";
+import { IntegrationPanel, needsIntegrationRepair } from "./IntegrationPanel";
 
 const baseRuntime = {
   packaged: false,
@@ -296,6 +296,25 @@ describe("IntegrationPanel", () => {
     );
 
     expect(html).toContain("Listener unavailable");
+  });
+
+  it("separates optional setup from repairs, including Codex log-only monitoring", () => {
+    const agent = diagnostics.agents[2];
+    expect(needsIntegrationRepair({ ...agent, health: "active", hookInstalled: false })).toBe(false);
+    expect(needsIntegrationRepair({ ...agent, health: "not_configured" })).toBe(false);
+    expect(needsIntegrationRepair({ ...agent, health: "repair_needed" })).toBe(true);
+    expect(needsIntegrationRepair({ ...agent, health: "legacy_path" })).toBe(true);
+    const html = renderToStaticMarkup(
+      <I18nProvider locale="zh-CN">
+        <IntegrationPanel diagnostics={{ ...diagnostics, agents: [diagnostics.agents[1]] }}
+          loading={false} installingAgentId={null} feedbackMessage={null} errorMessage={null}
+          onRefresh={vi.fn()} onInstall={vi.fn()} onRestore={vi.fn()} />
+      </I18nProvider>,
+    );
+    expect(html).toContain("尚未配置接入");
+    expect(html).not.toContain("当前接入均已就绪");
+    expect(html).toContain(">启用<");
+    expect(html.match(/class="integration-panel__metric-value">0</g)).toHaveLength(2);
   });
 
   it("shows a compact all-good message when no agents need attention", () => {

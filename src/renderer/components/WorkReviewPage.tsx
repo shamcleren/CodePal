@@ -249,7 +249,10 @@ function EntryList({
                   {visibleItems.map((entry) => (
                     <li key={entry.id} className="work-review__item">
                       <div className="work-review__item-main">
-                        <span className="work-review__item-title">{entry.title}</span>
+                        <div className="work-review__item-head">
+                          <span className="work-review__item-title">{entry.title}</span>
+                          <span className={`state state-${entry.status}`}>{t(`session.state.${entry.status}`)}</span>
+                        </div>
                         {entry.detail ? (
                           <span className="work-review__item-detail">{entry.detail}</span>
                         ) : null}
@@ -260,11 +263,14 @@ function EntryList({
                         {entry.availability === "history" ? (
                           <span>{t("workReview.availability.history")}</span>
                         ) : null}
-                        {entry.latestRunningDurationLabel ? (
+                        {entry.latestRunningDurationLabel && entry.latestRunningDurationLabel !== entry.sessionDurationLabel ? (
                           <span>{t("workReview.duration.latestRunning", { duration: entry.latestRunningDurationLabel })}</span>
                         ) : null}
                         {entry.sessionDurationLabel ? (
-                          <span>{t("workReview.duration.session", { duration: entry.sessionDurationLabel })}</span>
+                          <span title={entry.latestRunningDurationLabel === entry.sessionDurationLabel
+                            ? t("workReview.duration.latestRunning", { duration: entry.latestRunningDurationLabel }) : undefined}>
+                            {t("workReview.duration.session", { duration: entry.sessionDurationLabel })}
+                          </span>
                         ) : null}
                         {onFocusSession && entry.availability === "current" ? (
                           <button

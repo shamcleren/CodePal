@@ -4,6 +4,11 @@ import { describe, expect, it } from "vitest";
 
 const stylesPath = path.resolve(process.cwd(), "src/renderer/styles.css");
 
+function workspaceStyles() {
+  return ["styles.css", "workspace.css", "components/SessionWorkspace.css", "components/CommandPalette.css"]
+    .map((file) => fs.readFileSync(path.resolve(path.dirname(stylesPath), file), "utf8")).join("\n");
+}
+
 function cssBlock(css: string, selector: string): string {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp(`${escapedSelector}\\s*\\{[^}]*\\}`).exec(css);
@@ -339,7 +344,7 @@ describe("renderer layout styles", () => {
   });
 
   it("keeps component styles on semantic theme tokens instead of raw colors", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = workspaceStyles();
     const rawColorLines = componentCss(css)
       .split("\n")
       .filter((line) => !line.includes("white-space"))
@@ -352,7 +357,7 @@ describe("renderer layout styles", () => {
   });
 
   it("does not reference undefined css variables", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = workspaceStyles();
     const definitions = new Set(
       Array.from(css.matchAll(/--([a-z0-9-]+)\s*:/g), (match) => match[1]),
     );

@@ -1,78 +1,17 @@
-import { forwardRef, memo, useState } from "react";
-import antigravityAppIcon from "../assets/antigravity-app-icon.png?no-inline";
-import claudeAppIcon from "../assets/claude-app-icon.png";
-import codebuddyAppIcon from "../assets/codebuddy-app-icon.png";
-import codexAppIcon from "../assets/codex-app-icon.png";
-import cursorAppIcon from "../assets/cursor-app-icon.png";
-import jetbrainsAppIcon from "../assets/jetbrains-app-icon.png";
-import pycharmAppIcon from "../assets/pycharm-app-icon.png";
+import { forwardRef, memo, useMemo, useState } from "react";
 import { formatSessionDuration } from "../../shared/sessionTiming";
 import { computeRunningHeartbeat, countSessionSubagents } from "../../shared/sessionObservation";
 import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import type { SessionDiagnostic } from "../../shared/sessionDiagnostics";
-import type { WorkItem } from "../../shared/workItems";
+import type { SessionAttentionReason } from "../../shared/sessionAttention";
+import { describeAttention } from "../attentionLabels";
+import { GitBranch, SessionJump, SessionContext } from "./SessionIndicators";
+import { ToolGlyph } from "./ToolGlyph";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
 import { toolDisplay } from "../agentDisplay";
 import { formatUsageCost } from "../usageFormat";
 import { SessionHistoryTimeline } from "./SessionHistoryTimeline";
-
-function ToolGlyph({ tool }: { tool: string }) {
-  if (tool === "antigravity") {
-    return <img src={antigravityAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />;
-  }
-
-  if (tool === "codex") {
-    return (
-      <img src={codexAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />
-    );
-  }
-
-  if (tool === "claude" || tool === "qoder" || tool === "qwen" || tool === "factory") {
-    return (
-      <img src={claudeAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />
-    );
-  }
-
-  if (tool === "cursor") {
-    return (
-      <img src={cursorAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />
-    );
-  }
-
-  if (tool === "codebuddy") {
-    return (
-      <img src={codebuddyAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />
-    );
-  }
-
-  if (tool === "goland" || tool === "jetbrains") {
-    return (
-      <img src={jetbrainsAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />
-    );
-  }
-
-  if (tool === "pycharm") {
-    return (
-      <img src={pycharmAppIcon} alt="" aria-hidden="true" className="tool-icon__img" />
-    );
-  }
-
-  return (
-    <span className="tool-icon__fallback" aria-hidden="true">
-      {tool.slice(0, 2).toUpperCase()}
-    </span>
-  );
-}
-
-function attentionReason(item: WorkItem, session: MonitorSessionRow, { locale, t }: ReturnType<typeof useI18n>): string {
-  if (item.state === "failed") return t("dashboard.reason.failed");
-  if (item.state === "needs_follow_up") {
-    return t("dashboard.reason.quiet", { duration: formatSessionDuration(item.durationMs, locale) });
-  }
-  if (session.externalApproval) return session.externalApproval.title.trim() || t("dashboard.reason.approval");
-  return session.pendingActions?.[0]?.title.trim() || t(session.pendingCount ? "dashboard.reason.pending" : "dashboard.reason.waiting");
-}
 
 function normalizeComparableText(text: string): string {
   return text
@@ -85,13 +24,15 @@ function normalizeComparableText(text: string): string {
 type SessionRowProps = {
   session: MonitorSessionRow;
   projectLabel?: string;
-  attentionItem?: WorkItem;
+  durationLabel?: string;
+  attentionReasons?: SessionAttentionReason[];
+  showBranch?: boolean;
   diagnostics?: SessionDiagnostic[];
   gitStatus?: ProjectGitStatus;
   historyVersion?: number;
   expanded: boolean;
   defaultShowRawLog?: boolean;
-  deemphasized: boolean;
+  deemphasized?: boolean;
   contextPercent?: number;
   now?: number;
   onToggleExpanded: (sessionId: string) => void;
@@ -121,17 +62,12 @@ function formatDiagnosticPill(
   }
 }
 
-function contextPercentTone(percent: number): "normal" | "notice" | "warning" | "danger" {
-  if (percent >= 95) return "danger";
-  if (percent >= 85) return "warning";
-  if (percent >= 70) return "notice";
-  return "normal";
-}
-
 export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function SessionRow({
   session,
   projectLabel,
-  attentionItem,
+  durationLabel = session.durationLabel,
+  attentionReasons,
+  showBranch = true,
   diagnostics,
   gitStatus,
   historyVersion = 0,
@@ -151,41 +87,22 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   const i18n = useI18n();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [jumping, setJumping] = useState(false);
-  const [jumpFailed, setJumpFailed] = useState(false);
   const meta = toolDisplay(session.tool);
   const stateLabel = i18n.t(`session.state.${session.status}`);
-  const reason = attentionItem ? attentionReason(attentionItem, session, i18n) : undefined;
-  const showCollapsedSummary =
-    normalizeComparableText(session.collapsedSummary) !== normalizeComparableText(session.titleLabel);
+  const primary = attentionReasons?.[0];
+  const reason = primary && (primary.kind === "waiting" || primary.kind === "failed" || primary.kind === "needs_follow_up")
+    ? describeAttention(primary, session, i18n, now ?? Date.now()).reason : undefined;
+  // A restored row can use the first prompt as its heading and the saved title as its subtitle.
+  // Keep that identity visible when the briefing replaces the live message preview.
+  const summary = normalizeComparableText(session.collapsedSummary);
+  const showSummary = Boolean(summary) && summary !== normalizeComparableText(session.titleLabel)
+    && (!expanded || [session.title, session.task].some((value) => value && summary === normalizeComparableText(value)));
   const visibleDiagnostics = (diagnostics ?? [])
     .map((diag) => ({ diag, label: formatDiagnosticPill(diag, i18n) }))
     .filter((entry): entry is { diag: SessionDiagnostic; label: string } => Boolean(entry.label))
     .slice(0, 2);
-  const subagentCount = countSessionSubagents(session.activityItems);
+  const subagentCount = useMemo(() => countSessionSubagents(session.activityItems), [session.activityItems]);
   const heartbeat = computeRunningHeartbeat(session, now ?? Date.now());
-  const canQuickJump =
-    session.capabilities?.jump.support === "supported" ||
-    session.capabilities?.jump.support === "best_effort";
-
-  async function handleQuickJump() {
-    if (jumping) return;
-    setJumping(true);
-    setJumpFailed(false);
-    try {
-      const result = await window.codepal.executeSessionAction(session.id, "jump");
-      if (!result?.ok) {
-        setJumpFailed(true);
-        window.setTimeout(() => setJumpFailed(false), 2500);
-      }
-    } catch {
-      setJumpFailed(true);
-      window.setTimeout(() => setJumpFailed(false), 2500);
-    } finally {
-      setJumping(false);
-    }
-  }
-
   async function handleConfirmDelete() {
     if (deleting) return;
     setDeleting(true);
@@ -200,6 +117,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   return (
     <article
       ref={ref}
+      data-attention={attentionReasons?.length ? true : undefined}
       className={`session-row session-row--${session.status} ${expanded ? "session-row--expanded" : ""} ${
         deemphasized ? "session-row--backgrounded" : ""
       }`}
@@ -232,19 +150,11 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
                 <span className={`tool-name tool-name--${meta.key}`}>{meta.label}</span>
               )}
               {projectLabel && <span className="session-row__project-name">{projectLabel}</span>}
-              {gitStatus?.isGitRepo && gitStatus.branch ? (
-                <span
-                  className={`session-row__branch ${gitStatus.dirtyCount > 0 ? "session-row__branch--dirty" : ""}`}
-                  title={[
-                    gitStatus.isWorktree ? `worktree: ${gitStatus.branch}` : `branch: ${gitStatus.branch}`,
-                    gitStatus.dirtyCount > 0 ? `${gitStatus.dirtyCount} uncommitted changes` : undefined,
-                  ].filter(Boolean).join(" · ")}
-                >
-                  {gitStatus.branch}
-                </span>
-              ) : null}
-              {reason ? <span className={`session-row__reason session-row__reason--${attentionItem?.state}`}>{reason}</span> : showCollapsedSummary ? (
-                <span className="session-row__summary-text">{session.collapsedSummary}</span>
+              {showBranch && <GitBranch status={gitStatus} />}
+              {!expanded && reason && (!showSummary || session.externalApproval || session.pendingCount || primary?.kind === "needs_follow_up") ? (
+                <span className={`session-row__reason session-row__reason--${primary?.kind}`} title={reason}>{reason}</span>
+              ) : showSummary ? (
+                <span className="session-row__summary-text" title={session.collapsedSummary}>{session.collapsedSummary}</span>
               ) : null}
               {session.pendingCount > 0 ? (
                 <span className="session-row__pending">
@@ -265,7 +175,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
                   {i18n.t("session.observe.subagents", { count: subagentCount })}
                 </span>
               ) : null}
-              {heartbeat?.isStalled ? (
+              {heartbeat?.isStalled && primary?.kind !== "needs_follow_up" ? (
                 <span className="session-row__stall-pill">
                   {i18n.t("session.observe.quietStall", {
                     duration: formatSessionDuration(heartbeat.quietMs, i18n.locale),
@@ -279,19 +189,9 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
               <span className={`state state-${session.status}`}>{stateLabel}</span>
               <span className="session-row__time">{session.updatedLabel}</span>
             </span>
-            {(session.durationLabel || typeof contextPercent === "number") && <span className="session-row__stats">
-              {session.durationLabel && <span className="session-row__meta-item">{session.durationLabel}</span>}
-              {typeof contextPercent === "number" ? (
-                <span
-                  className={[
-                    "session-row__meta-item",
-                    "session-row__meta-item--context",
-                    `session-row__meta-item--context-${contextPercentTone(contextPercent)}`,
-                  ].join(" ")}
-                >
-                  {i18n.t("session.meta.context", { percent: contextPercent })}
-                </span>
-              ) : null}
+            {(durationLabel || typeof contextPercent === "number") && <span className="session-row__stats">
+              {durationLabel && <span className="session-row__meta-item">{durationLabel}</span>}
+              <SessionContext percent={contextPercent} />
             </span>}
           </span>
         </span>
@@ -317,29 +217,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
         </div>
       ) : (
         <>
-          {canQuickJump ? (
-            <button
-              type="button"
-              className={`session-row__quick-jump${
-                session.status === "running" || session.status === "waiting" || session.status === "error"
-                  ? " session-row__quick-jump--active"
-                  : ""
-              }${jumpFailed ? " session-row__quick-jump--error" : ""}`}
-              title={
-                jumpFailed
-                  ? i18n.t("actionBar.error")
-                  : i18n.t("session.observe.quickJump", { tool: meta.label })
-              }
-              aria-label={i18n.t("session.observe.quickJump", { tool: meta.label })}
-              disabled={jumping}
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleQuickJump();
-              }}
-            >
-              {jumpFailed ? "!" : "↗"}
-            </button>
-          ) : null}
+          <SessionJump session={session} />
           <button
             type="button"
             className="session-row__delete-trigger"
@@ -357,6 +235,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
         <SessionHistoryTimeline
           key={`${session.id}:${historyVersion}`}
           session={session}
+          attentionReasons={attentionReasons}
           contextPercent={contextPercent}
           gitBranch={gitStatus?.branch}
           gitDirtyFiles={gitStatus?.dirtyFiles}

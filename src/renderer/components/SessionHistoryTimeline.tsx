@@ -4,13 +4,13 @@ import type { ActivityItem } from "../../shared/sessionTypes";
 import type { PendingAction } from "../../shared/sessionTypes";
 import { canUseSessionReply } from "../../shared/sessionTypes";
 import { buildCrossAgentHandoffPack } from "../../shared/handoffPack";
-import { buildSessionBriefing } from "../../shared/sessionBriefing";
-import { formatSessionDuration } from "../../shared/sessionTiming";
-import type { ModelPricing, SessionTokenUsageResult, UsageContext } from "../../shared/usageTypes";
+import { mergeBriefingItems } from "../../shared/sessionBriefing";
+import type { SessionAttentionReason } from "../../shared/sessionAttention";
+import { SessionFooterUsageStats, summarizeSessionFooterUsage } from "./SessionFooterUsage";
+import { SessionBriefingPanel } from "./SessionBriefingPanel";
+import type { SessionTokenUsageResult } from "../../shared/usageTypes";
 import { toolDisplay } from "../agentDisplay";
 import { useI18n } from "../i18n";
-import { estimateTokenCost, formatUsageCost, formatUsageTokens, selectUsageCost } from "../usageFormat";
-import type { UsageCostKind } from "../usageFormat";
 import type { MonitorSessionRow, TimelineItem } from "../monitorSession";
 import { HoverDetails } from "./HoverDetails";
 import { SessionMessageInput } from "./SessionMessageInput";
@@ -33,17 +33,6 @@ const LOW_VALUE_LIFECYCLE_BODIES = new Set([
   "Context compacted",
   "Turn aborted",
 ]);
-export type SessionFooterUsageSummary = {
-  requestCount: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheTokens: number;
-  context?: UsageContext;
-  cost: number | null;
-  costKind?: UsageCostKind;
-  costCurrency?: string;
-};
-
 function normalizeComparableText(text: string): string {
   return text
     .replace(/^(Agent|User|Assistant)\s*:\s*/i, "")
@@ -67,245 +56,6 @@ function appendUniqueHistoryItems(current: ActivityItem[], next: ActivityItem[])
     merged.push(item);
   }
   return merged;
-}
-
-function estimatePersistedUsageCost(
-  persisted: SessionTokenUsageResult["persisted"],
-  pricing: ModelPricing[],
-): number | null {
-  let total = 0;
-  let matched = false;
-
-  for (const row of persisted) {
-    const cost = row.estimatedCost ?? estimateTokenCost(
-      {
-        agent: row.agent,
-        model: row.model,
-        inputTokens: row.inputTokens,
-        outputTokens: row.outputTokens,
-        cacheReadTokens: row.cacheReadTokens,
-        cacheCreationTokens: row.cacheCreationTokens,
-      },
-      pricing,
-      { allowModelFallback: false },
-    );
-    if (cost === undefined) continue;
-    matched = true;
-    total += cost;
-  }
-
-  return matched ? total : null;
-}
-
-function normalizeFooterContext(
-  context: UsageContext | undefined,
-): SessionFooterUsageSummary["context"] | undefined {
-  if (!context) return undefined;
-  const derivedPercent =
-    typeof context.percent === "number"
-      ? context.percent
-      : typeof context.used === "number" && typeof context.max === "number" && context.max > 0
-        ? (context.used / context.max) * 100
-        : undefined;
-  const hasUsed = typeof context.used === "number" && Number.isFinite(context.used);
-  const hasMax = typeof context.max === "number" && Number.isFinite(context.max);
-  if (typeof derivedPercent !== "number" || !Number.isFinite(derivedPercent)) {
-    if (!hasUsed && !hasMax) {
-      return undefined;
-    }
-    return context;
-  }
-
-  return {
-    ...context,
-    percent: Math.max(0, Math.round(derivedPercent)),
-  };
-}
-
-function contextValue(context: UsageContext | undefined, locale: string): string {
-  if (!context) {
-    return "";
-  }
-  if (typeof context.percent === "number" && Number.isFinite(context.percent)) {
-    return `${context.percent}%`;
-  }
-  if (typeof context.used === "number" && Number.isFinite(context.used)) {
-    return formatUsageTokens(context.used, locale);
-  }
-  if (typeof context.max === "number" && Number.isFinite(context.max)) {
-    return formatUsageTokens(context.max, locale);
-  }
-  return "";
-}
-
-function contextToneFromUsage(context: UsageContext | undefined): "normal" | "notice" | "warning" | "danger" | undefined {
-  if (typeof context?.percent !== "number" || !Number.isFinite(context.percent)) {
-    return undefined;
-  }
-  return contextTone(context.percent);
-}
-
-function contextTone(percent: number): "normal" | "notice" | "warning" | "danger" {
-  if (percent >= 95) return "danger";
-  if (percent >= 85) return "warning";
-  if (percent >= 70) return "notice";
-  return "normal";
-}
-
-export function summarizeSessionFooterUsage(
-  usage: SessionTokenUsageResult | null | undefined,
-): SessionFooterUsageSummary | null {
-  if (!usage) return null;
-
-  let requestCount = 0;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cacheTokens = 0;
-
-  for (const row of usage.persisted) {
-    requestCount += row.requestCount;
-    inputTokens += row.inputTokens;
-    outputTokens += row.outputTokens;
-    cacheTokens += row.cacheReadTokens + row.cacheCreationTokens;
-  }
-
-  if (usage.live?.tokens) {
-    const live = usage.live.tokens;
-    if (typeof live.input === "number") {
-      inputTokens = Math.max(inputTokens, live.input);
-    }
-    if (typeof live.output === "number") {
-      outputTokens = Math.max(outputTokens, live.output);
-    }
-    if (typeof live.cachedInput === "number") {
-      cacheTokens = Math.max(cacheTokens, live.cachedInput);
-    }
-
-    const liveTotal =
-      live.total ??
-      (live.input ?? 0) +
-        (live.output ?? 0) +
-        (live.cachedInput ?? 0) +
-        (live.reasoningOutput ?? 0);
-    if (requestCount === 0 && liveTotal > 0) {
-      requestCount = 1;
-    }
-  }
-
-  const liveCost = selectUsageCost(usage.live?.cost);
-  const persistedCost = estimatePersistedUsageCost(usage.persisted, usage.pricing);
-  const cost = liveCost?.amount ?? persistedCost;
-  const context = normalizeFooterContext(usage.live?.context);
-
-  if (
-    requestCount === 0 &&
-    inputTokens === 0 &&
-    outputTokens === 0 &&
-    cacheTokens === 0 &&
-    !context &&
-    cost === null
-  ) {
-    return null;
-  }
-
-  return {
-    requestCount,
-    inputTokens,
-    outputTokens,
-    cacheTokens,
-    ...(context ? { context } : {}),
-    cost,
-    ...(liveCost
-      ? {
-          costKind: liveCost.kind,
-          ...(liveCost.currency ? { costCurrency: liveCost.currency } : {}),
-        }
-      : persistedCost !== null
-        ? { costKind: "estimated" as const, costCurrency: "USD" }
-        : {}),
-  };
-}
-
-function SessionFooterUsageStats({
-  summary,
-}: {
-  summary: SessionFooterUsageSummary;
-}) {
-  const i18n = useI18n();
-  const contextTitle =
-    typeof summary.context?.used === "number" && typeof summary.context.max === "number"
-      ? `${formatUsageTokens(summary.context.used, i18n.locale)} / ${formatUsageTokens(summary.context.max, i18n.locale)}`
-      : undefined;
-  const stats = [
-    {
-      key: "requests",
-      label: i18n.t("session.footer.usage.requests"),
-      value: summary.requestCount.toLocaleString(),
-      show: summary.requestCount > 0,
-    },
-    {
-      key: "input",
-      label: i18n.t("session.footer.usage.input"),
-      value: formatUsageTokens(summary.inputTokens, i18n.locale),
-      show: summary.inputTokens > 0,
-    },
-    {
-      key: "output",
-      label: i18n.t("session.footer.usage.output"),
-      value: formatUsageTokens(summary.outputTokens, i18n.locale),
-      show: summary.outputTokens > 0,
-    },
-    {
-      key: "cache",
-      label: i18n.t("session.footer.usage.cache"),
-      value: formatUsageTokens(summary.cacheTokens, i18n.locale),
-      show: summary.cacheTokens > 0,
-    },
-    {
-      key: "context",
-      label: i18n.t("session.footer.usage.context"),
-      value: contextValue(summary.context, i18n.locale),
-      show: Boolean(summary.context),
-      tone: contextToneFromUsage(summary.context),
-      title: contextTitle,
-    },
-    {
-      key: "cost",
-      label:
-        summary.costKind === "estimated"
-          ? i18n.t("tokenStats.estimatedCost")
-          : i18n.t("session.footer.usage.cost"),
-      value:
-        summary.cost === null
-          ? ""
-          : formatUsageCost(summary.cost, {
-              currency: summary.costCurrency ?? (summary.costKind === "estimated" ? "USD" : undefined),
-              locale: i18n.locale,
-            }),
-      show: summary.cost !== null,
-    },
-  ].filter((item) => item.show);
-
-  if (stats.length === 0) return null;
-
-  return (
-    <div className="session-row__footer-usage" aria-label={i18n.t("session.footer.usage.label")}>
-      {stats.map((item) => (
-        <span
-          key={item.key}
-          title={item.title}
-          className={[
-            "session-row__footer-stat",
-            `session-row__footer-stat--${item.key}`,
-            item.tone ? `session-row__footer-stat--context-${item.tone}` : "",
-          ].filter(Boolean).join(" ")}
-        >
-          <span className="session-row__footer-stat-label">{item.label}</span>
-          <span className="session-row__footer-stat-value">{item.value}</span>
-        </span>
-      ))}
-    </div>
-  );
 }
 
 function shouldHideLowValueLifecycleItem(item: Pick<ActivityItem, "kind" | "source" | "body">): boolean {
@@ -620,7 +370,8 @@ export function buildSessionSummaryText(
 ): string {
   const pendingActionCount = session.pendingActions?.length ?? 0;
   const pendingCount = pendingActionCount > 0 ? pendingActionCount : session.pendingCount;
-  const messageItems = items.filter((item) => item.kind === "message");
+  const messageItems = items.filter((item) => item.kind === "message" && (item.source === "user" || item.source === "assistant"))
+    .sort((a, b) => a.timestamp - b.timestamp);
   const selectedMessageItems = messageItems.slice(-SUMMARY_MESSAGE_LIMIT);
   const messageLines = selectedMessageItems
     .map((item) => {
@@ -677,6 +428,7 @@ export function buildSessionSummaryText(
 
 export type SessionHistoryTimelineProps = {
   session: MonitorSessionRow;
+  attentionReasons?: SessionAttentionReason[];
   contextPercent?: number;
   gitBranch?: string;
   gitDirtyFiles?: string[];
@@ -687,6 +439,7 @@ export type SessionHistoryTimelineProps = {
 
 export function SessionHistoryTimeline({
   session,
+  attentionReasons,
   contextPercent,
   gitBranch,
   gitDirtyFiles,
@@ -712,7 +465,7 @@ export function SessionHistoryTimeline({
   const [handoffCopied, setHandoffCopied] = useState(false);
   const [showRawLog, setShowRawLog] = useState(defaultShowRawLog);
   const [jumpError, setJumpError] = useState<string | null>(null);
-  const jumpErrorTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
+  const jumpErrorTimerRef = useRef<number | null>(null);
   const [localUserMessages, setLocalUserMessages] = useState<ActivityItem[]>([]);
   const [tokenUsage, setTokenUsage] = useState<SessionTokenUsageResult | null>(null);
 
@@ -744,7 +497,7 @@ export function SessionHistoryTimeline({
   const hasRenderablePrimaryContent = mergedItems.some(
     (item) => item.kind === "message" || item.kind === "tool",
   );
-  const showLoadingPanel = session.status === "running" && !hasRenderablePrimaryContent;
+  const showLoadingPanel = session.status === "running" && !hasRenderablePrimaryContent && !attentionReasons?.length;
   const historyStatus = mergeHistoryStatusState({
     historyError,
     historyLoading,
@@ -964,11 +717,6 @@ export function SessionHistoryTimeline({
       };
     }
 
-    if (!showRawLog) {
-      lastExpandedRef.current = expanded;
-      return;
-    }
-
     const justOpened = !lastExpandedRef.current;
     if (justOpened || shouldStickToBottomRef.current) {
       const pinToBottom = () => {
@@ -1012,13 +760,9 @@ export function SessionHistoryTimeline({
     };
   }, [expanded, showRawLog, session.id]);
 
-  const rawItemsForBriefing = useMemo(
-    () => (persistedItems.length > 0 ? persistedItems : (session.activityItems ?? [])),
-    [persistedItems, session.activityItems],
-  );
-  const briefing = useMemo(
-    () => buildSessionBriefing(session, rawItemsForBriefing),
-    [session, rawItemsForBriefing],
+  const briefingItems = useMemo(
+    () => mergeBriefingItems(persistedItems, session.activityItems, localUserMessages),
+    [persistedItems, session.activityItems, localUserMessages],
   );
 
   if (!expanded) {
@@ -1089,10 +833,9 @@ export function SessionHistoryTimeline({
   }
 
   async function copyHandoffPack() {
-    const rawItems = persistedItems.length > 0 ? persistedItems : (session.activityItems ?? []);
     const handoff = buildCrossAgentHandoffPack({
       session,
-      items: rawItems,
+      items: briefingItems,
       branch: gitBranch,
       gitDirtyFiles,
       contextPercent,
@@ -1113,15 +856,11 @@ export function SessionHistoryTimeline({
     historyError === null;
   const footerUsageSummary = summarizeSessionFooterUsage(tokenUsage);
   const toolMeta = toolDisplay(session.tool);
-  const showObjective =
-    Boolean(briefing.objective) &&
-    normalizeComparableText(briefing.objective!) !== normalizeComparableText(session.titleLabel);
-
   const footer = (
     <div className="session-row__footer">
       <div className="session-row__footer-meta">
         <span className="session-row__footer-chip">
-          {i18n.t("session.footer.items", { count: mergedItems.length })}
+          {i18n.t(mergedItems.length === 1 ? "session.footer.item" : "session.footer.items", { count: mergedItems.length })}
         </span>
         {session.pendingCount > 0 ? (
           <span className="session-row__footer-chip session-row__footer-chip--pending">
@@ -1143,6 +882,7 @@ export function SessionHistoryTimeline({
         <button
           type="button"
           className="session-row__footer-button"
+          title={i18n.t("session.footer.copyHint", { count: SUMMARY_MESSAGE_LIMIT })}
           onClick={() => {
             void copySummary();
           }}
@@ -1214,116 +954,14 @@ export function SessionHistoryTimeline({
         </div>
       ) : null}
       {!showLoadingPanel ? (
-        <div className="session-briefing">
-          {showObjective ? (
-            <div className="session-briefing__block">
-              <div className="session-briefing__label">{i18n.t("session.briefing.objective")}</div>
-              <p className="session-briefing__text">{briefing.objective}</p>
-            </div>
-          ) : null}
-
-          {briefing.latestOutcome ? (
-            <div className={`session-briefing__block session-briefing__block--${briefing.latestOutcomeTone}`}>
-              <div className="session-briefing__label">{i18n.t("session.briefing.latestOutcome")}</div>
-              <p className="session-briefing__text">{briefing.latestOutcome}</p>
-            </div>
-          ) : null}
-
-          {briefing.subagentTimeline.length > 0 ? (
-            <section className="subagent-timeline" aria-label={i18n.t("session.briefing.multiAgentTitle", { count: briefing.subagentTimeline.length })}>
-              <div className="subagent-timeline__header">
-                <span className="session-briefing__label">
-                  {i18n.t("session.briefing.multiAgentTitle", { count: briefing.subagentTimeline.length })}
-                </span>
-              </div>
-              <ol className="subagent-timeline__list">
-                {briefing.subagentTimeline.map((entry) => (
-                  <li key={entry.id} className={`subagent-timeline__item subagent-timeline__item--${entry.status}`}>
-                    <span className="subagent-timeline__dot" aria-hidden="true" />
-                    <div className="subagent-timeline__card">
-                      <div className="subagent-timeline__meta">
-                        <span className="subagent-timeline__role">{entry.agentLabel}</span>
-                        {entry.model ? <span className="subagent-timeline__chip">{entry.model}</span> : null}
-                        <span className={`subagent-timeline__status subagent-timeline__status--${entry.status}`}>
-                          {i18n.t(`session.state.${entry.status}`)}
-                        </span>
-                        {typeof entry.durationMs === "number" && entry.durationMs >= 1000 ? (
-                          <span className="subagent-timeline__stat">
-                            {formatSessionDuration(entry.durationMs, i18n.locale)}
-                          </span>
-                        ) : null}
-                        {typeof entry.toolCallCount === "number" && entry.toolCallCount > 0 ? (
-                          <span className="subagent-timeline__stat">
-                            {i18n.t("session.briefing.subagentTools", { count: entry.toolCallCount })}
-                          </span>
-                        ) : null}
-                      </div>
-                      {entry.question ? (
-                        <div className="subagent-timeline__pair">
-                          <span className="subagent-timeline__tag subagent-timeline__tag--q">{i18n.t("session.briefing.question")}</span>
-                          <p className="subagent-timeline__body">{entry.question}</p>
-                        </div>
-                      ) : null}
-                      <div className="subagent-timeline__pair">
-                        <span className="subagent-timeline__tag subagent-timeline__tag--a">{i18n.t("session.briefing.result")}</span>
-                        <p className="subagent-timeline__body">
-                          {entry.result ?? i18n.t("session.briefing.pendingResult")}
-                        </p>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          ) : null}
-
-          {briefing.toolSummary.callCount > 0 ? (
-            <div className="session-briefing__tools">
-              <span>
-                {i18n.t("session.briefing.toolsSummary", {
-                  calls: briefing.toolSummary.callCount,
-                  unique: briefing.toolSummary.uniqueTools,
-                })}
-              </span>
-              {briefing.toolSummary.errorCount > 0 ? (
-                <span className="session-briefing__tools-err">
-                  {i18n.t("session.briefing.toolsErrors", { errors: briefing.toolSummary.errorCount })}
-                </span>
-              ) : null}
-              {briefing.toolSummary.recentTools.length > 0 ? (
-                <span className="session-briefing__tools-names">
-                  {briefing.toolSummary.recentTools.join(" · ")}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          {!showObjective && !briefing.latestOutcome && briefing.subagentTimeline.length === 0 && !historyLoading ? (
-            <p className="session-briefing__empty">{i18n.t("session.briefing.empty")}</p>
-          ) : null}
-
-          {mergedItems.length > 0 ? (
-            <div className="session-briefing__raw-toggle-row">
-              <button
-                type="button"
-                className="session-briefing__raw-toggle"
-                aria-expanded={showRawLog}
-                onClick={() => {
-                  setShowRawLog((open) => {
-                    if (!open) {
-                      shouldStickToBottomRef.current = true;
-                    }
-                    return !open;
-                  });
-                }}
-              >
-                {showRawLog
-                  ? i18n.t("session.briefing.hideRawLog")
-                  : i18n.t("session.briefing.showRawLog", { count: mergedItems.length })}
-              </button>
-            </div>
-          ) : null}
-        </div>
+        <SessionBriefingPanel
+          session={session} items={briefingItems} reasons={attentionReasons} loading={historyLoading}
+          logCount={mergedItems.length} showRawLog={showRawLog}
+          onToggle={() => {
+            if (!showRawLog) shouldStickToBottomRef.current = true;
+            setShowRawLog(!showRawLog);
+          }}
+        />
       ) : null}
       {!showLoadingPanel && showRawLog ? (
         <>

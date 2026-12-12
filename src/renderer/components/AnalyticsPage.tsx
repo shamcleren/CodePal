@@ -287,8 +287,6 @@ function AnalyticsOverviewHero({ overview }: { overview: AnalyticsOverview }) {
   const perRequestTokens = overview.requests > 0 ? overview.totalTokens / overview.requests : 0;
   const perRequestCost = overview.requests > 0 ? overview.cost / overview.requests : 0;
   const perMillionCost = overview.totalTokens > 0 ? (overview.cost / overview.totalTokens) * 1_000_000 : 0;
-  const topAgent = overview.agents[0];
-  const topModel = overview.models[0];
   const visibleSegments = overview.segments.filter((segment) => segment.tokens > 0);
   const segmentLabel = (key: AnalyticsOverviewSegmentKey) => t(OVERVIEW_SEGMENT_LABEL_KEYS[key]);
 
@@ -385,30 +383,37 @@ function AnalyticsOverviewHero({ overview }: { overview: AnalyticsOverview }) {
           </div>
         </div>
       </div>
-
-      <div className="analytics-overview__leaders">
-        <article className="analytics-page__hero-card analytics-page__hero-card--leader">
-          <div className="analytics-page__hero-label">{t("tokenStats.topAgent")}</div>
-          <div className="analytics-page__hero-value">{topAgent ? topAgent.label : "—"}</div>
-          <div className="analytics-page__hero-detail">
-            {topAgent
-              ? `${t("tokenStats.tokensValue", { value: tokens(topAgent.tokens) })} · ${t("tokenStats.overview.share", { value: formatSharePercent(topAgent.share, locale) })}`
-              : null}
-          </div>
-          <OverviewShareList rows={overview.agents} locale={locale} />
-        </article>
-        <article className="analytics-page__hero-card analytics-page__hero-card--leader">
-          <div className="analytics-page__hero-label">{t("tokenStats.topModel")}</div>
-          <div className="analytics-page__hero-value">{topModel ? topModel.label : "—"}</div>
-          <div className="analytics-page__hero-detail">
-            {topModel
-              ? `${topModel.detail} · ${t("tokenStats.overview.share", { value: formatSharePercent(topModel.share, locale) })}`
-              : null}
-          </div>
-          <OverviewShareList rows={overview.models} locale={locale} />
-        </article>
-      </div>
     </section>
+  );
+}
+
+function AnalyticsLeaders({ overview }: { overview: AnalyticsOverview }) {
+  const { locale, t } = useI18n();
+  const topAgent = overview.agents[0];
+  const topModel = overview.models[0];
+  return (
+    <div className="analytics-overview__leaders">
+      <article className="analytics-page__hero-card analytics-page__hero-card--leader">
+        <div className="analytics-page__hero-label">{t("tokenStats.topAgent")}</div>
+        <div className="analytics-page__hero-value">{topAgent ? topAgent.label : "—"}</div>
+        <div className="analytics-page__hero-detail">
+          {topAgent
+            ? `${t("tokenStats.tokensValue", { value: formatCompactCount(topAgent.tokens, locale) })} · ${t("tokenStats.overview.share", { value: formatSharePercent(topAgent.share, locale) })}`
+            : null}
+        </div>
+        <OverviewShareList rows={overview.agents} locale={locale} />
+      </article>
+      <article className="analytics-page__hero-card analytics-page__hero-card--leader">
+        <div className="analytics-page__hero-label">{t("tokenStats.topModel")}</div>
+        <div className="analytics-page__hero-value">{topModel ? topModel.label : "—"}</div>
+        <div className="analytics-page__hero-detail">
+          {topModel
+            ? `${topModel.detail} · ${t("tokenStats.overview.share", { value: formatSharePercent(topModel.share, locale) })}`
+            : null}
+        </div>
+        <OverviewShareList rows={overview.models} locale={locale} />
+      </article>
+    </div>
   );
 }
 
@@ -909,12 +914,69 @@ export function AnalyticsPage({
       {view === "sessions" ? <SessionUsageRanking key={range === "custom" ? `custom:${customStart}:${customEnd}` : range}
         start={rankRange.start} end={rankRange.end} refreshKey={rankingAsOf}
         order={rankOrder} onOrderChange={setRankOrder} onBusyChange={setRankLoading} /> : <>
+      <div className="analytics-page__filters">
+        {(availableProjects.length > 1 || projectFilter) && <select aria-label={i18n.t("tokenStats.project")} value={projectFilter ?? ""}
+          onChange={(event) => setProjectFilter(event.target.value || undefined)}>
+          <option value="">{i18n.t("tokenStats.filterAllProjects")}</option>
+          {projectFilter && !availableProjects.some((project) => project.projectPath === projectFilter) && <option value={projectFilter}>{isUnknownProjectPath(projectFilter) ? i18n.t("tokenStats.unknownProject") : projectFilter}</option>}
+          {availableProjects.map((project) => <option key={project.projectPath} value={project.projectPath}>
+            {isUnknownProjectPath(project.projectPath) ? i18n.t("tokenStats.unknownProject") : project.projectName}
+          </option>)}
+        </select>}
+        {(availableAgents.length > 1 || agentFilter) && <select aria-label={i18n.t("tokenStats.agent")} value={agentFilter ?? ""}
+          onChange={(event) => { setAgentFilter(event.target.value || undefined); setModelFilter(undefined); }}>
+          <option value="">{i18n.t("tokenStats.filterAllAgents")}</option>
+          {agentFilter && !availableAgents.includes(agentFilter) && <option value={agentFilter}>{agentLabel(agentFilter)}</option>}
+          {availableAgents.map((agent) => <option key={agent} value={agent}>{agentLabel(agent)}</option>)}
+        </select>}
+        {(availableModels.length > 1 || modelFilter) && <select aria-label={i18n.t("tokenStats.model")} value={modelFilter ?? ""}
+          onChange={(event) => setModelFilter(event.target.value || undefined)}>
+          <option value="">{i18n.t("tokenStats.filterAllModels")}</option>
+          {modelFilter && !availableModels.includes(modelFilter) && <option value={modelFilter}>{modelFilter}</option>}
+          {availableModels.map((model) => <option key={model} value={model}>{model}</option>)}
+        </select>}
+        {(projectFilter || agentFilter || modelFilter) && (
+          <button type="button" className="analytics-page__clear" onClick={() => {
+            setProjectFilter(undefined);
+            setAgentFilter(undefined);
+            setModelFilter(undefined);
+          }}>{i18n.t("dashboard.clearFilters")}</button>
+        )}
+      </div>
       {readError && <p role="status">{i18n.t("tokenStats.readError")}</p>}
       <AnalyticsOverviewHero overview={overview} />
 
       <div className="analytics-page__section analytics-page__trend-section">
         <div className="analytics-page__section-header">
-          <div className="analytics-page__section-title">{i18n.t("tokenStats.dailyTrend")}</div>
+          <div className="analytics-page__section-title">{i18n.t("tokenStats.trendTitle")}</div>
+          <div className="analytics-page__trend-controls">
+            <div className="analytics-page__segmented" aria-label="Trend metric">
+              {TREND_METRICS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={metric === value}
+                  className={`analytics-page__segment ${metric === value ? "analytics-page__segment--active" : ""}`}
+                  onClick={() => setMetric(value)}
+                >
+                  {i18n.t(`tokenStats.metric.${value}`)}
+                </button>
+              ))}
+            </div>
+            <div className="analytics-page__segmented" aria-label={i18n.t("tokenStats.trendGroup.label")}>
+              {TREND_GROUP_MODES.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={trendGroupMode === value}
+                  className={`analytics-page__segment ${trendGroupMode === value ? "analytics-page__segment--active" : ""}`}
+                  onClick={() => setTrendGroupMode(value)}
+                >
+                  {i18n.t(`tokenStats.trendGroup.${value}`)}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="analytics-page__segmented" aria-label="Trend granularity">
             {(["minute", "hour", "day"] as const).map((value) => (
               <button
@@ -928,56 +990,6 @@ export function AnalyticsPage({
               </button>
             ))}
           </div>
-        </div>
-        <div className="analytics-page__trend-controls">
-          <div className="analytics-page__segmented" aria-label="Trend metric">
-            {TREND_METRICS.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={metric === value}
-                className={`analytics-page__segment ${metric === value ? "analytics-page__segment--active" : ""}`}
-                onClick={() => setMetric(value)}
-              >
-                {i18n.t(`tokenStats.metric.${value}`)}
-              </button>
-            ))}
-          </div>
-          <div className="analytics-page__segmented" aria-label={i18n.t("tokenStats.trendGroup.label")}>
-            {TREND_GROUP_MODES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={trendGroupMode === value}
-                className={`analytics-page__segment ${trendGroupMode === value ? "analytics-page__segment--active" : ""}`}
-                onClick={() => setTrendGroupMode(value)}
-              >
-                {i18n.t(`tokenStats.trendGroup.${value}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="analytics-page__filters">
-          {(availableProjects.length > 1 || projectFilter) && <select aria-label={i18n.t("tokenStats.project")} value={projectFilter ?? ""}
-            onChange={(event) => setProjectFilter(event.target.value || undefined)}>
-            <option value="">{i18n.t("tokenStats.filterAllProjects")}</option>
-            {projectFilter && !availableProjects.some((project) => project.projectPath === projectFilter) && <option value={projectFilter}>{isUnknownProjectPath(projectFilter) ? i18n.t("tokenStats.unknownProject") : projectFilter}</option>}
-            {availableProjects.map((project) => <option key={project.projectPath} value={project.projectPath}>
-              {isUnknownProjectPath(project.projectPath) ? i18n.t("tokenStats.unknownProject") : project.projectName}
-            </option>)}
-          </select>}
-          {(availableAgents.length > 1 || agentFilter) && <select aria-label={i18n.t("tokenStats.agent")} value={agentFilter ?? ""}
-            onChange={(event) => { setAgentFilter(event.target.value || undefined); setModelFilter(undefined); }}>
-            <option value="">{i18n.t("tokenStats.filterAllAgents")}</option>
-            {agentFilter && !availableAgents.includes(agentFilter) && <option value={agentFilter}>{agentLabel(agentFilter)}</option>}
-            {availableAgents.map((agent) => <option key={agent} value={agent}>{agentLabel(agent)}</option>)}
-          </select>}
-          {(availableModels.length > 1 || modelFilter) && <select aria-label={i18n.t("tokenStats.model")} value={modelFilter ?? ""}
-            onChange={(event) => setModelFilter(event.target.value || undefined)}>
-            <option value="">{i18n.t("tokenStats.filterAllModels")}</option>
-            {modelFilter && !availableModels.includes(modelFilter) && <option value={modelFilter}>{modelFilter}</option>}
-            {availableModels.map((model) => <option key={model} value={model}>{model}</option>)}
-          </select>}
         </div>
         <AnalyticsLineChart
           points={trendData?.points ?? []}
@@ -1000,6 +1012,8 @@ export function AnalyticsPage({
           </div>
         ) : null}
       </div>
+
+      <AnalyticsLeaders overview={overview} />
 
       <div className="analytics-page__section">
         <ModelPricingTrendChart

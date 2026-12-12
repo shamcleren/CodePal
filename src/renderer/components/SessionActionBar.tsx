@@ -88,17 +88,18 @@ export function SessionActionBar({
         <button
           type="button"
           className="session-action-bar__btn"
-          title={toolLabel ? `${i18n.t("actionBar.jump")} · ${toolLabel}` : i18n.t("actionBar.jump")}
+          title={toolLabel
+            ? i18n.t(caps.jump.support === "best_effort" ? "session.observe.tryJump" : "session.observe.quickJump", { tool: toolLabel })
+            : i18n.t("actionBar.jump")}
           onClick={() => void executeAction("jump")}
           disabled={feedback?.action === "jump" && feedback.status === "loading"}
         >
           <span className="session-action-bar__icon" aria-hidden="true">↗</span>
           <span className="session-action-bar__label">
-            {toolLabel ? `${i18n.t("actionBar.jump")} ${toolLabel}` : i18n.t("actionBar.jump")}
+            {caps.jump.support === "best_effort"
+              ? i18n.t("actionBar.openTool", { tool: toolLabel ?? i18n.t("actionBar.originalTool") })
+              : toolLabel ? `${i18n.t("actionBar.jump")} ${toolLabel}` : i18n.t("actionBar.jump")}
           </span>
-          {caps.jump.support === "best_effort" ? (
-            <span className="session-action-bar__confidence" title={caps.jump.reason}>~</span>
-          ) : null}
         </button>
       ) : null}
 

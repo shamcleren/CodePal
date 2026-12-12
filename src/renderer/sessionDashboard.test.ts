@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { sessionRecordToRow } from "./sessionRows";
-import { buildSessionDashboard, searchSessionRows } from "./sessionDashboard";
+import { buildTraySessionSnapshot } from "../shared/traySessions";
+import type { UsageOverview } from "../shared/usageTypes";
+import { buildSessionDashboard, searchSessionRows, selectSessionResults, sessionBoardLanes } from "./sessionDashboard";
 import type { SessionRecord } from "../shared/sessionTypes";
 
 const now = 3_000_000;
@@ -41,5 +43,50 @@ describe("session dashboard", () => {
     const target = row("b5b57b4d-9fc6-long-session", "waiting", 0, { model: "Model A", projectPath: "/repo/frontend/site" });
     expect(searchSessionRows([target], " b5b57b4d FRONTEND model ")).toEqual([target]);
     expect(searchSessionRows([target], "backend")).toEqual([]);
+  });
+});
+
+describe("session results", () => {
+  it("counts every attention cause once per session and matches the menu bar", () => {
+    const rows = [
+      row("critical", "running", 1, { projectPath: "/work/shop/" }),
+      row("peer", "running", 1, { projectPath: "/work/shop", tool: "cursor" }),
+      row("waiting", "waiting", 2),
+      row("offline", "offline", 3),
+    ];
+    const usage: UsageOverview = {
+      summary: { rateLimits: [], contextMode: "single-session" },
+      sessions: [{ sessionId: "critical", agent: "codex", updatedAt: now, sources: [], completeness: "partial",
+        context: { used: 970, max: 1000 } }],
+    };
+    const dashboard = buildSessionDashboard(rows, now, usage);
+    const { snapshot } = buildTraySessionSnapshot(rows, new Map([["critical", usage.sessions[0]]]), now);
+    expect(dashboard.attention.map((item) => item.id)).toEqual(["critical", "waiting", "peer"]);
+    expect(dashboard.attention.map((item) => item.id)).toEqual(snapshot.attention.map(({ session }) => session.id));
+    expect(dashboard.attentionById.get("critical")?.map((signal) => signal.kind)).toEqual(["workspace_collision", "context_cliff"]);
+    expect(dashboard.counts).toMatchObject({ waiting: 1, diagnostic: 2, needs_follow_up: 0 });
+  });
+
+  it("applies the status, multi-term search and agent once for both views", () => {
+    const rows = [
+      row("blocked", "running", 15, { tool: "cursor" }),
+      row("healthy", "running", 1, { tool: "cursor" }),
+      row("done", "completed", 1),
+      row("older", "completed", 200),
+      row("offline", "offline", 10),
+    ];
+    const dashboard = buildSessionDashboard(rows, now);
+    const all = sessionBoardLanes(dashboard, rows, "all");
+    expect(all.map(({ items }) => items.map((item) => item.id))).toEqual([["blocked"], ["healthy"], ["done"]]);
+    expect(all.flatMap(({ more }) => more.map((item) => item.id))).toEqual(["older", "offline"]);
+    const result = selectSessionResults(dashboard, "running", "cursor", "cursor");
+    expect(result.total).toBe(2);
+    expect(result.tools.find(({ tool }) => tool === "cursor")?.total).toBe(2);
+    expect(sessionBoardLanes(dashboard, result.rows, "running")).toEqual([
+      { key: "running", items: rows.slice(0, 2), more: [] },
+    ]);
+    expect(selectSessionResults(dashboard, "attention", "blocked cursor", null).rows).toEqual([rows[0]]);
+    expect(selectSessionResults(dashboard, "attention", "healthy", null).rows).toEqual([]);
+    expect(selectSessionResults(dashboard, "all", "older", "claude").selectedTool).toBeNull();
   });
 });

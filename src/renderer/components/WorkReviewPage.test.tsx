@@ -224,7 +224,10 @@ describe("WorkReviewPage", () => {
     expect(html).toContain("2026/5/20");
     expect(html).not.toContain("无效错误对话");
     expect(html).toContain("2 个事项：完成 1、跟进 1；1 个 agent；消耗 3千 token，估算费用 ¥0.36。");
-    expect(html).toContain("最近运行 12 分钟");
+    expect(html).toContain('state state-running">运行中');
+    expect(html).toContain('state state-completed">已完成');
+    expect(html).not.toContain(">最近运行 12 分钟<");
+    expect(html).toContain('title="最近运行 12 分钟"');
     expect(html).toContain("总时长 12 分钟");
     expect(html).not.toContain("<summary");
   });

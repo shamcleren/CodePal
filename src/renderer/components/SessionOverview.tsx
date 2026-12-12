@@ -15,7 +15,7 @@ export function SessionOverview({ dashboard, filter, onFilter }: {
 }) {
   const { t } = useI18n();
   const { counts, projectCount, runningAgentCount } = dashboard;
-  const reasons = (["failed", "waiting", "needs_follow_up"] as const)
+  const reasons = (["failed", "waiting", "needs_follow_up", "diagnostic"] as const)
     .filter((state) => counts[state] > 0)
     .map((state) => t(`dashboard.count.${state}`, { count: counts[state] }));
   const details = {
@@ -31,13 +31,13 @@ export function SessionOverview({ dashboard, filter, onFilter }: {
       {(["all", "running", "attention"] as const).map((key) => (
         <button type="button" key={key} className={`session-overview__metric session-overview__metric--${key}`}
           data-empty={dashboard[key].length === 0} aria-pressed={key === filter} onClick={() => onFilter(key)}>
-          <span className="session-overview__label">
+          <span className="session-overview__icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
               strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[key]}</svg>
-            {t(`dashboard.filter.${key}`)}
           </span>
+          <span className="session-overview__label">{t(`dashboard.filter.${key}`)}</span>
           <strong className="session-overview__value">{dashboard[key].length}</strong>
-          <span className="session-overview__detail">{details[key]}</span>
+          <span className="session-overview__detail" title={details[key]}>{details[key]}</span>
         </button>
       ))}
     </div>

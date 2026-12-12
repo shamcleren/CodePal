@@ -3,6 +3,7 @@ import { App } from "./App";
 import { TrayPopover } from "./components/TrayPopover";
 import "./styles.css";
 import "./workspace.css";
+import "./components/SessionWorkspace.css";
 
 const el = document.getElementById("root");
 if (el) {

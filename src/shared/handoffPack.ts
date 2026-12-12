@@ -125,7 +125,7 @@ export function buildCrossAgentHandoffPack(input: HandoffPackInput): string {
       if (!prompt && !result) return null;
       return { role, prompt, result };
     })
-    .filter((entry): entry is { role: string; prompt?: string; result?: string } => entry !== null)
+    .filter((entry) => entry !== null)
     .slice(-6);
 
   const touchedFiles = extractTouchedFiles(input.items, input.gitDirtyFiles).map(clean);

@@ -6,15 +6,14 @@ import {
   countSessionSubagents,
 } from "../../shared/sessionObservation";
 import { formatSessionDuration } from "../../shared/sessionTiming";
-import type { SessionRecord } from "../../shared/sessionTypes";
-import type { TrayAttentionReason, TraySessionSnapshot } from "../../shared/traySessions";
+import type { TraySessionSnapshot } from "../../shared/traySessions";
 import type { AppUpdateState } from "../../shared/updateTypes";
 import { toolDisplay } from "../agentDisplay";
 import { resolveAppTheme } from "../App";
 import { createI18nValue, I18nProvider, resolveLocale } from "../i18n";
 import { quotaProviderIcons } from "../quotaProviderIcons";
 import { sessionRecordToRow } from "../sessionRows";
-import { formatUsageCost } from "../usageFormat";
+import { describeAttention } from "../attentionLabels";
 import { MainUpdateButton } from "./MainUpdateButton";
 import "./TrayPopover.css";
 
@@ -24,52 +23,6 @@ function systemPrefersLightTheme(): boolean {
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-color-scheme: light)").matches
   );
-}
-
-function describeAttention(
-  reason: TrayAttentionReason,
-  session: SessionRecord,
-  { t, locale }: ReturnType<typeof createI18nValue>,
-  now: number,
-): { reason: string; action: string } {
-  switch (reason.kind) {
-    case "waiting": {
-      const request = session.pendingActions?.[0];
-      const approval = session.externalApproval || request?.type === "approval";
-      const message = t(approval ? "dashboard.reason.approval" : request ? "dashboard.reason.pending" : "dashboard.reason.waiting");
-      const title = (session.externalApproval?.title ?? request?.title)?.trim();
-      return {
-        reason: title ? `${message} · ${title}` : message,
-        action: t(approval ? "tray.attention.action.approval" : "tray.attention.action.waiting"),
-      };
-    }
-    case "failed":
-      return { reason: t("dashboard.reason.failed"), action: t("tray.attention.action.failed") };
-    case "needs_follow_up": {
-      const duration = formatSessionDuration(Math.max(0, now - session.updatedAt), locale);
-      return { reason: t("dashboard.reason.quiet", { duration }), action: t("tray.attention.action.quiet") };
-    }
-    case "workspace_collision":
-      return {
-        reason: t("tray.attention.reason.collision", { count: reason.peerCount ?? 2 }),
-        action: t("tray.attention.action.collision"),
-      };
-    case "tool_thrash":
-      return {
-        reason: t("tray.attention.reason.tool", { tool: reason.toolName ?? t("stream.tools"), count: reason.errorCount ?? 3 }),
-        action: t("tray.attention.action.tool"),
-      };
-    case "context_cliff":
-      return {
-        reason: t("tray.attention.reason.context", { percent: reason.percent }),
-        action: t("tray.attention.action.context"),
-      };
-    case "cost_spike":
-      return {
-        reason: t("diag.costSpike", { cost: formatUsageCost(reason.costUsd ?? 0, { currency: "USD", locale }) }),
-        action: t("tray.attention.action.cost"),
-      };
-  }
 }
 
 export function TrayPopover() {
@@ -153,6 +106,10 @@ export function TrayPopover() {
     recentDoneList: (snapshot?.recentDone ?? []).map((session) => sessionRecordToRow(session, resolvedLocale)),
   }), [snapshot, resolvedLocale]);
 
+  function inspectSession(sessionId: string) {
+    void window.codepal.openMainWorkspace?.({ view: "sessions", sessionId });
+  }
+
   async function jumpToAgent(sessionId: string) {
     setBusySessionId(sessionId);
     try {
@@ -161,11 +118,11 @@ export function TrayPopover() {
         return;
       }
     } catch {
-      // ignore and fall through to opening workspace only if jump is unsupported
+      // The workspace is still useful if the original app could not be reached.
     } finally {
       setBusySessionId(null);
     }
-    void window.codepal.openMainWorkspace?.({ view: "sessions", sessionId });
+    inspectSession(sessionId);
   }
 
   async function runUpdateAction(action: () => Promise<AppUpdateState>) {
@@ -244,8 +201,8 @@ export function TrayPopover() {
                           type="button"
                           className="tray-popover__row-main"
                           disabled={busySessionId === session.id}
-                          title={repeatedTitle ? `${session.titleLabel} · ${session.id}` : session.titleLabel}
-                          onClick={() => void jumpToAgent(session.id)}
+                          title={`${zh ? "查看会话" : "View session"} · ${repeatedTitle ? session.id : session.titleLabel}`}
+                          onClick={() => inspectSession(session.id)}
                         >
                           <span className="tray-popover__row-title">{session.titleLabel}</span>
                           <span className="tray-popover__row-meta">
@@ -292,8 +249,8 @@ export function TrayPopover() {
                         type="button"
                         className="tray-popover__row-main"
                         disabled={busySessionId === session.id}
-                        title={zh ? `跳转到 ${meta.label}` : `Open in ${meta.label}`}
-                        onClick={() => void jumpToAgent(session.id)}
+                        title={zh ? "查看会话" : "View session"}
+                        onClick={() => inspectSession(session.id)}
                       >
                         <span className="tray-popover__row-title">{session.titleLabel}</span>
                         <span className="tray-popover__row-meta">
@@ -336,8 +293,8 @@ export function TrayPopover() {
                         type="button"
                         className="tray-popover__row-main"
                         disabled={busySessionId === session.id}
-                        title={zh ? `跳转到 ${meta.label}` : `Open in ${meta.label}`}
-                        onClick={() => void jumpToAgent(session.id)}
+                        title={zh ? "查看会话" : "View session"}
+                        onClick={() => inspectSession(session.id)}
                       >
                         <span className="tray-popover__row-title">{session.titleLabel}</span>
                         <span className="tray-popover__row-meta">

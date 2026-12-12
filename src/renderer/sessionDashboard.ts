@@ -1,83 +1,32 @@
 import { isUnknownProjectPath } from "../shared/projectAttribution";
-import {
-  detectWorkspaceCollisions,
-  diagnoseSession,
-  type SessionDiagnostic,
-} from "../shared/sessionDiagnostics";
+import { sessionAttention } from "../shared/sessionAttention";
+import { buildAgentFilterFacets, selectRecentCompletedSessions } from "../shared/sessionObservation";
 import type { UsageOverview } from "../shared/usageTypes";
-import { deriveWorkItems, isAttentionItem, type WorkItem } from "../shared/workItems";
+import { sessionProjectKey } from "./projectGroups";
 import type { MonitorSessionRow } from "./monitorSession";
 
 export type SessionFilter = "all" | "running" | "attention";
 
-export function buildSessionDashboard(
-  rows: MonitorSessionRow[],
-  now: number,
-  usageOverview?: UsageOverview | null,
-) {
-  const work = deriveWorkItems(rows, now);
+export function buildSessionDashboard(rows: MonitorSessionRow[], now: number, usageOverview?: UsageOverview | null) {
+  const usageBySession = new Map((usageOverview?.sessions ?? []).map((usage) => [usage.sessionId, usage]));
+  const { attentionById, diagnosticsById } = sessionAttention(rows, usageBySession, now);
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const usageBySession = new Map(
-    (usageOverview?.sessions ?? []).map((entry) => [entry.sessionId, entry]),
-  );
-  const collisions = detectWorkspaceCollisions(rows);
-  const diagnosticsById = new Map<string, SessionDiagnostic[]>();
-
-  for (const row of rows) {
-    const diagnostics = diagnoseSession(row, usageBySession.get(row.id), {
-      collision: collisions.get(row.id),
-    });
-    if (diagnostics.length > 0) {
-      diagnosticsById.set(row.id, diagnostics);
-    }
+  const counts = { failed: 0, waiting: 0, needs_follow_up: 0, diagnostic: 0 };
+  for (const [primary] of attentionById.values()) {
+    const kind = primary.kind;
+    counts[kind === "failed" || kind === "waiting" || kind === "needs_follow_up" ? kind : "diagnostic"]++;
   }
-
-  const attentionItems: WorkItem[] = [...work.items.filter(isAttentionItem)];
-  const attentionIds = new Set(attentionItems.map((item) => item.sessionId));
-  const counts = { ...work.counts };
-
-  // Promote sessions with critical live diagnostics (e.g., tool retry thrash) into Attention Queue.
-  for (const row of rows) {
-    if (attentionIds.has(row.id)) continue;
-    const diags = diagnosticsById.get(row.id);
-    if (!diags) continue;
-    const critical = diags.find((diag) => diag.severity === "critical");
-    if (!critical) continue;
-    attentionIds.add(row.id);
-    counts.needs_follow_up += 1;
-    attentionItems.unshift({
-      id: `diag-${row.id}`,
-      sessionId: row.id,
-      agent: row.tool,
-      state: "needs_follow_up",
-      priority: "critical",
-      title: row.titleLabel,
-      nextAction:
-        critical.kind === "tool_thrash"
-          ? `Tool failing repeatedly (${critical.toolName ?? "tool"})`
-          : "Critical session diagnostic",
-      project: row.projectPath ?? null,
-      since: row.updatedAt ?? now,
-      lastActivity: row.updatedAt ?? now,
-      durationMs: Math.max(0, now - (row.updatedAt ?? now)),
-      recentActions: [],
-      hasPendingActions: false,
-    });
-  }
-
   const running = rows.filter((row) => row.status === "running");
-  const projects = new Set(rows.map((row) => row.projectPath?.trim()).filter(
-    (path) => path && !isUnknownProjectPath(path),
-  ));
+  const projects = new Set(rows.map((row) => sessionProjectKey(row.projectPath)).filter((key) => !isUnknownProjectPath(key)));
 
   return {
+    now,
     all: rows,
+    agents: buildAgentFilterFacets(rows, new Set(attentionById.keys())),
     running,
-    // The shared work-item ordering puts the highest priority first, then the oldest signal.
-    attention: attentionItems.map((item) => byId.get(item.sessionId)!).filter(Boolean),
-    attentionById: new Map(attentionItems.map((item) => [item.sessionId, item])),
+    attention: [...attentionById.keys()].map((id) => byId.get(id)!),
+    attentionById,
     diagnosticsById,
-    collisionsById: collisions,
     counts,
     projectCount: projects.size,
     runningAgentCount: new Set(running.map((row) => row.tool)).size,
@@ -90,8 +39,45 @@ export function searchSessionRows(rows: MonitorSessionRow[], query: string): Mon
   const terms = query.trim().toLocaleLowerCase().split(/\s+/);
   if (!terms[0]) return rows;
   return rows.filter((row) => {
-    const text = [row.titleLabel, row.projectName, row.projectPath, row.tool, row.model, row.id]
+    const text = [row.titleLabel, row.projectName, row.projectPath, row.tool, row.model, row.id, row.collapsedSummary]
       .filter(Boolean).join(" ").toLocaleLowerCase();
     return terms.every((term) => text.includes(term));
   });
+}
+
+export function selectSessionResults(
+  dashboard: SessionDashboard,
+  filter: SessionFilter,
+  query: string,
+  tool: string | null,
+) {
+  const matches = searchSessionRows(dashboard[filter], query);
+  const selectedTool = dashboard.agents.some((facet) => facet.tool === tool) ? tool : null;
+  const counts = new Map<string, number>();
+  const rows = matches.filter((row) => {
+    const key = row.tool.trim().toLowerCase() || "unknown";
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    return !selectedTool || key === selectedTool;
+  });
+  const tools = dashboard.agents.map(({ tool }) => ({ tool, total: counts.get(tool) ?? 0 }))
+    .filter((facet) => facet.total || facet.tool === selectedTool);
+  return { tools, selectedTool, total: matches.length, rows };
+}
+
+/** Running sessions can also need attention. Show each card once, and honor explicit filters. */
+export function sessionBoardLanes(
+  dashboard: SessionDashboard,
+  rows: MonitorSessionRow[],
+  filter: SessionFilter,
+) {
+  if (filter !== "all") return [{ key: filter, items: rows, more: [] }];
+  const matches = new Set(rows.map((row) => row.id));
+  const other = rows.filter((row) => !dashboard.attentionById.has(row.id) && row.status !== "running");
+  const recent = selectRecentCompletedSessions(other, dashboard.now);
+  const shown = new Set(recent.map((row) => row.id));
+  return [
+    { key: "attention", items: dashboard.attention.filter((row) => matches.has(row.id)), more: [] },
+    { key: "running", items: rows.filter((row) => row.status === "running" && !dashboard.attentionById.has(row.id)), more: [] },
+    { key: "recentDone", items: recent, more: other.filter((row) => !shown.has(row.id)) },
+  ] as const;
 }

@@ -80,7 +80,9 @@ done
     const depleted = antigravity.getByRole("row").filter({ has: page.getByText("0%", { exact: true }) });
     await expect(atRisk).toHaveAttribute("data-pacing", "fast");
     await expect(atRisk).toContainText(/用完|~.+ left/);
+    await expect(atRisk).toContainText(/比重置早|before reset/);
     await expect(depleted).toHaveAttribute("data-pacing", "depleted");
+    await expect(depleted).toContainText(/已用完|Depleted/);
     await expect(depleted.locator(".account-quotas__reset")).toContainText(/\d/);
     const remainingColors = await section.locator(".account-quotas__remaining").evaluateAll((values) =>
       values.map((value) => getComputedStyle(value).color),

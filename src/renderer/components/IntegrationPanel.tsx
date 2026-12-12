@@ -91,6 +91,10 @@ function shouldShowAction(agent: IntegrationAgentDiagnostics): boolean {
   return agent.supported && agent.health !== "active";
 }
 
+export function needsIntegrationRepair(agent: IntegrationAgentDiagnostics): boolean {
+  return agent.supported && (agent.health === "legacy_path" || agent.health === "repair_needed");
+}
+
 function integrationCardClass(agent: IntegrationAgentDiagnostics): string {
   return [
     "integration-card",
@@ -113,14 +117,14 @@ export function IntegrationPanel({
 }: IntegrationPanelProps) {
   const i18n = useI18n();
   const runtime = diagnostics?.runtime;
-  const trackedAgents = (diagnostics?.agents ?? []).filter(
-    (agent) => agent.id !== "antigravity" || agent.health !== "not_configured",
-  );
-  const attentionAgents = trackedAgents.filter(shouldShowAction);
-  const healthyAgents = trackedAgents.filter((agent) => !shouldShowAction(agent));
-  const configuredAgents = (diagnostics?.agents ?? []).filter((agent) => agent.health !== "not_configured");
-  const unconfiguredAgents = (diagnostics?.agents ?? []).filter((agent) => agent.health === "not_configured");
-  const allHealthy = diagnostics !== null && attentionAgents.length === 0;
+  const agents = diagnostics?.agents ?? [];
+  const configuredAgents = agents.filter((agent) => agent.health !== "not_configured");
+  const unconfiguredAgents = agents.filter((agent) => agent.health === "not_configured");
+  const needsRepair = configuredAgents.filter(needsIntegrationRepair).length;
+  const ready = configuredAgents.filter((agent) => agent.health === "active").length;
+  const firstRun = diagnostics !== null && agents.length > 0 && !configuredAgents.length;
+  const allHealthy = diagnostics !== null && diagnostics.listener.mode !== "unavailable"
+    && ready > 0 && !needsRepair;
 
   return (
     <section className="integration-panel" aria-label={i18n.t("integration.section")}>
@@ -135,7 +139,7 @@ export function IntegrationPanel({
             </>
           ) : null}
           <div className="integration-panel__summary">
-            {allHealthy ? i18n.t("integration.allHealthy") : listenerLabel(diagnostics, i18n.t)}
+            {firstRun ? i18n.t("integration.firstRun") : allHealthy ? i18n.t("integration.allHealthy") : i18n.t("integration.title")}
           </div>
         </div>
         <button
@@ -148,7 +152,7 @@ export function IntegrationPanel({
         </button>
       </div>
 
-      {runtime && !allHealthy ? (
+      {runtime && !allHealthy && !firstRun ? (
         <div className="integration-panel__runtime">
           <span title={runtime.executablePath}>{localizedExecutableLabel(runtime, i18n.locale)}</span>
           <span>{runtime.packaged ? i18n.t("integration.runtime.packaged") : i18n.t("integration.runtime.dev")}</span>
@@ -162,22 +166,22 @@ export function IntegrationPanel({
         <div className="display-panel__card integration-panel__metric-card integration-panel__metric-card--listener">
           <div className="display-panel__title">{i18n.t("integration.listener.title")}</div>
           <div className="integration-panel__metric-value integration-panel__metric-value--text">
-            {allHealthy ? i18n.t("integration.allHealthy") : listenerLabel(diagnostics, i18n.t)}
+            {listenerLabel(diagnostics, i18n.t)}
           </div>
         </div>
         <div className="display-panel__card integration-panel__metric-card">
           <div className="display-panel__title">{i18n.t("integration.status.ready")}</div>
-          <div className="integration-panel__metric-value">{healthyAgents.length}</div>
+          <div className="integration-panel__metric-value">{diagnostics ? ready : "—"}</div>
         </div>
         <div className="display-panel__card integration-panel__metric-card">
           <div className="display-panel__title">{i18n.t("integration.status.attention")}</div>
-          <div className="integration-panel__metric-value">{attentionAgents.length}</div>
+          <div className="integration-panel__metric-value">{diagnostics ? needsRepair : "—"}</div>
         </div>
       </div>
 
       {allHealthy ? <div className="integration-panel__feedback">{i18n.t("integration.noActionNeeded")}</div> : null}
 
-      {!allHealthy ? (
+      {needsRepair > 0 ? (
         <div className="integration-panel__feedback integration-panel__notice">
           {i18n.t("integration.repairNotice")}
         </div>

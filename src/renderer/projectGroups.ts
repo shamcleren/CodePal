@@ -1,3 +1,6 @@
+import { UNKNOWN_PROJECT_PATH, isUnknownProjectPath, projectDisplayName } from "../shared/projectAttribution";
+import type { MonitorSessionRow } from "./monitorSession";
+
 export type ProjectGroupLike = {
   key: string;
 };
@@ -51,4 +54,59 @@ export function orderProjectGroups<T extends ProjectGroupLike>(
   }
 
   return ordered;
+}
+
+export type SessionProjectGroup = {
+  key: string;
+  name: string;
+  path?: string;
+  sessions: MonitorSessionRow[];
+};
+
+export function sessionProjectKey(path?: string) {
+  const raw = path?.trim();
+  return !raw || isUnknownProjectPath(raw) ? UNKNOWN_PROJECT_PATH : raw.replace(/\/+$/, "") || "/";
+}
+
+export function groupSessionsByProject(
+  sessions: MonitorSessionRow[],
+  unknownProjectLabel: string,
+): SessionProjectGroup[] {
+  const groups: SessionProjectGroup[] = [];
+  const indexByKey = new Map<string, number>();
+
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const session of sessions) {
+    const key = sessionProjectKey(session.projectPath);
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex !== undefined) {
+      groups[existingIndex].sessions.push(session);
+      continue;
+    }
+
+    const name = key === UNKNOWN_PROJECT_PATH ? unknownProjectLabel
+      : session.projectName?.trim() || projectDisplayName(key);
+    if (names.has(name)) duplicates.add(name);
+    names.add(name);
+    indexByKey.set(key, groups.length);
+    groups.push({
+      key,
+      name,
+      ...(key === UNKNOWN_PROJECT_PATH ? {} : { path: key }),
+      sessions: [session],
+    });
+  }
+
+  // Only extend ambiguous names, keeping the shortest unique path suffix.
+  const ambiguous = groups.filter((group) => group.path && duplicates.has(group.name));
+  for (const group of ambiguous) {
+    const parts = group.key.split("/").filter(Boolean);
+    for (let depth = 2; depth <= parts.length; depth++) {
+      const suffix = parts.slice(-depth).join("/");
+      group.name = suffix;
+      if (!ambiguous.some((other) => other !== group && other.key.endsWith("/" + suffix))) break;
+    }
+  }
+  return groups;
 }

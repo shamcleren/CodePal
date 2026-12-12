@@ -130,12 +130,31 @@ test("Mission Control & Observability flows: Command Palette FTS5, Environment A
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
     const paletteInput = page.locator(".command-palette__input");
     await expect(paletteInput).toBeVisible();
+    await expect(paletteInput).toBeFocused();
+    const originalSize = page.viewportSize();
+    await page.setViewportSize({ width: 520, height: 660 });
+    const selected = page.locator('.command-palette [role="option"][aria-selected="true"]');
+    await page.keyboard.press("ArrowUp");
+    await expect(selected).toContainText("Add health check endpoint");
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await expect(paletteInput).toHaveAttribute("aria-activedescendant", await selected.getAttribute("id") ?? "");
+    await paletteInput.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(paletteInput).toBeFocused();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+f" : "Control+f");
+    await expect(paletteInput).toBeFocused();
+    await paletteInput.fill("health codex");
+    await expect(selected).toContainText("Add health check endpoint");
     await paletteInput.fill("quantum-canary");
     await expect(page.locator(".command-palette")).toContainText("Fix OAuth refresh race", {
       timeout: 10_000,
     });
+    await paletteInput.fill("unrelated-search");
+    await expect(page.locator(".command-palette")).not.toContainText("Fix OAuth refresh race");
     await page.keyboard.press("Escape");
     await expect(paletteInput).toBeHidden();
+    await expect(liveRowBtn).toBeFocused();
+    await expect(liveRowBtn).toHaveAttribute("aria-expanded", "true");
+    if (originalSize) await page.setViewportSize(originalSize);
 
     // 3. Analytics -> Global Tool & MCP Observability panel
     const nav = page.getByRole("navigation", { name: /Workspace navigation|工作台导航/ });

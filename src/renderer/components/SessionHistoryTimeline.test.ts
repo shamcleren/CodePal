@@ -13,8 +13,8 @@ import {
   actionDisplayOptions,
   pendingActionButtonLabel,
   pendingEyebrow,
-  summarizeSessionFooterUsage,
 } from "./SessionHistoryTimeline";
+import { summarizeSessionFooterUsage } from "./SessionFooterUsage";
 import type { MonitorSessionRow } from "../monitorSession";
 
 function timelineItem(overrides: Partial<TimelineItem> & Pick<TimelineItem, "id" | "body">): TimelineItem {
@@ -659,6 +659,18 @@ describe("pendingActionButtonLabel", () => {
 });
 
 describe("buildSessionSummaryText", () => {
+  it("copies the newest ten messages in reading order even when storage returns newest first", () => {
+    const items = Array.from({ length: 12 }, (_, i) =>
+      timelineItem({ id: String(i), body: `Reply #${i}.`, timestamp: i }),
+    ).reverse();
+    const summary = buildSessionSummaryText({
+      tool: "codex", status: "completed", titleLabel: "Build", updatedLabel: "Now", pendingCount: 0,
+    }, items);
+    expect(summary).not.toContain("Reply #1.");
+    expect(summary).toContain("Reply #2.");
+    expect(summary.indexOf("Reply #11.")).toBeGreaterThan(summary.indexOf("Reply #2."));
+  });
+
   it("builds a compact summary from the current session and high-signal items", () => {
     const session = {
       id: "session-1",

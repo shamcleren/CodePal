@@ -13,6 +13,14 @@ import "./AccountQuotaDashboard.css";
 
 const DAY_MS = 24 * 60 * 60_000;
 
+function quotaForecast(pacing: QuotaWindowPacing, zh: boolean) {
+  if (pacing.status === "depleted") return zh ? "已用完" : "Depleted";
+  if (pacing.shortfallMs === null || pacing.projectedExhaustionMs === null) return null;
+  const remaining = formatShortDuration(pacing.projectedExhaustionMs, zh);
+  const gap = formatShortDuration(pacing.shortfallMs, zh);
+  return zh ? `预计 ${remaining}后用完，比重置早 ${gap}` : `~${remaining} left · ${gap} before reset`;
+}
+
 function quotaNotice(provider: AccountQuotaProvider, reading: AccountQuotaReading, zh: boolean) {
   if (reading.windows.length) return null;
   if (provider === "cursor") {
@@ -265,8 +273,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                   const { group, periodLabel } = describeQuotaWindow(id, row.id, row.label, zh);
                   const label = periodLabel ? (group === name ? periodLabel : group + " · " + periodLabel) : group;
                   const pacing = expired ? undefined : pacingByKey.get(`${id}:${row.id}`);
-                  const estimate = pacing?.willExhaustBeforeReset && pacing.status !== "depleted" && pacing.projectedExhaustionMs !== null
-                    ? formatShortDuration(pacing.projectedExhaustionMs, zh) : null;
+                  const estimate = reading.status === "ready" && pacing ? quotaForecast(pacing, zh) : null;
                   const reset = row.resetAt
                     ? resetTime.format(row.resetAt)
                     : row.resetDay ? formatQuotaResetDay(row.resetDay, locale) : "—";
@@ -282,7 +289,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                               <span style={{ width: row.remainingPercent + "%" }} />
                             </div>
                             {estimate ? (
-                              <small className="account-quotas__estimate">{zh ? "约 " + estimate + "用完" : "~" + estimate + " left"}</small>
+                              <small className="account-quotas__estimate">{estimate}</small>
                             ) : null}
                           </div>
                         )}

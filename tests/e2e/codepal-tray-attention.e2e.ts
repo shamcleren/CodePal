@@ -67,7 +67,9 @@ test("lists the sessions counted by the macOS tray and supports direct updates",
 
     const nativeWorkspace = await codepal.app.browserWindow(workspace);
     expect(await nativeWorkspace.evaluate((win) => win.isFullScreenable())).toBe(false);
-    await header.getByRole("button", { name: "打开工作台" }).click();
+    await popover.getByRole("button", { name: /Continue study plan/ }).click();
+    const selectedRow = workspace.locator(".session-row").filter({ hasText: "Continue study plan" });
+    await expect(selectedRow.locator(".session-row__details")).toBeVisible();
     await nativeWorkspace.evaluate((win) => win.maximize());
     await expect.poll(() => codepal!.app.evaluate(({ BrowserWindow, screen }) => {
       const win = BrowserWindow.getAllWindows().find((window) => !window.webContents.getURL().includes("mode=popover"))!;

@@ -96,7 +96,14 @@ test("retries session history without requiring the row to close", async () => {
     await expect(retryButton).toBeVisible({ timeout: 15_000 });
     await retryButton.click();
 
-    await expect(page.getByText("Persisted history recovered on retry")).toBeVisible({
+    // Restoring an older page must leave the newer live reply at the top of the briefing.
+    const details = page.locator(".session-row__details");
+    await expect(retryButton).toHaveCount(0);
+    await expect(details.locator(".session-briefing__raw-toggle")).toContainText("(2)");
+    await expect(details.locator(".session-briefing__text")).toHaveText("Live timeline still visible");
+    await details.locator(".session-briefing__raw-toggle").click();
+    await expect(details.getByText("Live timeline still visible")).toBeVisible();
+    await expect(details.getByText("Persisted history recovered on retry")).toBeVisible({
       timeout: 15_000,
     });
   } finally {

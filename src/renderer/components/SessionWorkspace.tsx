@@ -4,10 +4,10 @@ import type { MonitorSessionRow } from "../monitorSession";
 import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
 import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import { isUnknownProjectPath } from "../../shared/projectAttribution";
-import { buildAgentFilterFacets } from "../../shared/sessionObservation";
+import { SessionProjects, type ProjectFilter } from "./SessionProjects";
 import type { UsageOverview } from "../../shared/usageTypes";
 import { toolDisplay } from "../agentDisplay";
-import { buildSessionDashboard, searchSessionRows, type SessionFilter } from "../sessionDashboard";
+import { buildSessionDashboard, selectSessionResults, type SessionFilter } from "../sessionDashboard";
 import { useI18n } from "../i18n";
 import { SessionBoard } from "./SessionBoard";
 import { SessionList } from "./SessionList";
@@ -24,9 +24,10 @@ function readInitialViewMode(): "list" | "board" {
 }
 
 export function SessionWorkspace({
-  rows, loadState, historyVersion, usageOverview, onRespond, focusRequest, onOpenIntegrations, quotaStrip,
+  rows, projectFilter, loadState, historyVersion, usageOverview, onRespond, focusRequest, onOpenIntegrations, quotaStrip,
 }: {
   rows: MonitorSessionRow[];
+  projectFilter: ProjectFilter;
   loadState: "loading" | "ready" | "error";
   historyVersion: number;
   usageOverview: UsageOverview | null;
@@ -72,10 +73,10 @@ export function SessionWorkspace({
   const [gitStatusByProject, setGitStatusByProject] = useState<Record<string, ProjectGitStatus>>({});
   const hasRunning = rows.some((row) => row.status === "running");
   useEffect(() => {
-    if (!hasRunning) return;
+    if (!hasRunning && viewMode !== "board") return;
     const timer = window.setInterval(() => tick((value) => value + 1), 60_000);
     return () => window.clearInterval(timer);
-  }, [hasRunning]);
+  }, [hasRunning, viewMode]);
   const projectPathKey = useMemo(() => {
     const paths = [
       ...new Set(
@@ -124,42 +125,18 @@ export function SessionWorkspace({
     () => buildSessionDashboard(rows, Date.now(), usageOverview),
     [rows, clock, usageOverview],
   );
-  const agentFacets = useMemo(
-    () => buildAgentFilterFacets(rows, new Set(dashboard.attention.map((row) => row.id))),
-    [rows, dashboard.attention],
+  const results = useMemo(
+    () => selectSessionResults(dashboard, filter, query, selectedTool),
+    [dashboard, filter, query, selectedTool],
   );
-  const activeSelectedTool =
-    selectedTool && agentFacets.some((facet) => facet.tool === selectedTool) ? selectedTool : null;
-  const toolScopedRows = useMemo(
-    () =>
-      activeSelectedTool
-        ? dashboard[filter].filter((row) => row.tool.trim().toLowerCase() === activeSelectedTool)
-        : dashboard[filter],
-    [dashboard, filter, activeSelectedTool],
-  );
-  const filtered = useMemo(() => searchSessionRows(toolScopedRows, query), [toolScopedRows, query]);
-  const boardAllRows = useMemo(() => {
-    const base = activeSelectedTool
-      ? rows.filter((row) => row.tool.trim().toLowerCase() === activeSelectedTool)
-      : rows;
-    return searchSessionRows(base, query);
-  }, [rows, activeSelectedTool, query]);
-  const boardAttentionRows = useMemo(() => {
-    const base = activeSelectedTool
-      ? dashboard.attention.filter((row) => row.tool.trim().toLowerCase() === activeSelectedTool)
-      : dashboard.attention;
-    return searchSessionRows(base, query);
-  }, [dashboard.attention, activeSelectedTool, query]);
-  const boardRunningRows = useMemo(() => {
-    const base = activeSelectedTool
-      ? dashboard.running.filter((row) => row.tool.trim().toLowerCase() === activeSelectedTool)
-      : dashboard.running;
-    return searchSessionRows(base, query);
-  }, [dashboard.running, activeSelectedTool, query]);
+  const { rows: filtered, selectedTool: activeTool, tools } = results;
+  useEffect(() => {
+    if (selectedTool && !activeTool) setSelectedTool(null);
+  }, [selectedTool, activeTool]);
   const searching = Boolean(query.trim());
   const listTitle = t(searching ? "dashboard.results" : filter === "attention" ? "dashboard.queue"
     : filter === "running" ? "dashboard.runningList" : "sessionList.title");
-  const flat = filter === "attention" || searching || Boolean(activeSelectedTool);
+  const flat = filter === "attention" || searching || Boolean(activeTool || projectFilter.selected);
 
   function changeViewMode(next: "list" | "board") {
     setViewMode(next);
@@ -168,12 +145,6 @@ export function SessionWorkspace({
     } catch {
       // ignore storage quota/sandbox issues
     }
-  }
-
-  function inspectSessionFromBoard(sessionId: string) {
-    changeViewMode("list");
-    setFilter("all");
-    setRequestedFocus(sessionId);
   }
 
   function clearSearch() {
@@ -186,7 +157,7 @@ export function SessionWorkspace({
     emptyTitle = t(loadState === "loading" ? "dashboard.loading"
       : loadState === "error" ? "dashboard.loadError" : "dashboard.noSessions");
   } else {
-    emptyTitle = t(searching ? "dashboard.noMatches" : filter === "attention"
+    emptyTitle = t(searching || activeTool ? "dashboard.noMatches" : filter === "attention"
       ? "dashboard.noAttention" : "dashboard.noRunning");
   }
 
@@ -194,6 +165,12 @@ export function SessionWorkspace({
     <>
       <header className="workspace-page-heading session-heading">
         <h2>{t("dashboard.title")}</h2>
+        {projectFilter.selected && (
+          <button type="button" className="session-heading__project" title={t("tokenStats.filterAllProjects")}
+            onClick={() => projectFilter.onChange("")}>
+            <span>{projectFilter.selected.name}</span> ×
+          </button>
+        )}
         {rows.length > 0 && <div className="session-search">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" />
@@ -207,6 +184,7 @@ export function SessionWorkspace({
               clearSearch();
             }}
             aria-label={t("dashboard.search")} placeholder={t("dashboard.searchHint")} />
+          {searching && <span className="session-search__count" role="status" aria-label={t("dashboard.resultCount", { count: filtered.length })}>{filtered.length}</span>}
           {query ? <button type="button" className="session-search__clear" aria-label={t("dashboard.clearSearch")}
             onClick={clearSearch}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m5 5 6 6m0-6-6 6" /></svg></button>
             : <kbd aria-hidden="true">{findKeys}</kbd>}
@@ -214,69 +192,49 @@ export function SessionWorkspace({
       </header>
       {rows.length > 0 && <SessionOverview dashboard={dashboard} filter={filter} onFilter={setFilter} />}
       {quotaStrip}
-      {agentFacets.length >= 2 ? (
-        <div className="agent-filter-bar" role="group" aria-label={t("session.observe.allAgents")}>
-          <button
-            type="button"
-            className={`agent-filter-chip${activeSelectedTool === null ? " agent-filter-chip--active" : ""}`}
-            aria-pressed={activeSelectedTool === null}
-            onClick={() => setSelectedTool(null)}
-          >
-            <span>{t("session.observe.allAgents")}</span>
-            <span className="agent-filter-chip__count">{rows.length}</span>
-          </button>
-          {agentFacets.map((facet) => {
-            const meta = toolDisplay(facet.tool);
-            const active = activeSelectedTool === facet.tool;
-            return (
-              <button
-                key={facet.tool}
-                type="button"
-                className={`agent-filter-chip${active ? " agent-filter-chip--active" : ""}`}
-                aria-pressed={active}
-                onClick={() => setSelectedTool(active ? null : facet.tool)}
-              >
-                {facet.running > 0 ? <span className="agent-filter-chip__dot" aria-hidden="true" /> : null}
-                <span>{meta.label}</span>
-                <span className="agent-filter-chip__count">{facet.total}</span>
-              </button>
-            );
-          })}
+      {rows.length > 0 && (
+        <div className="session-toolbar">
+          <SessionProjects filter={projectFilter} compact />
+          {tools.length > 1 || activeTool ? (
+            <>
+              <div className="agent-filter-bar" role="group" aria-label={t("session.observe.allAgents")} data-many={tools.length > 5}>
+                <button type="button" className="agent-filter-chip" aria-pressed={!activeTool} onClick={() => setSelectedTool(null)}>
+                  {t("session.observe.allAgents")} <span>{results.total}</span>
+                </button>
+                {tools.map(({ tool, total }) => (
+                  <button type="button" className="agent-filter-chip" key={tool} aria-pressed={activeTool === tool}
+                    onClick={() => setSelectedTool(activeTool === tool ? null : tool)}>
+                    {toolDisplay(tool).label} <span>{total}</span>
+                  </button>
+                ))}
+              </div>
+              <select className="agent-filter-select" aria-label={t("tokenStats.agent")} value={activeTool ?? ""}
+                onChange={(event) => setSelectedTool(event.target.value || null)}>
+                <option value="">{t("session.observe.allAgents")} ({results.total})</option>
+                {tools.map(({ tool, total }) => <option key={tool} value={tool}>{toolDisplay(tool).label} ({total})</option>)}
+              </select>
+            </>
+          ) : (
+            <span className="session-toolbar__label">{filter === "attention" ? t("dashboard.byPriority") : tools.length ? toolDisplay(tools[0].tool).label : t("session.observe.allAgents")}</span>
+          )}
+          <div className="session-view-toggle" role="group" aria-label={t("session.observe.view")}>
+            {(["list", "board"] as const).map((mode) => {
+              const label = t(mode === "list" ? "session.observe.viewList" : "session.observe.viewBoard");
+              return (
+                <button key={mode} type="button" className="session-view-toggle__btn" aria-pressed={viewMode === mode}
+                  title={label} aria-label={label} onClick={() => changeViewMode(mode)}>
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5" aria-hidden="true">
+                    {mode === "list" ? <path d="M2 3h.25M2 8h.25M2 13h.25M5.5 3H14M5.5 8H14M5.5 13H14" />
+                      : <path strokeLinejoin="round" d="M2 2.5h12v11H2zM6 3v10m4-10v10" />}
+                  </svg>
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
-      ) : null}
-      {rows.length > 0 && <div className="session-results-heading">
-        <h3>{listTitle}{(flat || filter !== "all") && <span>{filtered.length}</span>}</h3>
-        {filter === "attention" && filtered.length > 0 && viewMode === "list" && <span>{t("dashboard.byPriority")}</span>}
-        <div className="session-view-toggle" role="group" aria-label={t("session.observe.viewBoard")}>
-          <button
-            type="button"
-            className={`session-view-toggle__btn${viewMode === "list" ? " session-view-toggle__btn--active" : ""}`}
-            aria-pressed={viewMode === "list"}
-            onClick={() => changeViewMode("list")}
-          >
-            {t("session.observe.viewList")}
-          </button>
-          <button
-            type="button"
-            className={`session-view-toggle__btn${viewMode === "board" ? " session-view-toggle__btn--active" : ""}`}
-            aria-pressed={viewMode === "board"}
-            onClick={() => changeViewMode("board")}
-          >
-            {t("session.observe.viewBoard")}
-          </button>
-        </div>
-      </div>}
-      {viewMode === "board" && rows.length > 0 ? (
-        <SessionBoard
-          rows={boardAllRows}
-          attentionRows={boardAttentionRows}
-          runningRows={boardRunningRows}
-          attentionById={dashboard.attentionById}
-          gitStatusByProject={gitStatusByProject}
-          usageOverview={usageOverview}
-          onInspectSession={inspectSessionFromBoard}
-        />
-      ) : !filtered.length ? (
+      )}
+      {!filtered.length ? (
         <div className="workspace-empty" role="status">
           <strong>{emptyTitle}</strong>
           {!rows.length && loadState !== "loading" && <>
@@ -313,11 +271,18 @@ export function SessionWorkspace({
           {rows.length > 0 && (searching ? <>
             <p>{t("dashboard.noMatchesHint")}</p>
             <button type="button" className="workspace-empty__action" onClick={clearSearch}>{t("dashboard.resetQuery")}</button>
-          </> : <button type="button" className="workspace-empty__action" onClick={() => setFilter("all")}>{t("dashboard.showAll")}</button>)}
+          </> : <button type="button" className="workspace-empty__action" onClick={() => {
+            setFilter("all");
+            setSelectedTool(null);
+          }}>{t("dashboard.clearFilters")}</button>)}
         </div>
+      ) : viewMode === "board" ? (
+        <SessionBoard rows={filtered} dashboard={dashboard} filter={filter} searching={searching}
+          gitStatusByProject={gitStatusByProject} usageOverview={usageOverview}
+          historyVersion={historyVersion} onRespond={onRespond} />
       ) : (
-        <SessionList sessions={filtered} label={listTitle} flat={flat} historyVersion={historyVersion}
-          usageOverview={usageOverview} attentionById={filter === "attention" ? dashboard.attentionById : undefined}
+        <SessionList sessions={filtered} label={listTitle} flat={flat} scoped={Boolean(projectFilter.selected)} historyVersion={historyVersion}
+          usageOverview={usageOverview} attentionById={dashboard.attentionById}
           diagnosticsById={dashboard.diagnosticsById}
           gitStatusByProject={gitStatusByProject}
           onRespond={onRespond} initiallyExpandedSessionId={requestedFocus} onFocusHandled={focusHandled} />

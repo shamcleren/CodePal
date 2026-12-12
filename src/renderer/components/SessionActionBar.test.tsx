@@ -42,12 +42,13 @@ describe("SessionActionBar", () => {
     expect(html).toContain("session-action-bar__btn");
   });
 
-  it("renders confidence indicator for best_effort jump", () => {
+  it("distinguishes opening an app from jumping to a specific session", () => {
     const html = render(
-      <SessionActionBar sessionId="s1" capabilities={fullCaps({ jump: bestEffort })} />,
+      <SessionActionBar sessionId="s1" toolLabel="Codex" capabilities={fullCaps({ jump: bestEffort })} />,
     );
-    expect(html).toContain("~");
-    expect(html).toContain("session-action-bar__confidence");
+    expect(html).toContain("Open Codex");
+    expect(html).toContain("may only bring the app to the front");
+    expect(html).not.toContain("Jump Codex");
   });
 
   it("renders nothing when all capabilities are unsupported", () => {

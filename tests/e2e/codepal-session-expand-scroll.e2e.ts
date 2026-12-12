@@ -102,7 +102,9 @@ test("keeps the session list pinned to the expanded row bottom", async () => {
     const details = page.locator(".session-row__details").first();
     const rawToggle = details.locator(".session-briefing__raw-toggle").first();
     await expect(rawToggle).toBeVisible({ timeout: 15_000 });
+    await expect(details.locator(".session-briefing__text")).toHaveText("Expanded target activity line 27");
     await rawToggle.click();
+    await expect(details.locator(".session-briefing__text")).toHaveCount(0);
     await expect(details.getByText("Expanded target activity line 27")).toBeVisible({
       timeout: 15_000,
     });
@@ -175,7 +177,7 @@ test("keeps the session list pinned to the expanded row bottom", async () => {
     expect(await details.evaluate((node) => node.scrollTop)).toBeCloseTo(readingPosition, 0);
     expect(await sessionList.evaluate((node) => node.scrollTop)).toBeCloseTo(listPosition, 0);
     await footer.getByRole("button", { name: "回到最新" }).click();
-    await footer.getByRole("button", { name: "复制最近 10 条消息" }).click();
+    await footer.getByRole("button", { name: "复制摘要" }).click();
     await expect(footer.getByRole("button", { name: "已复制" })).toBeVisible();
   } finally {
     await codepal.close().catch(() => undefined);

@@ -1,3 +1,4 @@
+import { resolveSessionCapabilities } from "../shared/capabilityResolver";
 import type { ActivityItem, SessionRecord } from "../shared/sessionTypes";
 import type { ResolvedLocale } from "../shared/i18nTypes";
 import type { MonitorSessionRow, TimelineItem } from "./monitorSession";
@@ -736,6 +737,6 @@ export function sessionRecordToRow(
     timelineItems,
     activityItems: record.activityItems ?? [],
     hoverSummary: fallbackSummary ?? buildHoverSummary(record, timelineItems, collapsedSummary),
-    capabilities: null,
+    capabilities: resolveSessionCapabilities(record),
   };
 }
