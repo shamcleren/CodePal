@@ -7,7 +7,7 @@
 - On main, Sessions and the menu bar share attention rules. The list and board preserve project, tool and query filters. Session summaries and handoffs merge live activity with persisted history in chronological order.
 - Run `npm run verify:gate` for the current release checks. See [release assets](../release/release-assets.md) when changing public screenshots or video.
 
-## Concurrent sessions on main
+## Concurrent sessions in [v1.5.0](../release/notes/release-notes-v1.5.0.md)
 
 An expanded list row keeps the session order stable until it closes. The raw log follows the latest activity until you scroll up. When new activity arrives, use the footer button to resume. If the live buffer turned over while you were reading, CodePal requests a fresh history page when local history is available.
 
