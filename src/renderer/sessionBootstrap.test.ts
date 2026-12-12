@@ -166,10 +166,22 @@ describe("sessionBootstrap", () => {
 
   it("reuses existing row objects when the incoming session snapshot is unchanged", () => {
     const previousRows = rowsFromSessions(currentSessions);
-    const nextRows = reconcileRows(previousRows, currentSessions);
+    const nextRows = reconcileRows(previousRows, structuredClone(currentSessions));
+    expect(nextRows).toBe(previousRows);
 
     expect(nextRows).toHaveLength(1);
     expect(nextRows[0]).toBe(previousRows[0]);
+  });
+
+  it("refreshes the elapsed label and prompt even when a correction keeps the same timestamp", () => {
+    const before = rowsFromSessions(currentSessions);
+    const withTimer = { ...currentSessions[0], latestRunningStartedAt: 1200 };
+    const timed = reconcileRows(before, [withTimer]);
+    expect(timed[0]).not.toBe(before[0]);
+    expect(timed[0].latestRunningStartedAt).toBe(1200);
+    const corrected = reconcileRows(timed, [{ ...withTimer, firstUserPrompt: "New heading" }]);
+    expect(corrected[0].firstUserPrompt).toBe("New heading");
+    expect(reconcileRows(corrected, [])).toHaveLength(0);
   });
 
   it("recomputes a row when the concrete model changes", () => {

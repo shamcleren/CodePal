@@ -7,7 +7,7 @@ import { isUnknownProjectPath } from "../../shared/projectAttribution";
 import { SessionProjects, type ProjectFilter } from "./SessionProjects";
 import type { UsageOverview } from "../../shared/usageTypes";
 import { toolDisplay } from "../agentDisplay";
-import { buildSessionDashboard, selectSessionResults, type SessionFilter } from "../sessionDashboard";
+import { buildSessionDashboard, reuseSignals, selectSessionResults, type SessionFilter } from "../sessionDashboard";
 import { useI18n } from "../i18n";
 import { SessionBoard } from "./SessionBoard";
 import { SessionList } from "./SessionList";
@@ -121,10 +121,16 @@ export function SessionWorkspace({
     };
   }, [rows.length, loadState]);
 
-  const dashboard = useMemo(
-    () => buildSessionDashboard(rows, Date.now(), usageOverview),
-    [rows, clock, usageOverview],
-  );
+  const lastDashboard = useRef<ReturnType<typeof buildSessionDashboard>>(undefined);
+  const dashboard = useMemo(() => {
+    const next = buildSessionDashboard(rows, Date.now(), usageOverview);
+    reuseSignals(next.attentionById, lastDashboard.current?.attentionById);
+    reuseSignals(next.diagnosticsById, lastDashboard.current?.diagnosticsById);
+    return next;
+  }, [rows, clock, usageOverview]);
+  useLayoutEffect(() => {
+    lastDashboard.current = dashboard;
+  }, [dashboard]);
   const results = useMemo(
     () => selectSessionResults(dashboard, filter, query, selectedTool),
     [dashboard, filter, query, selectedTool],

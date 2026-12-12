@@ -160,11 +160,10 @@ describe("HoverDetails", () => {
     const html = renderToStaticMarkup(
       createElement(
         I18nProvider,
-        { locale: "en" },
-        createElement(HoverDetails, {
+        { locale: "en", children: createElement(HoverDetails, {
           sessionStatus: "idle",
           items: [item],
-        }),
+        }) },
       ),
     );
 
@@ -178,8 +177,7 @@ describe("HoverDetails", () => {
     const html = renderToStaticMarkup(
       createElement(
         I18nProvider,
-        { locale: "en" },
-        createElement(HoverDetails, {
+        { locale: "en", children: createElement(HoverDetails, {
           sessionStatus: "idle",
           items: [
             {
@@ -212,7 +210,7 @@ describe("HoverDetails", () => {
               timestamp: 100,
             },
           ],
-        }),
+        }) },
       ),
     );
 
@@ -275,6 +273,20 @@ describe("calculateVirtualWindow", () => {
       startIndex: 0,
       endIndex: 3,
     });
+  });
+
+  it("finds both edges across a long transcript with uneven message heights", () => {
+    const heights = Array.from({ length: 10000 }, (_, index) => 35 + index % 137);
+    let cursor = 0;
+    const offsets = heights.map((height) => {
+      const start = cursor;
+      cursor += height + 10;
+      return start;
+    });
+    expect(calculateVirtualWindow(offsets, heights, offsets[8000] + 2, offsets[8050]))
+      .toEqual({ startIndex: 8000, endIndex: 8051 });
+    expect(calculateVirtualWindow(offsets, heights, cursor, cursor + 60))
+      .toEqual({ startIndex: 9999, endIndex: 9999 });
   });
 
   it("returns an empty range for empty inputs", () => {

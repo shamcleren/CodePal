@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sessionRecordToRow } from "./sessionRows";
 import { buildTraySessionSnapshot } from "../shared/traySessions";
 import type { UsageOverview } from "../shared/usageTypes";
-import { buildSessionDashboard, searchSessionRows, selectSessionResults, sessionBoardLanes } from "./sessionDashboard";
+import { buildSessionDashboard, reuseSignals, searchSessionRows, selectSessionResults, sessionBoardLanes } from "./sessionDashboard";
 import type { SessionRecord } from "../shared/sessionTypes";
 
 const now = 3_000_000;
@@ -12,6 +12,21 @@ function row(id: string, status: SessionRecord["status"], ageMinutes: number, ex
 }
 
 describe("session dashboard", () => {
+  it("reuses unchanged alerts while refreshing peer counts and clearing resolved conflicts", () => {
+    const active = ["one", "two", "three"].map((id) => row(id, "running", 0, { projectPath: "/app" }));
+    const first = buildSessionDashboard(active, now);
+    const same = buildSessionDashboard([...active, row("other", "running", 0)], now + 1000);
+    reuseSignals(same.attentionById, first.attentionById);
+    expect(same.attentionById.get("one")).toBe(first.attentionById.get("one"));
+    const fewer = buildSessionDashboard(active.slice(0, 2), now);
+    reuseSignals(fewer.diagnosticsById, first.diagnosticsById);
+    expect(fewer.diagnosticsById.get("one")).toMatchObject([{ peerCount: 2 }]);
+    expect(first.diagnosticsById.get("one")).toMatchObject([{ peerCount: 3 }]);
+    const done = buildSessionDashboard(active.slice(0, 1), now);
+    reuseSignals(done.attentionById, fewer.attentionById);
+    expect(done.attentionById.size).toBe(0);
+  });
+
   it("uses the same ordered sessions for each attention count, reason and queue entry", () => {
     const rows = [
       row("quiet", "running", 12),

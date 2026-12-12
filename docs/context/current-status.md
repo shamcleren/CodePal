@@ -7,6 +7,14 @@
 - On main, Sessions and the menu bar share attention rules. The list and board preserve project, tool and query filters. Session summaries and handoffs merge live activity with persisted history in chronological order.
 - Run `npm run verify:gate` for the current release checks. See [release assets](../release/release-assets.md) when changing public screenshots or video.
 
+## Concurrent sessions on main
+
+An expanded list row keeps the session order stable until it closes. The raw log follows the latest activity until you scroll up. When new activity arrives, use the footer button to resume. If the live buffer turned over while you were reading, CodePal requests a fresh history page when local history is available.
+
+The Electron suite includes a nine-session regression test. Run `npm run perf:sessions` on macOS for three longer runs against the production build. Each run opens a 90-message conversation, scrolls to the middle and sends 384 synthetic status updates for 24 sessions across eight projects through local IPC. It checks that the same message stays in view, verifies waiting and error states, resumes live activity in a compact window and checks the final update. The test uses a temporary home and stub CLIs.
+
+Compare the median renderer task and scripting times in milliseconds on the same machine with the same display settings. Frame intervals vary by refresh rate and window visibility. Timing is informational. Reading position and final states are assertions.
+
 ## Historical validation and release notes
 
 - Stack: CodePal desktop shell + React + TypeScript + electron-vite + Vitest + Tailwind CSS

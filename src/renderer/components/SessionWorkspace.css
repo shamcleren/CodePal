@@ -178,7 +178,7 @@
 .workspace-empty .workspace-empty__action:hover { border-color: var(--workspace-ink); }
 
 /* One Git label per project. Search results retain their own labels. */
-.workspace-main--sessions .session-list { padding: 0 2px 16px; gap: 5px; margin-inline: -2px; }
+.workspace-main--sessions .session-list { container: session-list / size; padding: 0 2px 16px; gap: 5px; margin-inline: -2px; }
 .session-list__project-group { gap: 5px; padding: 0; }
 .session-list__project-heading { gap: 2px; padding: 0; font-size: 13px; font-weight: 620; }
 .session-list__project-heading .session-list__project-count {
@@ -237,7 +237,24 @@
 }
 .workspace-main--sessions .session-row--error[data-attention]::after { background: var(--error); }
 .workspace-main--sessions .session-row:hover { background: var(--surface-hover); }
-.workspace-main--sessions .session-row--expanded { border-color: color-mix(in srgb, var(--workspace-ink) 48%, var(--border)); background: var(--workspace-panel); margin-block: 0; }
+/* Reserve the summary and actions inside the actual scroller, including compact windows. */
+.workspace-main--sessions .session-row--expanded {
+  display: flex;
+  flex-direction: column;
+  max-height: max(280px, 100cqh);
+  border-color: color-mix(in srgb, var(--workspace-ink) 48%, var(--border));
+  background: var(--workspace-panel);
+  margin-block: 0;
+  scroll-margin-block: 5px;
+}
+.session-row--expanded > .session-row__summary { flex-shrink: 0; }
+.session-row--expanded > .session-row__details-shell { min-height: 0; }
+@container session-list (max-height: 410px) {
+  .session-row__details-shell .session-row__details-header { min-height: 32px; }
+  .session-row__details-header .session-insight-trigger { padding: 4px 8px; }
+  .session-row__details-shell .session-row__footer { padding-block: 5px; }
+  .session-log-bar .session-briefing__raw-toggle { min-height: 24px; }
+}
 .workspace-main--sessions .session-row__summary {
   grid-template-columns: 34px minmax(0, 1fr);
   align-items: center;

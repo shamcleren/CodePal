@@ -124,6 +124,13 @@ function sessionMatchesRow(row: MonitorSessionRow, session: SessionRecord): bool
     row.id === session.id &&
     row.tool === session.tool &&
     row.status === session.status &&
+    row.updatedAt === session.updatedAt &&
+    row.firstUserPrompt === session.firstUserPrompt &&
+    row.startedAt === session.startedAt &&
+    row.latestRunningStartedAt === session.latestRunningStartedAt &&
+    row.latestRunningDurationMs === session.latestRunningDurationMs &&
+    row.sessionDurationMs === session.sessionDurationMs &&
+    row.modelSource === session.modelSource &&
     row.title === session.title &&
     row.task === session.task &&
     row.model === session.model &&
@@ -131,7 +138,7 @@ function sessionMatchesRow(row: MonitorSessionRow, session: SessionRecord): bool
     row.projectPath === session.projectPath &&
     row.projectName === session.projectName &&
     JSON.stringify(row.externalApproval) === JSON.stringify(session.externalApproval) &&
-    row.updatedAt === session.updatedAt &&
+    JSON.stringify(row.actionLog) === JSON.stringify(session.actionLog) &&
     row.lastUserMessageAt === session.lastUserMessageAt &&
     row.outcome === session.outcome &&
     sameActivityItems(row.activityItems, session.activityItems) &&
@@ -146,7 +153,7 @@ export function reconcileRows(
   locale: ResolvedLocale = "en",
 ): MonitorSessionRow[] {
   const currentById = new Map(currentRows.map((row) => [row.id, row]));
-  return sessions
+  const next = sessions
     .map((session) => {
       const existing = currentById.get(session.id);
       return existing && sessionMatchesRow(existing, session)
@@ -154,6 +161,8 @@ export function reconcileRows(
         : sessionRecordToRow(session, locale);
     })
     .sort(compareMonitorSessionRows);
+  return next.length === currentRows.length && next.every((row, index) => row === currentRows[index])
+    ? currentRows : next;
 }
 
 export function hydrateRowsIfEmpty(

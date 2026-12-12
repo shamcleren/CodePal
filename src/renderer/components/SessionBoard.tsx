@@ -11,7 +11,7 @@ import { sessionProjectKey } from "../projectGroups";
 import type { SessionAttentionReason } from "../../shared/sessionAttention";
 import { sessionBoardLanes, type SessionDashboard, type SessionFilter } from "../sessionDashboard";
 import { SessionHistoryTimeline, type SessionHistoryTimelineProps } from "./SessionHistoryTimeline";
-import { GitBranch, SessionContext, SessionJump, useSessionClock, useSessionContexts } from "./SessionIndicators";
+import { GitBranch, SessionContext, SessionJump, SessionElapsed, useHeartbeatTime, useSessionContexts } from "./SessionIndicators";
 import { WorkspaceDialog } from "./WorkspaceDialog";
 import { ToolGlyph } from "./ToolGlyph";
 
@@ -40,21 +40,21 @@ function BoardDetail({ onDismiss, ...props }: SessionHistoryTimelineProps & { on
   );
 }
 
-const BoardCard = memo(function BoardCard({ session, reasons, gitStatus, context, now, onInspect }: {
+const BoardCard = memo(function BoardCard({ session, reasons, gitStatus, context, onInspect }: {
   session: MonitorSessionRow;
   reasons?: SessionAttentionReason[];
   gitStatus?: ProjectGitStatus;
   context?: number;
-  now: number;
   onInspect: (id: string) => void;
 }) {
   const i18n = useI18n();
   const { t, locale } = i18n;
   const meta = toolDisplay(session.tool);
+  const now = useHeartbeatTime(session.status === "running");
   const heartbeat = computeRunningHeartbeat(session, now);
   const subagents = useMemo(() => countSessionSubagents(session.activityItems), [session.activityItems]);
   const elapsed = session.status === "running" && typeof session.latestRunningStartedAt === "number"
-    ? formatSessionDuration(now - session.latestRunningStartedAt, locale, { includeSeconds: true }) : undefined;
+    ? <SessionElapsed board startedAt={session.latestRunningStartedAt} fallback={session.updatedLabel} /> : undefined;
   const summary = session.collapsedSummary !== session.titleLabel ? session.collapsedSummary.trim() : null;
   const detail = reasons?.filter(({ kind }) => {
     if (!summary) return true;
@@ -100,7 +100,6 @@ export function SessionBoard({
   rows, dashboard, filter, searching, gitStatusByProject, usageOverview, historyVersion, onRespond,
 }: SessionBoardProps) {
   const { t } = useI18n();
-  const now = useSessionClock(rows);
   const [inspectedId, setInspectedId] = useState<string>();
   const [showOlder, setShowOlder] = useState(false);
   const selected = inspectedId && dashboard.all.find((row) => row.id === inspectedId);
@@ -112,7 +111,7 @@ export function SessionBoard({
     return (
       <BoardCard key={session.id} session={session} gitStatus={gitStatus(session)}
         reasons={dashboard.attentionById.get(session.id)} context={contexts.get(session.id)}
-        now={session.status === "running" ? now : dashboard.now} onInspect={setInspectedId} />
+        onInspect={setInspectedId} />
     );
   }
 

@@ -25,6 +25,7 @@ CodePal groups live sessions by project, shows which ones need you and tracks su
 | When you need to… | In CodePal |
 | --- | --- |
 | Check a stalled task | Open **Needs attention**. Select a project and filter by agent. The list and board keep the same filters. A same-directory warning means two sessions are active there. Check which files they touch. |
+| Read while agents run | Expand a session in the list and open its raw log. Scroll up to hold your place. **New activity ↓** takes you back to the latest message. Collapse the session to restore live sorting. |
 | Respond to a request | Click a session title in the menu bar to inspect it. **Jump** returns to the original tool where supported. Some tools can only bring the app window forward. |
 | Find an earlier decision | **⌘F** filters sessions. **⌘K** searches live sessions and indexed local history, or opens a workspace view. |
 | Switch agents | Inspect the latest reply, error and subagent results. Copy a Markdown handoff with the objective, branch and touched files when available. Review it before sharing. |

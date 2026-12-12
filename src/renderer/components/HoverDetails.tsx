@@ -1,11 +1,14 @@
 import {
   isValidElement,
+  memo,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type RefObject,
+  type JSX,
+  useCallback,
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -148,7 +151,7 @@ function isExternalTarget(href: string): boolean {
   return href.startsWith("/") || /^[.]{1,2}\//.test(href) || /^[A-Za-z0-9_-]+\//.test(href);
 }
 
-function RichTextBlock({ text }: { text: string }) {
+const RichTextBlock = memo(function RichTextBlock({ text }: { text: string }) {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const i18n = useI18n();
   const { cleanedText, chips } = parseMessageBody(text, (key, params) => i18n.t(key, params));
@@ -254,7 +257,7 @@ function RichTextBlock({ text }: { text: string }) {
       ) : null}
     </div>
   );
-}
+});
 
 function looksLikeDiff(text: string): boolean {
   const normalized = text.trimStart();
@@ -506,27 +509,23 @@ export function calculateVirtualWindow(
     return { startIndex: 0, endIndex: -1 };
   }
 
-  let startIndex = 0;
-  while (startIndex < offsets.length) {
-    const itemBottom = offsets[startIndex] + heights[startIndex];
-    if (itemBottom >= visibleTop) {
-      break;
-    }
-    startIndex += 1;
+  // Both edges are monotonic. Seek straight to a distant page on a scrollbar drag.
+  let low = 0;
+  let high = offsets.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (offsets[mid] + heights[mid] < visibleTop) low = mid + 1;
+    else high = mid;
   }
-
-  let endIndex = startIndex;
-  while (endIndex < offsets.length) {
-    if (offsets[endIndex] > visibleBottom) {
-      break;
-    }
-    endIndex += 1;
+  const startIndex = Math.min(low, offsets.length - 1);
+  high = offsets.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (offsets[mid] <= visibleBottom) low = mid + 1;
+    else high = mid;
   }
-
-  return {
-    startIndex: Math.min(startIndex, offsets.length - 1),
-    endIndex: Math.min(offsets.length - 1, Math.max(startIndex, endIndex)),
-  };
+  // Include the next row to cover fractional scroll positions.
+  return { startIndex, endIndex: Math.min(low, offsets.length - 1) };
 }
 
 function ToolGroupRows({ items }: { items: TimelineItem[] }) {
@@ -796,7 +795,7 @@ function ToolGroupItem({
   );
 }
 
-export function HoverDetails({ items, sessionStatus, scrollContainerRef }: HoverDetailsProps) {
+export const HoverDetails = memo(function HoverDetails({ items, sessionStatus, scrollContainerRef }: HoverDetailsProps) {
   const i18n = useI18n();
   const chronologicalItems = useMemo(() => [...items].reverse(), [items]);
   const primaryItems = useMemo(
@@ -815,7 +814,9 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
   const primarySectionRef = useRef<HTMLDivElement | null>(null);
   const itemNodesRef = useRef(new Map<string, HTMLElement>());
   const measuredHeightsRef = useRef<Record<string, number>>({});
-  const layoutRef = useRef<{ keys: string[]; offsets: number[]; heights: number[] }>({ keys: [], offsets: [], heights: [] });
+  const layoutRef = useRef<{ indices: Map<string, number>; offsets: number[]; heights: number[] }>({
+    indices: new Map(), offsets: [], heights: [],
+  });
   const renderedRangeRef = useRef({ startIndex: 0, endIndex: -1 });
   const scrollCorrectionRef = useRef(0);
   const pinBottomRef = useRef(false);
@@ -830,11 +831,7 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
 
   const primaryDisplayItems = useMemo(
     () => buildPrimaryDisplayItems(primaryItems, sessionStatus, i18n.t("session.typing")),
-    [primaryItems, sessionStatus],
-  );
-  const primaryEntries = useMemo(
-    () => buildPrimaryRenderEntries(primaryItems, sessionStatus, i18n.t("session.typing")),
-    [primaryItems, sessionStatus],
+    [primaryItems, sessionStatus, i18n],
   );
   const shouldVirtualize =
     primaryDisplayItems.length >= PRIMARY_VIRTUALIZATION_THRESHOLD && Boolean(scrollContainerRef?.current);
@@ -872,8 +869,8 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
         }
         const nextHeight = Math.ceil(entry.contentRect.height);
         if (nextHeight > 0 && measuredHeightsRef.current[key] !== nextHeight) {
-          const index = layoutRef.current.keys.indexOf(key);
-          const laidOut = index >= 0 ? layoutRef.current.heights[index] : undefined;
+          const index = layoutRef.current.indices.get(key);
+          const laidOut = index !== undefined ? layoutRef.current.heights[index] : undefined;
           // An item above the viewport changing height would push the content the reader
           // is looking at; keep it in place by moving the scroll position by the same amount.
           // A reader parked at the bottom stays at the bottom instead.
@@ -984,23 +981,46 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
       container.removeEventListener("scroll", scheduleSync);
       observer?.disconnect();
     };
-  }, [scrollContainerRef, shouldVirtualize, primaryDisplayItems.length]);
+  }, [scrollContainerRef, shouldVirtualize]);
 
-  function registerPrimaryItemNode(renderKey: string) {
-    return (node: HTMLDivElement | null) => {
-      const previous = itemNodesRef.current.get(renderKey);
-      if (previous && resizeObserverRef.current) {
-        resizeObserverRef.current.unobserve(previous);
-      }
-      if (!node) {
-        itemNodesRef.current.delete(renderKey);
-        return;
-      }
-      itemNodesRef.current.set(renderKey, node);
-      node.setAttribute("data-render-key", renderKey);
-      resizeObserverRef.current?.observe(node);
+  // React 19 callback-ref cleanup keeps surviving rows observed while the window slides.
+  const registerPrimaryItemNode = useCallback((node: HTMLDivElement | null) => {
+    const key = node?.dataset.renderKey;
+    if (!node || !key) return;
+    itemNodesRef.current.set(key, node);
+    resizeObserverRef.current?.observe(node);
+    return () => {
+      resizeObserverRef.current?.unobserve(node);
+      itemNodesRef.current.delete(key);
     };
-  }
+  }, []);
+
+  const layout = useMemo(() => {
+    if (!shouldVirtualize) return { heights: [], offsets: [], indices: new Map<string, number>(), totalHeight: 0 };
+    const heights = primaryDisplayItems.map((entry) => {
+      const renderKey = entry.kind === "item" ? entry.entry.renderKey : entry.renderKey;
+      if (entry.kind === "tool-group") {
+        const expanded = expandedToolGroups[renderKey] ?? false;
+        return measuredHeightsRef.current[renderKey] ?? (expanded ? Math.max(90, 60 + entry.items.length * 26) : 42);
+      }
+      const attached = entry.attachedToolGroup;
+      const attachedHeight = attached
+        ? expandedToolGroups[attached.renderKey]
+          ? Math.max(56, 32 + attached.items.length * 26)
+          : 26
+        : 0;
+      return measuredHeightsRef.current[renderKey] ?? estimatePrimaryEntryHeight(entry.entry) + attachedHeight;
+    });
+    const offsets: number[] = [];
+    let cursor = 0;
+    for (let index = 0; index < heights.length; index += 1) {
+      offsets.push(cursor);
+      cursor += heights[index] + (index < heights.length - 1 ? PRIMARY_ITEM_GAP_PX : 0);
+    }
+    const totalHeight = cursor;
+    const indices = new Map(primaryDisplayItems.map((entry, index) => [entry.renderKey, index]));
+    return { offsets, heights, totalHeight, indices };
+  }, [primaryDisplayItems, expandedToolGroups, shouldVirtualize, metricsVersion]);
 
   let primaryContent: JSX.Element;
   if (!shouldVirtualize) {
@@ -1034,37 +1054,14 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
       </div>
     );
   } else {
-    const heights = primaryDisplayItems.map((entry) => {
-      const renderKey = entry.kind === "item" ? entry.entry.renderKey : entry.renderKey;
-      if (entry.kind === "tool-group") {
-        const expanded = expandedToolGroups[renderKey] ?? false;
-        return measuredHeightsRef.current[renderKey] ?? (expanded ? Math.max(90, 60 + entry.items.length * 26) : 42);
-      }
-      const attached = entry.attachedToolGroup;
-      const attachedHeight = attached
-        ? expandedToolGroups[attached.renderKey]
-          ? Math.max(56, 32 + attached.items.length * 26)
-          : 26
-        : 0;
-      return measuredHeightsRef.current[renderKey] ?? estimatePrimaryEntryHeight(entry.entry) + attachedHeight;
-    });
-    const offsets: number[] = [];
-    let cursor = 0;
-    for (let index = 0; index < heights.length; index += 1) {
-      offsets.push(cursor);
-      cursor += heights[index] + (index < heights.length - 1 ? PRIMARY_ITEM_GAP_PX : 0);
-    }
-    const totalHeight = cursor;
+    const { offsets, heights, totalHeight } = layout;
     const { top: visibleTop, bottom: visibleBottom } = virtualBounds(scrollMetrics);
     const { startIndex, endIndex } =
       Number.isFinite(visibleBottom)
         ? calculateVirtualWindow(offsets, heights, visibleTop, visibleBottom)
-        : { startIndex: 0, endIndex: primaryEntries.length - 1 };
-    layoutRef.current = {
-      keys: primaryDisplayItems.map((entry) => (entry.kind === "item" ? entry.entry.renderKey : entry.renderKey)),
-      offsets,
-      heights,
-    };
+        // The log opens at the latest message. Never parse the whole history for the first frame.
+        : calculateVirtualWindow(offsets, heights, Math.max(0, totalHeight - 2 * PRIMARY_OVERSCAN_PX), totalHeight);
+    layoutRef.current = layout;
     renderedRangeRef.current = { startIndex, endIndex };
     const visibleEntries = primaryDisplayItems.slice(startIndex, endIndex + 1);
 
@@ -1077,7 +1074,8 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
             return (
               <div
                 key={renderKey}
-                ref={registerPrimaryItemNode(renderKey)}
+                ref={registerPrimaryItemNode}
+                data-render-key={renderKey}
                 className="session-stream__virtual-item"
                 style={{ top: `${offsets[absoluteIndex]}px` }}
                 data-timeline-anchor="true"
@@ -1141,4 +1139,4 @@ export function HoverDetails({ items, sessionStatus, scrollContainerRef }: Hover
       )}
     </div>
   );
-}
+});

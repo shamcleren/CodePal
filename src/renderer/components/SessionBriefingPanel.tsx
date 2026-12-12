@@ -8,14 +8,13 @@ import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
 
 export function SessionBriefingPanel({
-  session, items, reasons, loading, logCount, showRawLog, onToggle,
+  session, items, reasons, loading, logCount, onToggle,
 }: {
   session: MonitorSessionRow;
   items: ActivityItem[];
   reasons?: SessionAttentionReason[];
   loading: boolean;
   logCount: number;
-  showRawLog: boolean;
   onToggle: () => void;
 }) {
   const i18n = useI18n();
@@ -25,8 +24,8 @@ export function SessionBriefingPanel({
   ), [status, titleLabel, task, items]);
   const primary = reasons?.[0];
   const signal = primary && describeAttention(primary, session, i18n, Date.now());
-  const outcome = showRawLog ? undefined : briefing.latestOutcome;
-  const objective = showRawLog ? undefined : briefing.objective;
+  const outcome = briefing.latestOutcome;
+  const objective = briefing.objective;
   const tone = signal && briefing.latestOutcomeTone === "normal" ? "waiting" : briefing.latestOutcomeTone;
 
   return (
@@ -113,16 +112,16 @@ export function SessionBriefingPanel({
         </div>
       ) : null}
 
-      {!showRawLog && !signal && !objective && !outcome && !briefing.subagentTimeline.length && !loading && (
+      {!signal && !objective && !outcome && !briefing.subagentTimeline.length && !loading && (
         <p className="session-briefing__empty">{i18n.t("session.briefing.empty")}</p>
       )}
       {logCount > 0 && (
         <div className="session-briefing__raw-toggle-row">
-          <button type="button" className="session-briefing__raw-toggle" aria-expanded={showRawLog} onClick={onToggle}>
+          <button type="button" className="session-briefing__raw-toggle" aria-expanded="false" onClick={onToggle}>
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <path d={showRawLog ? "M2 8l4-4 4 4" : "M4 2l4 4-4 4"} />
+              <path d="M4 2l4 4-4 4" />
             </svg>
-            {showRawLog ? i18n.t("session.briefing.hideRawLog") : i18n.t("session.briefing.showRawLog", { count: logCount })}
+            {i18n.t("session.briefing.showRawLog", { count: logCount })}
           </button>
         </div>
       )}

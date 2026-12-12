@@ -21,16 +21,16 @@ export function SessionActionBar({
 }: SessionActionBarProps) {
   const i18n = useI18n();
   const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
-  const [caps, setCaps] = useState<SessionCapabilityManifest | null>(capabilities);
+  const [fallback, setFallback] = useState<SessionCapabilityManifest | null>(null);
+  const caps = capabilities ?? fallback;
 
   useEffect(() => {
-    if (capabilities) {
-      setCaps(capabilities);
-      return;
-    }
-    window.codepal.getSessionCapabilities(sessionId).then((manifest) => {
-      setCaps(manifest);
-    });
+    if (capabilities) return;
+    let active = true;
+    void window.codepal.getSessionCapabilities(sessionId).then((manifest) => {
+      if (active) setFallback(manifest);
+    }).catch(() => { /* Leave actions unavailable if the tool went away. */ });
+    return () => { active = false; };
   }, [sessionId, capabilities]);
 
   const executeAction = useCallback(

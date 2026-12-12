@@ -13,7 +13,7 @@ import {
   actionDisplayOptions,
   pendingActionButtonLabel,
   pendingEyebrow,
-} from "./SessionHistoryTimeline";
+} from "./sessionTimeline";
 import { summarizeSessionFooterUsage } from "./SessionFooterUsage";
 import type { MonitorSessionRow } from "../monitorSession";
 
@@ -152,10 +152,11 @@ describe("mergeSessionTimelineItems", () => {
   it("normalizes long live output once while merging a full history page", () => {
     const body = "Tool output with several words and spaces.\n".repeat(400);
     let liveBodyReads = 0;
-    const live = timelineItem({ id: "live-tool", kind: "tool", source: "tool", timestamp: 50_000 });
+    const live = timelineItem({ id: "live-tool", body, kind: "tool", source: "tool", timestamp: 50_000 });
     Object.defineProperty(live, "body", { get() { liveBodyReads += 1; return body; } });
     const history = Array.from({ length: 100 }, (_, index) => activityItem({
       id: `history-${index}`,
+      title: "Tool",
       kind: "tool",
       source: "tool",
       timestamp: index,

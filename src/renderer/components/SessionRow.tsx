@@ -5,7 +5,7 @@ import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import type { SessionDiagnostic } from "../../shared/sessionDiagnostics";
 import type { SessionAttentionReason } from "../../shared/sessionAttention";
 import { describeAttention } from "../attentionLabels";
-import { GitBranch, SessionJump, SessionContext } from "./SessionIndicators";
+import { GitBranch, SessionJump, SessionContext, SessionElapsed, useHeartbeatTime } from "./SessionIndicators";
 import { ToolGlyph } from "./ToolGlyph";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
@@ -65,7 +65,7 @@ function formatDiagnosticPill(
 export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function SessionRow({
   session,
   projectLabel,
-  durationLabel = session.durationLabel,
+  durationLabel,
   attentionReasons,
   showBranch = true,
   diagnostics,
@@ -79,19 +79,20 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
   onToggleExpanded,
   onRespond,
 }, ref) {
-  const [hasEverExpanded, setHasEverExpanded] = useState(expanded);
-  if (expanded && !hasEverExpanded) {
-    setHasEverExpanded(true);
-  }
-
   const i18n = useI18n();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const meta = toolDisplay(session.tool);
   const stateLabel = i18n.t(`session.state.${session.status}`);
+  const heartbeatTime = useHeartbeatTime(session.status === "running", now);
+  const elapsed = session.status === "running" && typeof session.latestRunningStartedAt === "number";
+  const duration = typeof session.latestRunningDurationMs === "number"
+    ? formatSessionDuration(session.latestRunningDurationMs, i18n.locale, { includeSeconds: true }) : undefined;
+  const durationText = durationLabel ?? (duration
+    ? i18n.t("session.meta.runningDuration", { duration }) : session.durationLabel);
   const primary = attentionReasons?.[0];
   const reason = primary && (primary.kind === "waiting" || primary.kind === "failed" || primary.kind === "needs_follow_up")
-    ? describeAttention(primary, session, i18n, now ?? Date.now()).reason : undefined;
+    ? describeAttention(primary, session, i18n, heartbeatTime).reason : undefined;
   // A restored row can use the first prompt as its heading and the saved title as its subtitle.
   // Keep that identity visible when the briefing replaces the live message preview.
   const summary = normalizeComparableText(session.collapsedSummary);
@@ -102,7 +103,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
     .filter((entry): entry is { diag: SessionDiagnostic; label: string } => Boolean(entry.label))
     .slice(0, 2);
   const subagentCount = useMemo(() => countSessionSubagents(session.activityItems), [session.activityItems]);
-  const heartbeat = computeRunningHeartbeat(session, now ?? Date.now());
+  const heartbeat = computeRunningHeartbeat(session, heartbeatTime);
   async function handleConfirmDelete() {
     if (deleting) return;
     setDeleting(true);
@@ -189,8 +190,10 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
               <span className={`state state-${session.status}`}>{stateLabel}</span>
               <span className="session-row__time">{session.updatedLabel}</span>
             </span>
-            {(durationLabel || typeof contextPercent === "number") && <span className="session-row__stats">
-              {durationLabel && <span className="session-row__meta-item">{durationLabel}</span>}
+            {(elapsed || durationText || typeof contextPercent === "number") && <span className="session-row__stats">
+              {(elapsed || durationText) && <span className="session-row__meta-item">
+                {elapsed ? <SessionElapsed now={now} startedAt={session.latestRunningStartedAt!} fallback={session.durationLabel} /> : durationText}
+              </span>}
               <SessionContext percent={contextPercent} />
             </span>}
           </span>
@@ -231,7 +234,7 @@ export const SessionRow = memo(forwardRef<HTMLElement, SessionRowProps>(function
           </button>
         </>
       )}
-      {hasEverExpanded ? (
+      {expanded ? (
         <SessionHistoryTimeline
           key={`${session.id}:${historyVersion}`}
           session={session}

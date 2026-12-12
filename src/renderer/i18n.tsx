@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import type { AppLocale, MessageParams, ResolvedLocale } from "../shared/i18nTypes";
 
@@ -25,7 +25,10 @@ const ZH_CN_MESSAGES: MessageDictionary = {
   "session.briefing.toolsSummary": "{calls} 次工具调用 · {unique} 种工具",
   "session.briefing.toolsErrors": "{errors} 次失败",
   "session.briefing.showRawLog": "查看原始记录 ({count})",
-  "session.briefing.hideRawLog": "收起原始记录",
+  "session.briefing.hideRawLog": "返回摘要",
+  "session.log.latest": "跟随最新",
+  "session.log.reading": "正在阅读历史",
+  "session.footer.newActivity": "有新动态 ↓",
   "session.briefing.loadOlder": "加载更早记录",
   "session.briefing.subagentTools": "{count} 次工具",
   "session.observe.subagents": "{count} 子 Agent",
@@ -864,7 +867,10 @@ const EN_MESSAGES: MessageDictionary = {
   "session.briefing.toolsSummary": "{calls} tool calls · {unique} tools",
   "session.briefing.toolsErrors": "{errors} failed",
   "session.briefing.showRawLog": "View raw log ({count})",
-  "session.briefing.hideRawLog": "Hide raw log",
+  "session.briefing.hideRawLog": "Back to summary",
+  "session.log.latest": "Following latest",
+  "session.log.reading": "Reading history",
+  "session.footer.newActivity": "New activity ↓",
   "session.briefing.loadOlder": "Load older",
   "session.briefing.subagentTools": "{count} tools",
   "session.observe.subagents": "{count} subagents",
@@ -1739,7 +1745,7 @@ export function I18nProvider({
   locale: ResolvedLocale;
   children: ReactNode;
 }) {
-  const value = createI18nValue(locale);
+  const value = useMemo(() => createI18nValue(locale), [locale]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

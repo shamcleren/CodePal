@@ -5,18 +5,18 @@ import type { MonitorSessionRow, TimelineItem } from "./monitorSession";
 import { createI18nValue } from "./i18n";
 import { summarizeMessageBody } from "./messageBody";
 
-function formatUpdatedAt(updatedAt: number, locale: ResolvedLocale): string {
-  const date = new Date(updatedAt);
-  if (Number.isNaN(date.getTime())) {
-    return "unknown";
-  }
+const updatedFormatters = new Map<ResolvedLocale, Intl.DateTimeFormat>();
 
-  return date.toLocaleString(locale, {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+function formatUpdatedAt(updatedAt: number, locale: ResolvedLocale): string {
+  if (!Number.isFinite(new Date(updatedAt).getTime())) return "unknown";
+  let formatter = updatedFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+    });
+    updatedFormatters.set(locale, formatter);
+  }
+  return formatter.format(updatedAt);
 }
 
 const LOW_SIGNAL_EVENT_NAMES = new Set([

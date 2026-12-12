@@ -4,7 +4,6 @@ import type { UsageOverview } from "../../shared/usageTypes";
 import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import type { SessionDiagnostic } from "../../shared/sessionDiagnostics";
 import type { SessionAttentionReason } from "../../shared/sessionAttention";
-import { formatSessionDuration } from "../../shared/sessionTiming";
 import {
   isUnknownProjectPath,
   projectDisplayName,
@@ -14,7 +13,7 @@ import type { MonitorSessionRow } from "../monitorSession";
 import { groupSessionsByProject, moveProjectKey, orderProjectGroups, sessionProjectKey } from "../projectGroups";
 import type { DropPlacement } from "../projectGroups";
 import { readSessionListPreferences, writeSessionListPreferences } from "../projectViewPreferences";
-import { GitBranch, useSessionClock, useSessionContexts } from "./SessionIndicators";
+import { GitBranch, useSessionContexts } from "./SessionIndicators";
 import { SessionRow } from "./SessionRow";
 
 type SessionListProps = {
@@ -41,25 +40,28 @@ type SessionDragState = {
   placement?: DropPlacement;
 };
 
-function sessionDurationLabel(
-  session: MonitorSessionRow,
-  now: number,
-  locale: ReturnType<typeof useI18n>["locale"],
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  if (session.status === "running" && typeof session.latestRunningStartedAt === "number") {
-    const duration = formatSessionDuration(now - session.latestRunningStartedAt, locale, {
-      includeSeconds: true,
-    });
-    return duration ? t("session.meta.runningDuration", { duration }) : session.durationLabel;
-  }
-  if (typeof session.latestRunningDurationMs === "number") {
-    const duration = formatSessionDuration(session.latestRunningDurationMs, locale, {
-      includeSeconds: true,
-    });
-    return duration ? t("session.meta.runningDuration", { duration }) : session.durationLabel;
-  }
-  return session.durationLabel;
+// Reordering a mounted row can detach its scroll container in Chromium. Preserve
+// the committed reading order while expanded, but always use the latest records.
+function useReadingOrder(incoming: MonitorSessionRow[], expandedId: string | null) {
+  const previous = useRef<string[]>([]);
+  const rows = useMemo(() => {
+    if (!expandedId) return incoming;
+    const current = new Map(incoming.map((row) => [row.id, row]));
+    if (!current.has(expandedId)) return incoming;
+    const ordered: MonitorSessionRow[] = [];
+    for (const id of previous.current) {
+      const row = current.get(id);
+      if (row) {
+        ordered.push(row);
+        current.delete(id);
+      }
+    }
+    return ordered.concat([...current.values()]);
+  }, [expandedId, incoming]);
+  useLayoutEffect(() => {
+    previous.current = rows.map((row) => row.id);
+  }, [rows]);
+  return rows;
 }
 
 function toggleSetValue(current: ReadonlySet<string>, key: string): Set<string> {
@@ -121,7 +123,7 @@ function sameOrder(left: readonly string[], right: readonly string[]): boolean {
 }
 
 export function SessionList({
-  sessions,
+  sessions: incoming,
   label,
   flat = false,
   scoped = false,
@@ -135,8 +137,7 @@ export function SessionList({
   usageOverview,
   onRespond,
 }: SessionListProps) {
-  const { locale, t } = useI18n();
-  const clockNow = useSessionClock(sessions, now);
+  const { t } = useI18n();
   const initialPreferencesRef = useRef<ReturnType<typeof readSessionListPreferences> | null>(null);
   if (initialPreferencesRef.current === null) {
     initialPreferencesRef.current = readSessionListPreferences();
@@ -145,6 +146,7 @@ export function SessionList({
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(
     initiallyExpandedSessionId ?? null,
   );
+  const sessions = useReadingOrder(incoming, expandedSessionId);
   const [projectOrder, setProjectOrder] = useState<string[]>(() => initialPreferences.projectOrder);
   const [collapsedProjectKeys, setCollapsedProjectKeys] = useState<Set<string>>(
     () => new Set(initialPreferences.collapsedProjectKeys),
@@ -296,8 +298,8 @@ export function SessionList({
       const list = row.closest<HTMLElement>(".session-list");
       if (
         list &&
-        row.nextElementSibling === null &&
-        row.parentElement?.nextElementSibling === null
+        row.parentElement?.nextElementSibling === null &&
+        !row.closest(".session-list__project-group")?.nextElementSibling
       ) {
         list.scrollTop = list.scrollHeight;
       }
@@ -352,28 +354,27 @@ export function SessionList({
       const prev = prevPendingCounts.current[session.id] ?? 0;
       const next = session.pendingCount ?? 0;
       if (!initiallyExpandedSessionId && prev === 0 && next > 0) {
-        setExpandedSessionId(session.id);
+        setExpandedSessionId((current) => current ?? session.id);
       }
       prevPendingCounts.current[session.id] = next;
     }
   }, [sessions, initiallyExpandedSessionId]);
 
   function renderSession(session: MonitorSessionRow) {
-    const durationLabel = sessionDurationLabel(session, clockNow, locale, t);
     const project = isUnknownProjectPath(session.projectPath)
       ? t("tokenStats.unknownProject") : session.projectName || projectDisplayName(session.projectPath);
     const gitStatus = gitStatusByProject?.[sessionProjectKey(session.projectPath)];
     return (
       <div key={session.id} className="session-list__session-shell">
         <SessionRow ref={expandedSessionId === session.id ? expandedRowRef : undefined}
-          session={session} durationLabel={durationLabel}
+          session={session}
           projectLabel={flat && !scoped ? project : undefined}
           attentionReasons={attentionById?.get(session.id)}
           showBranch={flat && !scoped}
           diagnostics={diagnosticsById?.get(session.id)}
           gitStatus={gitStatus}
           contextPercent={contextPercentBySession.get(session.id)}
-          now={session.status === "running" ? clockNow : undefined}
+          now={now}
           historyVersion={historyVersion} expanded={expandedSessionId === session.id} deemphasized={false}
           onToggleExpanded={toggleExpanded} onRespond={onRespond} />
       </div>

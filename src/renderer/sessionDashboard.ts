@@ -7,6 +7,22 @@ import type { MonitorSessionRow } from "./monitorSession";
 
 export type SessionFilter = "all" | "running" | "attention";
 
+// Every diagnostic is a flat set of scalar fields. Keep the committed references
+// for unaffected rows, including when peers in the same workspace send updates.
+export function reuseSignals<T extends object>(
+  next: Map<string, T[]>, previous?: ReadonlyMap<string, T[]>,
+) {
+  if (!previous) return;
+  for (const [id, signals] of next) {
+    const prior = previous.get(id);
+    if (prior?.length === signals.length && signals.every((signal, index) => {
+      const other = prior[index];
+      const keys = Object.keys(signal) as (keyof T)[];
+      return keys.length === Object.keys(other).length && keys.every((key) => signal[key] === other[key]);
+    })) next.set(id, prior);
+  }
+}
+
 export function buildSessionDashboard(rows: MonitorSessionRow[], now: number, usageOverview?: UsageOverview | null) {
   const usageBySession = new Map((usageOverview?.sessions ?? []).map((usage) => [usage.sessionId, usage]));
   const { attentionById, diagnosticsById } = sessionAttention(rows, usageBySession, now);

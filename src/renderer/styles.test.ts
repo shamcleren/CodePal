@@ -4,9 +4,14 @@ import { describe, expect, it } from "vitest";
 
 const stylesPath = path.resolve(process.cwd(), "src/renderer/styles.css");
 
+const baseFiles = ["styles.css", "components/SessionDetails.css", "components/SessionStream.css"];
+
+function readStyles(files = baseFiles) {
+  return files.map((file) => fs.readFileSync(path.resolve(path.dirname(stylesPath), file), "utf8")).join("\n");
+}
+
 function workspaceStyles() {
-  return ["styles.css", "workspace.css", "components/SessionWorkspace.css", "components/CommandPalette.css"]
-    .map((file) => fs.readFileSync(path.resolve(path.dirname(stylesPath), file), "utf8")).join("\n");
+  return readStyles([...baseFiles, "workspace.css", "components/SessionWorkspace.css", "components/CommandPalette.css"]);
 }
 
 function cssBlock(css: string, selector: string): string {
@@ -64,7 +69,7 @@ function componentCss(css: string): string {
 
 describe("renderer layout styles", () => {
   it("keeps the session list scrollable inside the floating window", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = readStyles();
 
     expect(css).toMatch(/\.app\s*\{[\s\S]*height:\s*100vh;/);
     expect(css).toMatch(/\.app\s*\{[\s\S]*overflow:\s*hidden;/);
@@ -74,7 +79,7 @@ describe("renderer layout styles", () => {
   });
 
   it("keeps the contained session details layout", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = readStyles();
 
     expect(css).toMatch(/\.app-header__actions\s*\{/);
     expect(css).toMatch(/\.app-update-button\s*\{/);
@@ -199,7 +204,7 @@ describe("renderer layout styles", () => {
   });
 
   it("keeps page scope controls and coverage pills safe in narrow windows", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = readStyles();
 
     const modelName = cssBlock(css, ".session-row__model-name");
     expect(modelName).toContain("display: inline;");
@@ -220,7 +225,7 @@ describe("renderer layout styles", () => {
   });
 
   it("keeps analytics text and surfaces theme-aware in light mode", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = readStyles();
 
     expect(css).toMatch(/--text-muted:/);
     expect(css).toMatch(/--text-faint:/);
@@ -281,7 +286,7 @@ describe("renderer layout styles", () => {
   });
 
   it("keeps built-in theme templates aligned on semantic tokens", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = readStyles();
 
     expect(themeTokens(css, "paper-ops")).toEqual(themeTokens(css, "graphite-ops"));
     expect(themeTokens(css, "graphite-ops")).toEqual(
@@ -310,7 +315,7 @@ describe("renderer layout styles", () => {
   });
 
   it("keeps the work review source summary aligned as compact pills", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = readStyles();
 
     expect(cssBlock(css, ".work-review__detail-head")).toContain("align-items: center;");
     expect(cssBlock(css, ".work-review__sources")).toContain("display: inline-flex;");
@@ -320,7 +325,7 @@ describe("renderer layout styles", () => {
   });
 
   it("keeps light-mode work review day tabs visually separated", () => {
-    const css = fs.readFileSync(stylesPath, "utf8");
+    const css = readStyles();
 
     expect(css).toMatch(/--work-review-day-bg:/);
     expect(css).toMatch(/--work-review-day-border:/);

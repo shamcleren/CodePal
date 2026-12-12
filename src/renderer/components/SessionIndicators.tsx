@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { formatSessionDuration } from "../../shared/sessionTiming";
 import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import { sessionContextPercent } from "../../shared/sessionDiagnostics";
 import type { UsageOverview } from "../../shared/usageTypes";
@@ -6,30 +7,46 @@ import { toolDisplay } from "../agentDisplay";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
 
-export function useSessionClock(sessions: MonitorSessionRow[], explicitNow?: number): number {
-  const [liveNow, setLiveNow] = useState(() => explicitNow ?? Date.now());
-  const hasRunningTimer = sessions.some(
-    (session) => session.status === "running" && typeof session.latestRunningStartedAt === "number",
-  );
+// One clock per window. Only elapsed labels need the one-second tick.
+const listeners = new Set<() => void>();
+let clockId: number | undefined;
+let timestamp = Date.now();
 
-  useEffect(() => {
-    if (explicitNow !== undefined) {
-      setLiveNow(explicitNow);
-      return;
-    }
-    if (!hasRunningTimer) {
-      return;
-    }
-    setLiveNow(Date.now());
-    const intervalId = window.setInterval(() => {
-      setLiveNow(Date.now());
+function subscribeClock(listener: () => void) {
+  if (!listeners.size) {
+    timestamp = Date.now();
+    clockId = window.setInterval(() => {
+      timestamp = Date.now();
+      listeners.forEach((notify) => notify());
     }, 1000);
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [explicitNow, hasRunningTimer]);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) window.clearInterval(clockId);
+  };
+}
 
-  return explicitNow ?? liveNow;
+const noClock = () => () => {};
+const readClock = () => timestamp;
+const readMinute = () => Math.floor(timestamp / 60_000);
+
+export function useHeartbeatTime(running: boolean, now?: number) {
+  useSyncExternalStore(running && now === undefined ? subscribeClock : noClock, readMinute, readMinute);
+  return now ?? Date.now();
+}
+
+export function SessionElapsed({ startedAt, now, board, fallback }: {
+  startedAt: number;
+  now?: number;
+  board?: boolean;
+  fallback: string;
+}) {
+  const { t, locale } = useI18n();
+  const tick = useSyncExternalStore(now === undefined ? subscribeClock : noClock, readClock, readClock);
+  const duration = formatSessionDuration((now ?? tick) - startedAt, locale, { includeSeconds: true });
+  if (!duration) return fallback;
+  return board ? duration : t("session.meta.runningDuration", { duration });
 }
 
 export function useSessionContexts(overview?: UsageOverview | null) {

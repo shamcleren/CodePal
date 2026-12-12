@@ -2,6 +2,8 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { TrayPopover } from "./components/TrayPopover";
 import "./styles.css";
+import "./components/SessionDetails.css";
+import "./components/SessionStream.css";
 import "./workspace.css";
 import "./components/SessionWorkspace.css";
 

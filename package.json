@@ -29,6 +29,7 @@
     "seed:history": "node scripts/seed-history.mjs",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test -c playwright.e2e.config.ts",
+    "perf:sessions": "npm run build && CODEPAL_SESSION_PERF=1 playwright test -c playwright.e2e.config.ts codepal-multi-agent --repeat-each=3",
     "promo:capture": "node scripts/capture-promo-assets.mjs",
     "pricing:check": "vitest run src/main/pricing/modelPricingCatalog.test.ts",
     "verify:gate": "node scripts/verify-gate.mjs",
