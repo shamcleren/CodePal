@@ -48,6 +48,7 @@ CodePal 绝不会：
   - **Antigravity**：通过官方 Antigravity CLI 内置只读 `/usage` 查询，不发模型请求，也不读取或转交 Google 凭据。[Antigravity CLI 文档](https://antigravity.google/docs/cli/reference/)
   - **Cursor**：在专用本地目录调用官方 `cursor-agent` 内置 `/usage` 界面；成功读数按统一自动刷新间隔复用（默认 5 分钟，可选 5 / 10 / 15 / 30 / 60 分钟；同账号/团队刷新失败时最多保留上次读数 1 小时，且不超过重置日）。[Cursor 工作人员回复](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor 服务条款](https://cursor.com/terms-of-service)
   - **Claude Code 与 CodeBuddy**：`statusLine` 快照和 Hook 事件均为纯本地观测输入。[Claude 状态栏](https://code.claude.com/docs/en/statusline) · [CodeBuddy Hooks](https://www.codebuddy.ai/docs/zh/cli/hooks-guide)
+- **可选的 OTLP 追踪导出**与本地接收端互相独立。导出默认关闭。配置并开启后，CodePal 可能向指定服务发送会话元信息、提示词、助手回复、工具输入输出和子任务内容。连接测试也会访问该地址。密钥脱敏默认关闭，开启后按规则匹配，仍可能遗漏敏感信息。启用前请确认接收方和数据保留方式。
 
 ## 本地存储
 
@@ -61,7 +62,7 @@ CodePal 将设置、额度固定偏好、更新状态和可选 SQLite 历史库�
 ## 敏感数据与脱敏说明
 
 - 上游日志和本地历史库在保留窗口内可能包含提示词、代码片段和本地文件路径。
-- **跨 Agent 交接包（Handoff Pack）** 与 **工作回顾站会日报 / 周期汇总导出** 均内置脱敏开关，可在复制到剪贴板前自动隐藏用户主目录路径和疑似密钥字符串。
+- 交接包和工作回顾可过滤部分疑似密钥。摘要与剪贴板内容仍可能包含路径、提示词或代码，请在分享前核对。
 - 「复制诊断信息」仅输出监听与接入状态摘要，不包含 Cookie 或对话正文，但对外分享前仍建议自行复核。
 
 ## 如何删除 CodePal 本地数据

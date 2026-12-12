@@ -8,8 +8,8 @@ Modern engineering workflows no longer live inside a single AI IDE. Developers r
 
 CodePal sits above all of them as a **non-intrusive, zero-proxy, personal-first desktop layer** that combines:
 
-1. **Ambient Entry (Menu Bar + Popover + `⌘K` Palette)**: glanceable live running/attention status + pinned subscription quotas in the macOS menu bar, an instant Popover for 1-click session jump without window switching, and a global command palette over local session memory.
-2. **Live Mission Control (`Sessions`)**: unified multi-agent session list grouped by project, priority Attention Queue, real-time anomaly diagnostics (tool retry loops, cache-hit collapse, context cliff, cost spikes), Git branch/worktree awareness + concurrent-workspace collision alerts, and 1-click cross-agent Handoff Pack export.
+1. **Ambient Entry (Menu Bar + Popover + `⌘K` Palette)**: glanceable live running/attention status + pinned subscription quotas in the macOS menu bar, an instant Popover for 1-click session jump without window switching, and an in-app command palette over local session memory.
+2. **Live Mission Control (`Sessions`)**: project-scoped list and board with shared filters, priority Attention Queue, real-time anomaly diagnostics (tool retry loops, cache-hit collapse, context cliff, cost spikes), Git branch/worktree awareness + concurrent-workspace collision alerts, and 1-click cross-agent Handoff Pack export.
 3. **Subscription Quota & Burn-Rate Guard (`Quotas`)**: official CLI / status-derived remaining allowances across Claude Code, Codex, Cursor, and Antigravity, native macOS menu bar stacked pins, 24h/7d/30d burn curves, deterministic burn-velocity / time-to-exhaustion (TTE) pacing forecasts, and threshold/reset alerts.
 4. **Local Agent Observability (`Analytics` + Session Trace Analysis)**: Langfuse-inspired per-turn trace inspection (latency, TTFT, tokens, cost, tool P50/P95 & error rates), Prompt Cache Savings ROI, multi-dimensional LTTB trend charts, remote-synced model pricing trends, and offline HTML reports.
 5. **Engineering Work Memory (`Work Review`)**: project-grouped daily timeline pairing observed sessions with read-only local Git commits/diff stats, SQLite FTS5 full-text memory search across past conversations, and 1-click deterministic standup/weekly Markdown exports.
@@ -21,7 +21,7 @@ CodePal is deliberately **stronger on visibility, diagnostics, and local memory 
 - **Zero request proxy**: the earlier Provider Gateway / HTTP proxy and remote LLM report path were retired in v1.3.19+. CodePal never intercepts inference traffic or stores upstream API keys to proxy models.
 - **Native flow untouched**: approvals, tool execution, and prompts stay inside Claude Code / Codex / Cursor / Antigravity / CodeBuddy. CodePal never blocks or intercepts native approval loops.
 - **Gracefully degradable (fail-open)**: hooks, transcript watchers, official CLI quota checks, and read-only Git probes fail open. Closing or crashing CodePal never stalls an active coding agent.
-- **Local-first by default**: session transcripts, token history, quota samples, and Git metadata stay in local SQLite (`~/Library/Application Support/codepal/history.sqlite`) with explicit retention and redaction controls.
+- **Local-first by default**: session transcripts, token history, quota samples, and Git metadata stay in local SQLite (`~/Library/Application Support/CodePal/history.sqlite`) with explicit retention and redaction controls.
 - **No bossware**: workflow-health, cache efficiency, and tool friction diagnostics exist strictly to help individual developers eliminate waste and stall time — never for team leaderboards or developer scoring.
 
 ## Architecture Shape
@@ -73,6 +73,7 @@ Main responsibilities:
 - SQLite FTS5 full-text memory search accessible from the `⌘K` Command Palette.
 
 ### 5. Opt-In & Deferred Layers
+- **Outbound OTLP trace export** is separately opt-in. It can include prompts, responses and tool data. See [privacy and data boundaries](../support/privacy-and-data.md).
 - **Local OTLP Receiver (Shipped in `v1.4.0`, Opt-in)**: loopback-only (`127.0.0.1:43180`, disabled by default) OTLP/HTTP JSON telemetry ingest for OTel-capable coding agents.
 - **ACP Quick-Handoff Sessions (Deferred)**: strictly opt-in CodePal-owned ACP sessions without modifying observe-only native sessions.
 - **Shared Ops Visibility / Cloud Sync (Deferred)**: remains explicitly deferred until individual local-first value is deeply established and an updated opt-in privacy model is designed.

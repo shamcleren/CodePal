@@ -3,7 +3,12 @@
 ## Repository State
 
 - Repository: `shamcleren/CodePal`
-- Local path: `/Users/renjinming/code/my_porjects/shamcleren/CodePal`
+- [Latest stable release](https://github.com/shamcleren/CodePal/releases/latest) and [main branch preview](https://shamcleren.github.io/CodePal/) are separate. The preview uses synthetic sessions and quota history.
+- On main, Sessions and the menu bar share attention rules. The list and board preserve project, tool and query filters. Session summaries and handoffs merge live activity with persisted history in chronological order.
+- Run `npm run verify:gate` for the current release checks. See [release assets](../release/release-assets.md) when changing public screenshots or video.
+
+## Historical validation and release notes
+
 - Stack: CodePal desktop shell + React + TypeScript + electron-vite + Vitest + Tailwind CSS
 - Bootstrap status: complete
 - Minimum acceptance baseline last refreshed on 2026-04-13:
@@ -61,7 +66,7 @@
   - release hook regenerates stale `latest-mac.yml` for the current version and redacts Apple notary secrets from release logs.
 - v1.1.9 hotfix validation on 2026-05-19 covers legacy `history.sqlite` migration from the pre-`source_key` token usage schema and verifies the app can still open with history disabled when persistence startup fails.
 - v1.1.10 patch validation on 2026-05-19 covers inflated analytics totals from duplicated local history imports, repeated Codex token snapshots, and Codex cached-input double counting.
-- v1.0.3 through v1.3.34 are all shipped; **v1.4.0** ships Waves 0–3 on `main` with automated zero-regression CI/E2E/Release verification gates (`npm run verify:gate`, `npm run release:cut`).
+- v1.0.3 through v1.3.34 are all shipped; **v1.4.0** shipped Waves 0–3 with automated zero-regression CI/E2E/Release verification gates (`npm run verify:gate`, `npm run release:cut`).
 - v1.3.18–v1.3.34 highlights (shipped on `origin/main`):
   - retired local Provider Gateway / request proxy and remote LLM report generation (`a8f654f1`)
   - redesigned 4-view workspace (`Sessions`, `Subscription Quotas`, `Analytics`, `Work Review`) with sidebar/responsive navigation (`a6dacd14`)

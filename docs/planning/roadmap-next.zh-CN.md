@@ -2,11 +2,11 @@
 
 ## 文档目的
 
-本路线图记录已在 `main` 分支发布的 **`v1.4.0`** 本地任务控制塔 × Agent 可观测基线，并明确 `v1.4.0` 之后的演进优先级与产品边界。
+下文保留 v1.4.0 阶段的里程碑及后续计划。已发布的改动以[最新正式版](https://github.com/shamcleren/CodePal/releases/latest)为准，主分支新界面可在[产品页](https://shamcleren.github.io/CodePal/?lang=zh)预览。
 
 ## 产品定位
 
-在多 Agent 并行工作流时代，开发者通常同时混用 Claude Code、Codex、Cursor、Antigravity、CodeBuddy、JetBrains、OpenCode 与 Gemini CLI。各大厂商只关注自家封闭生态，而 CodePal 作为**零代理、非侵入、纯本地**的中立控制塔与可观测层横跨其上。
+在多 Agent 并行工作流时代，开发者通常同时混用 Claude Code、Codex、Cursor、Antigravity、CodeBuddy、JetBrains、OpenCode 与 Gemini CLI。各大厂商只关注自家封闭生态，而 CodePal 作为**零代理、非侵入、本地优先**的中立控制塔与可观测层横跨其上。
 
 **CodePal 是：**
 - **零打断轻入口**：macOS 菜单栏实时状态 + 交互式 Popover 快捷面板 + `⌘K` 全局命令面板

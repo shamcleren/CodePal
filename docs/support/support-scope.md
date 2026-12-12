@@ -1,6 +1,6 @@
 # Support Scope
 
-This document defines what CodePal (`v1.4.0` baseline) treats as in-scope support for releases and issue triage.
+This document defines what CodePal treats as in-scope support for releases and issue triage.
 
 ## Platform
 
@@ -34,7 +34,7 @@ CodePal is local-first and monitoring-first. The supported baseline includes:
 - subscription quota tracking, menu bar pins, burn-rate pacing (TTE), and low/reset alerts for supported providers
 - local Usage Analytics, Langfuse-style per-turn Session Analysis, Global Tool & MCP Reliability Rankings, Prompt Cache ROI, and offline HTML reports
 - Git-grounded Work Review, redacted Standup / Range Markdown export, and SQLite FTS5 `⌘K` memory search
-- integration diagnostics/repair, Read-Only Agent Environment & MCP Audit, opt-in loopback-only OTLP/HTTP receiver, and the repository companion CLI
+- integration diagnostics/repair, Read-Only Agent Environment & MCP Audit, opt-in local OTLP receiver and outbound trace export, and the repository companion CLI
 
 The following are outside the current support promise:
 

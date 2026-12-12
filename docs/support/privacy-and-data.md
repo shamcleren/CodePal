@@ -48,6 +48,7 @@ Opening the session dashboard processes local activity only. The following featu
   - **Antigravity**: calls the official Antigravity CLI built-in read-only `/usage` command without sending model prompts or reading Google credentials. [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/)
   - **Cursor**: runs the official `cursor-agent` built-in `/usage` view in a dedicated local working directory; successful readings are reused for the configured auto-refresh interval (default 5 minutes; configurable 5 / 10 / 15 / 30 / 60 min), or up to 1 hour if a subsequent refresh fails on the same account/team, capped at the reset date. [Cursor staff discussion](https://forum.cursor.com/t/is-a-local-script-that-reads-my-own-usage-from-the-clis-usage-screen-ok-under-the-terms/178652/4) · [Cursor terms](https://cursor.com/terms-of-service)
   - **Claude Code & CodeBuddy**: `statusLine` snapshots and hook events are purely local inputs. [Claude status line](https://code.claude.com/docs/en/statusline) · [CodeBuddy Hooks](https://www.codebuddy.ai/docs/cli/hooks-guide)
+- **Optional outbound OTLP traces** are separate from the local receiver. Export is off by default. If you configure and enable it, CodePal can send session metadata, prompts, assistant replies, tool inputs and outputs, and subagent content to the chosen endpoint. The connection test contacts that endpoint. Secret redaction is an optional pattern filter and is off by default. It cannot guarantee removal of sensitive content. Check the destination and its retention policy before enabling export.
 
 ## Local Storage
 
@@ -61,7 +62,7 @@ That SQLite database is not the upstream tools' source of truth. Detail retentio
 ## Sensitive Data Notes & Redaction
 
 - Upstream session logs and CodePal's local history database may contain prompts, code snippets, and local file paths within your configured retention window.
-- **Cross-Agent Handoff Packs** and **Work Review Standup / Range exports** provide built-in redaction toggles to scrub home paths and secret-like tokens before copying to the clipboard.
+- Handoffs and Work Review exports can mask some secret patterns. Summaries and clipboard exports can still include paths, prompts or code. Review the text before sharing.
 - Copied diagnostics summarize listener and integration state without including cookies or transcript bodies; still review before sharing externally.
 
 ## How To Remove Local CodePal Data

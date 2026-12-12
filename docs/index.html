@@ -1,684 +1,106 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CodePal - Local-First Mission Control &amp; Agent Observability</title>
-    <link rel="icon" href="./assets/icon.png" />
-    <meta
-      name="description"
-      content="CodePal is a local-first Mission Control and Agent Observability layer for multi-agent developers on macOS: live sessions, menu bar Popover, subscription quota pacing, Langfuse-style tracing, and Git-grounded work memory."
-    />
-    <style>
-      :root {
-        color-scheme: dark;
-        --bg: #07100e;
-        --surface: #111b18;
-        --surface-2: #18241f;
-        --line: rgba(190, 220, 210, 0.18);
-        --line-strong: rgba(190, 220, 210, 0.34);
-        --text: #edf8f3;
-        --muted: #a5b9b1;
-        --quiet: #74877f;
-        --accent: #78d8b2;
-        --accent-2: #7fb3ff;
-        --warn: #f5c76b;
-        --shadow: 0 28px 80px rgba(0, 0, 0, 0.45);
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      html {
-        background: var(--bg);
-      }
-
-      body {
-        margin: 0;
-        min-width: 320px;
-        background:
-          linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-          linear-gradient(180deg, #0b1512 0%, #07100e 42%, #101815 100%);
-        background-size: 44px 44px, 44px 44px, auto;
-        color: var(--text);
-        font-family:
-          "Avenir Next",
-          "Segoe UI",
-          ui-sans-serif,
-          system-ui,
-          -apple-system,
-          BlinkMacSystemFont,
-          sans-serif;
-        letter-spacing: 0;
-      }
-
-      a {
-        color: inherit;
-      }
-
-      .page {
-        overflow: hidden;
-      }
-
-      .nav {
-        align-items: center;
-        display: flex;
-        justify-content: space-between;
-        margin: 0 auto;
-        max-width: 1180px;
-        padding: 22px 22px 0;
-      }
-
-      .brand {
-        align-items: center;
-        display: flex;
-        gap: 12px;
-        font-weight: 800;
-        text-decoration: none;
-      }
-
-      .brand img {
-        height: 34px;
-        width: 34px;
-      }
-
-      .nav__links {
-        align-items: center;
-        display: flex;
-        gap: 10px;
-      }
-
-      .nav__links a,
-      .button {
-        align-items: center;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        display: inline-flex;
-        font-size: 14px;
-        font-weight: 750;
-        gap: 8px;
-        justify-content: center;
-        min-height: 40px;
-        padding: 10px 14px;
-        text-decoration: none;
-      }
-
-      .button--primary {
-        background: var(--text);
-        border-color: var(--text);
-        color: #07100e;
-      }
-
-      .button--accent {
-        background: rgba(120, 216, 178, 0.12);
-        border-color: rgba(120, 216, 178, 0.52);
-        color: var(--accent);
-      }
-
-      .hero {
-        display: grid;
-        gap: 44px;
-        grid-template-columns: minmax(0, 0.88fr) minmax(520px, 1.45fr);
-        margin: 0 auto;
-        max-width: 1180px;
-        min-height: min(820px, calc(100vh - 72px));
-        padding: 84px 22px 52px;
-      }
-
-      .hero__copy {
-        align-self: center;
-      }
-
-      .eyebrow {
-        color: var(--accent);
-        font-size: 13px;
-        font-weight: 850;
-        letter-spacing: 0;
-        margin: 0 0 18px;
-        text-transform: uppercase;
-      }
-
-      h1,
-      h2,
-      h3,
-      p {
-        margin-top: 0;
-      }
-
-      h1 {
-        font-size: clamp(44px, 6.2vw, 76px);
-        letter-spacing: 0;
-        line-height: 0.98;
-        margin-bottom: 24px;
-      }
-
-      .hero__lead {
-        color: var(--muted);
-        font-size: 19px;
-        line-height: 1.54;
-        margin-bottom: 28px;
-        max-width: 620px;
-      }
-
-      .hero__actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-      }
-
-      .hero__note {
-        color: var(--quiet);
-        font-size: 13px;
-        margin: 14px 0 0;
-      }
-
-      .hero__visual {
-        align-self: center;
-        min-width: 0;
-      }
-
-      .screenshot-shell {
-        background: rgba(17, 27, 24, 0.86);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        box-shadow: var(--shadow);
-        overflow: hidden;
-        padding: 12px;
-      }
-
-      .screenshot-shell img {
-        border-radius: 6px;
-        display: block;
-        height: auto;
-        width: 100%;
-      }
-
-      .signal-row {
-        display: grid;
-        gap: 12px;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        margin-top: 14px;
-      }
-
-      .signal {
-        background: rgba(17, 27, 24, 0.8);
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 14px;
-      }
-
-      .signal strong {
-        display: block;
-        font-size: 20px;
-        margin-bottom: 4px;
-      }
-
-      .signal span {
-        color: var(--quiet);
-        font-size: 12px;
-        font-weight: 750;
-        text-transform: uppercase;
-      }
-
-      .section {
-        margin: 0 auto;
-        max-width: 1180px;
-        padding: 54px 22px;
-      }
-
-      .section__header {
-        align-items: end;
-        display: flex;
-        gap: 28px;
-        justify-content: space-between;
-        margin-bottom: 24px;
-      }
-
-      .section__header h2 {
-        font-size: clamp(32px, 4.8vw, 52px);
-        letter-spacing: 0;
-        line-height: 1.04;
-        margin-bottom: 0;
-        max-width: 760px;
-      }
-
-      .section__header p {
-        color: var(--muted);
-        line-height: 1.5;
-        margin-bottom: 0;
-        max-width: 380px;
-      }
-
-      .feature-grid {
-        display: grid;
-        gap: 16px;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-      }
-
-      .feature {
-        background: rgba(17, 27, 24, 0.78);
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 22px;
-      }
-
-      .feature h3 {
-        font-size: 19px;
-        margin-bottom: 10px;
-      }
-
-      .feature p {
-        color: var(--muted);
-        line-height: 1.55;
-        margin-bottom: 0;
-      }
-
-      .showcase {
-        display: grid;
-        gap: 24px;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
-      .showcase__item {
-        min-width: 0;
-      }
-
-      .showcase__item h3 {
-        font-size: 22px;
-        margin: 16px 0 8px;
-      }
-
-      .showcase__item p {
-        color: var(--muted);
-        line-height: 1.52;
-      }
-
-      .boundary {
-        background: #eaf5ef;
-        color: #12201a;
-      }
-
-      .boundary .section {
-        padding-bottom: 64px;
-        padding-top: 64px;
-      }
-
-      .boundary .eyebrow {
-        color: #177455;
-      }
-
-      .boundary h2 {
-        color: #12201a;
-      }
-
-      .boundary p {
-        color: #4a5f55;
-      }
-
-      .boundary__grid {
-        display: grid;
-        gap: 16px;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-      }
-
-      .boundary__item {
-        border: 1px solid rgba(18, 32, 26, 0.16);
-        border-radius: 8px;
-        padding: 22px;
-      }
-
-      .boundary__item h3 {
-        color: #12201a;
-      }
-
-      .cli-band {
-        display: grid;
-        gap: 28px;
-        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-        align-items: center;
-      }
-
-      .code-card {
-        background: rgba(17, 27, 24, 0.92);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        padding: 20px 22px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 13.5px;
-        line-height: 1.65;
-        overflow-x: auto;
-        color: #d6f5e7;
-      }
-
-      .code-card .dim {
-        color: var(--quiet);
-      }
-
-      .footer {
-        border-top: 1px solid var(--line);
-        color: var(--quiet);
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px;
-        justify-content: space-between;
-        margin: 30px auto 0;
-        max-width: 1180px;
-        padding: 28px 22px 46px;
-      }
-
-      .footer__links {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px;
-      }
-
-      .footer__links a {
-        text-decoration: none;
-      }
-
-      .footer__links a:hover {
-        color: var(--text);
-      }
-
-      @media (max-width: 980px) {
-        .hero,
-        .cli-band,
-        .showcase,
-        .feature-grid,
-        .boundary__grid {
-          grid-template-columns: 1fr;
-        }
-
-        .hero {
-          padding-top: 56px;
-        }
-
-        .section__header {
-          align-items: start;
-          flex-direction: column;
-        }
-      }
-
-      @media (max-width: 680px) {
-        .nav {
-          align-items: start;
-          flex-direction: column;
-          gap: 14px;
-        }
-
-        .signal-row {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .hero {
-          min-height: auto;
-          padding-top: 44px;
-        }
-
-        .hero__lead {
-          font-size: 17px;
-        }
-      }
-    </style>
-  </head>
-  <body>
-    <main class="page">
-      <nav class="nav" aria-label="Primary">
-        <a class="brand" href="./index.html" aria-label="CodePal home">
-          <img src="./assets/icon.png" alt="" />
-          <span>CodePal</span>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CodePal for macOS · Your coding agents in one place</title>
+  <meta name="description" content="Track coding sessions, spot failed runs, watch subscription quotas and review Git activity in one local-first macOS app.">
+  <meta name="theme-color" content="#0c1016">
+  <meta property="og:title" content="CodePal for macOS">
+  <meta property="og:description" content="See which coding agents need you. Track sessions, quotas and costs from your Mac.">
+  <meta property="og:image" content="https://shamcleren.github.io/CodePal/assets/codepal-demo-frame.png">
+  <link rel="icon" href="./assets/icon.png">
+  <link rel="stylesheet" href="./product.css">
+  <script src="./product.js" defer></script>
+</head>
+<body>
+  <header class="site-header wrap">
+    <a class="brand" href="./"><img src="./assets/icon.png" alt="" width="44" height="44">CodePal</a>
+    <nav aria-label="CodePal">
+      <a href="#privacy" data-zh="隐私">Privacy</a>
+      <a href="https://github.com/shamcleren/CodePal" class="github">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="?lang=zh" id="language" lang="zh-CN">简体中文</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="intro">
+      <div class="pitch">
+        <p class="eyebrow">
+          <svg viewBox="0 0 24 20" width="24" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M0 10h6l3-8 5 16 3-8h7"/></svg>
+          <span data-zh="开源 · 本地优先 · macOS">Open source · Local-first · macOS</span>
+        </p>
+        <h1 id="intro"><span data-zh="哪个 Agent">Which agent</span><br><em data-zh="在等你？">needs you?</em></h1>
+        <p class="lead" data-zh="把 Claude Code、Codex、Cursor 等工具的会话放在一个窗口。先看哪里出错、谁在等回复，再回原工具继续。">See Claude Code, Codex, Cursor and more in one window. Spot failed runs and pending requests, then pick up in the original tool.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/shamcleren/CodePal/releases/latest">
+            <svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" fill="none" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>
+            <span data-zh="下载最新正式版">Download for Mac</span>
+          </a>
+          <a class="button" id="watch" href="./assets/codepal-demo.mp4">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 2a1 1 0 0 1 1.5-.9l10 6a1 1 0 0 1 0 1.8l-10 6A1 1 0 0 1 3 14Z"/></svg>
+            <span data-zh="看 18 秒演示">Watch 18s demo</span>
+          </a>
+        </div>
+        <p class="requirements">macOS 14+ · Apple Silicon · <a href="https://github.com/shamcleren/CodePal/blob/main/LICENSE" data-zh="MIT 许可">MIT license</a></p>
+      </div>
+      <figure class="tour">
+        <div class="choices" role="group" aria-label="Product preview">
+          <a aria-current="true" href="./assets/session-board.png" data-zh="看板">Board</a>
+          <a href="./assets/session-briefing.png" data-zh="详情">Session</a>
+          <a href="./assets/quotas-overview.png" data-zh="额度">Quotas</a>
+          <a href="./assets/analytics-overview.png" data-zh="分析">Analytics</a>
+          <a href="./assets/work-review.png" data-zh="回顾">Review</a>
+        </div>
+        <a id="preview" href="./assets/session-board.png" aria-label="Enlarge screenshot">
+          <img width="1120" height="920" fetchpriority="high" id="shot" src="./assets/session-board.png" alt="CodePal board with waiting, running and recently completed sessions">
+          <svg class="expand" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" fill="none" aria-hidden="true"><path d="M2 7V2h5M11 2h5v5m0 4v5h-5m-4 0H2v-5"/></svg>
         </a>
-        <div class="nav__links">
-          <a href="https://github.com/shamcleren/CodePal">GitHub</a>
-          <a href="https://github.com/shamcleren/CodePal/blob/main/README.zh-CN.md">简体中文</a>
-          <a href="https://github.com/shamcleren/CodePal/releases">Download</a>
-        </div>
-      </nav>
+        <figcaption data-zh="主分支预览 · 使用演示数据，正式版界面可能不同">Main branch preview · Demo data · The latest release may look different.</figcaption>
+      </figure>
+    </section>
 
-      <section class="hero">
-        <div class="hero__copy">
-          <p class="eyebrow">Local-first Mission Control &amp; Agent Observability</p>
-          <h1>One local control tower for every coding agent.</h1>
-          <p class="hero__lead">
-            CodePal unifies live sessions, macOS menu bar Popover, subscription quota burn-rate
-            pacing, Langfuse-style tracing, and Git-grounded work memory across Claude Code,
-            Cursor, Codex, Antigravity, CodeBuddy, GoLand, PyCharm, OpenCode, and Gemini CLI —
-            with zero request proxying.
-          </p>
-          <div class="hero__actions">
-            <a class="button button--primary" href="https://github.com/shamcleren/CodePal/releases">
-              Download for macOS
-            </a>
-            <a class="button button--accent" href="https://github.com/shamcleren/CodePal#readme">
-              Read the README
-            </a>
-          </div>
-          <p class="hero__note">
-            Free &amp; open source (MIT) · macOS 14+ Apple Silicon (arm64) · Signed &amp; notarized by Apple
-          </p>
-        </div>
-        <div class="hero__visual">
-          <div class="screenshot-shell">
-            <img
-              src="./assets/codepal-dashboard-preview.png"
-              alt="CodePal v1.4.0 Sessions Overview with pinned quotas, Git branch badges, and live multi-agent sessions"
-            />
-          </div>
-          <div class="signal-row" aria-label="Product signals">
-            <div class="signal"><strong>8</strong><span>Built-in integrations</span></div>
-            <div class="signal"><strong>4</strong><span>Quota providers</span></div>
-            <div class="signal"><strong>⌘K</strong><span>FTS5 memory search</span></div>
-            <div class="signal"><strong>0</strong><span>Request proxies</span></div>
-          </div>
-        </div>
-      </section>
+    <section class="workflow wrap" aria-labelledby="workflow-title">
+      <h2 id="workflow-title" data-zh="从一条提醒，回到手头的工作。">From an alert to your next step.</h2>
+      <div class="features">
+        <article>
+          <div class="symbol"><kbd>⌘</kbd><kbd>K</kbd></div>
+          <h3 data-zh="找回那次对话">Find the conversation</h3>
+          <p data-zh="按项目、任务或关键词搜索实时会话和本地历史。换工具时，可以复制包含目标、进展和错误的交接包。">Search live sessions and local history by project or keyword. Switching tools? Copy the goal, progress and errors into a Markdown handoff.</p>
+          <a href="./assets/command-search.png" data-shot data-zh="查看搜索界面">See search</a>
+        </article>
+        <article>
+          <div class="symbol"><svg width="38" height="28" viewBox="0 0 38 28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path opacity=".36" d="M2 24h34M2 15h34M2 6h34"/><path d="M2 4h8v4h6v3h5v7h8v3h7"/></svg></div>
+          <h3 data-zh="额度能撑到重置吗？">Will your quota last?</h3>
+          <p data-zh="把常用额度固定在菜单栏。有足够的本地采样后，比较预计用完时间和重置时间，提前安排下一项任务。">Pin allowances to the menu bar. Once enough samples are available, compare estimated time left with the next reset.</p>
+          <a href="./assets/quotas-overview.png" data-shot data-zh="查看额度预测">See quota forecasts</a>
+        </article>
+        <article>
+          <div class="symbol"><svg width="33" height="30" viewBox="0 0 33 30" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="6" cy="5" r="3.5"/><circle cx="6" cy="25" r="3.5"/><circle cx="26" cy="5" r="3.5"/><path d="M6 9v12m0 0c0-10 20 0 20-12"/></svg></div>
+          <h3 data-zh="今天改了什么？">See what changed</h3>
+          <p data-zh="按项目对照会话、Git 提交和改动统计。选好时间范围，就能复制一份 Markdown 工作回顾。">Review sessions alongside Git commits and diff statistics, grouped by project. Choose a date range and copy your update as Markdown.</p>
+          <a href="./assets/work-review.png" data-shot data-zh="查看工作回顾">See Work Review</a>
+        </article>
+      </div>
+    </section>
 
-      <section class="section">
-        <div class="section__header">
-          <div>
-            <p class="eyebrow">What you get</p>
-            <h2>Mission Control, quota pacing, and local tracing.</h2>
-          </div>
-          <p>
-            Built for engineers running several AI coding agents at once — reducing context
-            switching without turning into a cloud backend or approval middleman.
-          </p>
-        </div>
-        <div class="feature-grid">
-          <article class="feature">
-            <h3>Menu Bar Live Status &amp; Popover</h3>
-            <p>
-              See running and attention counts alongside pinned quota bars in the macOS menu bar.
-              Left-click opens a compact Popover for 1-click jump without switching windows.
-            </p>
-          </article>
-          <article class="feature">
-            <h3>Live Diagnostics &amp; Git Awareness</h3>
-            <p>
-              Detect tool retry loops, prompt cache drops, context cliffs (&ge;85%), cost spikes,
-              and concurrent agents editing the same Git working tree — plus 1-click Handoff Packs.
-            </p>
-          </article>
-          <article class="feature">
-            <h3>Subscription Quotas &amp; TTE Pacing</h3>
-            <p>
-              Unify Claude Code, Codex, Cursor, and Antigravity allowances from official local
-              CLIs / statusLine with 24h/7d/30d curves, burn-rate forecasts, and low/reset alerts.
-            </p>
-          </article>
-          <article class="feature">
-            <h3>Langfuse-Style Local Tracing</h3>
-            <p>
-              Inspect per-turn latency, TTFT, tokens, cost, Global Tool &amp; MCP Reliability
-              Rankings, Prompt Cache Savings ROI, model pricing trends, and offline HTML reports.
-            </p>
-          </article>
-          <article class="feature">
-            <h3>Git-Grounded Work Review &amp; ⌘K</h3>
-            <p>
-              Correlate daily project summaries with local Git commits and diff stats, copy
-              redacted standup Markdown in one click, and search persisted history via SQLite FTS5.
-            </p>
-          </article>
-          <article class="feature">
-            <h3>Environment Auditor &amp; Local OTLP</h3>
-            <p>
-              Audit installed agents and deduplicated, redacted MCP servers with high-overhead
-              warnings, plus an opt-in loopback-only OTLP/HTTP receiver (<code>127.0.0.1:43180</code>).
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <section class="section">
-        <div class="section__header">
-          <div>
-            <p class="eyebrow">Inside CodePal v1.4</p>
-            <h2>Built for scanning during real work.</h2>
-          </div>
-          <p>
-            All screenshots are captured from an isolated CodePal profile using synthetic fixtures
-            and dummy local Git repos — zero real prompts, credentials, or private paths.
-          </p>
-        </div>
-        <div class="showcase">
-          <article class="showcase__item">
-            <div class="screenshot-shell">
-              <img
-                src="./assets/quotas-overview.png"
-                alt="CodePal Subscription Quotas showing Claude, Codex, Cursor, and Antigravity burn-rate pacing and trend chart"
-              />
-            </div>
-            <h3>Unified Quotas &amp; Burn-Rate Pacing</h3>
-            <p>
-              Compare remaining allowances across Claude Code, Codex, Cursor, and Antigravity, see
-              which pool has the most headroom, and track 24h/7d/30d burn velocity.
-            </p>
-          </article>
-          <article class="showcase__item">
-            <div class="screenshot-shell">
-              <img
-                src="./assets/analytics-overview.png"
-                alt="CodePal Analytics showing total tokens, estimated cost, prompt cache savings ROI, and daily trend"
-              />
-            </div>
-            <h3>Local Agent Observability &amp; Cache ROI</h3>
-            <p>
-              Track token composition, prompt cache savings, agent &amp; model shares, multi-day
-              trends, and cross-session tool / MCP reliability rankings on one local page.
-            </p>
-          </article>
-          <article class="showcase__item">
-            <div class="screenshot-shell">
-              <img
-                src="./assets/work-review.png"
-                alt="CodePal Work Review grouped by day and project with local Git commit and diff statistics"
-              />
-            </div>
-            <h3>Git-Grounded Engineering Memory</h3>
-            <p>
-              Pair observed multi-agent sessions with read-only local Git commits and diff stats,
-              and export redacted standup or multi-day summaries in one click.
-            </p>
-          </article>
-          <article class="showcase__item">
-            <div class="screenshot-shell">
-              <img
-                src="./assets/settings-focus.png"
-                alt="CodePal Settings showing Integration diagnostics and read-only Agent Environment and MCP Audit"
-              />
-            </div>
-            <h3>Read-Only Agent &amp; MCP Auditor</h3>
-            <p>
-              Verify hook readiness across agents and inspect deduplicated MCP server configurations
-              without ever reading or exposing secret env vars or tokens.
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <section class="boundary">
-        <div class="section">
-          <div class="section__header">
-            <div>
-              <p class="eyebrow">Trust boundary</p>
-              <h2>Local observation first. Native agents stay in charge.</h2>
-            </div>
-            <p>
-              CodePal adds visibility, diagnostics, and local memory without intercepting approvals
-              or proxying inference traffic.
-            </p>
-          </div>
-          <div class="boundary__grid">
-            <article class="boundary__item">
-              <h3>Zero Request Proxy</h3>
-              <p>
-                CodePal never sits in front of your LLM API calls. All model traffic and credentials
-                remain inside your native coding tools.
-              </p>
-            </article>
-            <article class="boundary__item">
-              <h3>Fail-Open Everywhere</h3>
-              <p>
-                Hooks, transcript watchers, official CLI quota readers, and lock-free Git probes
-                degrade gracefully — closing or updating CodePal never stalls an agent.
-              </p>
-            </article>
-            <article class="boundary__item">
-              <h3>Private &amp; Personal-First</h3>
-              <p>
-                Normalized history stays in local SQLite with explicit retention controls. No cloud
-                telemetry pipeline, no developer scoring, no bossware.
-              </p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="section cli-band">
-        <div>
-          <p class="eyebrow">Companion CLI &amp; Local Telemetry</p>
-          <h2>Scriptable local visibility from your terminal.</h2>
-          <p class="hero__lead" style="font-size: 17px; margin-bottom: 20px;">
-            Query CodePal's local SQLite history directly with the zero-dependency
-            <code>codepal</code> CLI, or opt into the loopback-only OTLP/HTTP JSON receiver in
-            Settings &rarr; Advanced.
-          </p>
-          <div class="hero__actions">
-            <a class="button button--primary" href="https://github.com/shamcleren/CodePal/releases">
-              Download v1.4.0
-            </a>
-            <a
-              class="button button--accent"
-              href="https://github.com/shamcleren/CodePal/blob/main/docs/support/privacy-and-data.md"
-            >
-              Privacy Boundaries
-            </a>
-          </div>
-        </div>
-        <pre class="code-card"><code><span class="dim"># Query local sessions, quotas, digests, and FTS5 memory</span>
-node scripts/codepal-cli.mjs status --limit 15
-node scripts/codepal-cli.mjs quota --json
-node scripts/codepal-cli.mjs digest --days 1 --en
-node scripts/codepal-cli.mjs search "oauth refresh"
-
-<span class="dim"># Optional loopback-only OTLP/HTTP telemetry ingest</span>
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:43180</code></pre>
-      </section>
-
-      <footer class="footer">
-        <span>CodePal is a free local-first macOS app. Release builds are signed and notarized by Apple.</span>
-        <div class="footer__links">
-          <a href="https://github.com/shamcleren/CodePal">GitHub</a>
-          <a href="https://github.com/shamcleren/CodePal/releases">Releases</a>
-          <a href="https://github.com/shamcleren/CodePal/blob/main/docs/support/privacy-and-data.md">Privacy</a>
-          <a href="https://github.com/shamcleren/CodePal/blob/main/docs/support/support-scope.md">Support Scope</a>
-          <a href="https://github.com/shamcleren/CodePal/blob/main/LICENSE">MIT License</a>
-        </div>
-      </footer>
-    </main>
-  </body>
+    <section id="privacy" class="wrap">
+      <h2 data-zh="数据留在本机，导出由你决定。">Local by default.</h2>
+      <div>
+        <p data-zh="会话历史保存在你的 Mac，审批仍在原工具里完成。更新检查、价格同步和额度刷新可能联网。可选的 OTLP 导出默认关闭，开启后会向你指定的服务发送追踪数据，可能包含提示词、回复和工具输入输出。">Session history lives on your Mac. Approvals stay in the original tool. Updates, model pricing and quota checks can use the network. Optional OTLP export is off by default. If enabled, traces sent to your endpoint can include prompts, replies and tool inputs and outputs.</p>
+        <a href="https://github.com/shamcleren/CodePal/blob/main/docs/support/privacy-and-data.md" data-doc data-zh="隐私与数据说明">Privacy and data guide</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>CodePal</span>
+    <a href="https://github.com/shamcleren/CodePal#readme" id="readme" data-zh="使用指南">Readme</a>
+    <a href="https://github.com/shamcleren/CodePal/releases" data-zh="版本记录">Releases</a>
+    <a href="https://github.com/shamcleren/CodePal/blob/main/docs/support/support-scope.md" data-doc data-zh="支持范围">Support</a>
+    <a href="https://github.com/shamcleren/CodePal/blob/main/LICENSE" data-zh="开源许可">License</a>
+  </footer>
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <header><strong id="viewer-title"></strong><form method="dialog"><button autofocus aria-label="Close">×</button></form></header>
+    <div class="media"></div>
+  </dialog>
+</body>
 </html>

@@ -1,77 +1,45 @@
 <h1 align="center">
-  <img src="docs/assets/icon.png" width="56" alt="CodePal icon" valign="middle" />
-  <span valign="middle">CodePal</span>
+  <img src="docs/assets/icon.png" width="54" alt="" valign="middle" />
+  CodePal
 </h1>
 
-<p align="center"><strong>面向多 Agent 重度开发者的本地任务控制塔 × Agent 可观测工作台 —— macOS 菜单栏实时 Popover、全平台订阅额度燃速领航、类 Langfuse 本地 Trace 诊断与 Git 成果关联的工作记忆。</strong></p>
-
+<p align="center"><strong>在 Mac 上用一个窗口查看所有编程 Agent。</strong></p>
 <p align="center">
-  <a href="#安装"><img src="https://img.shields.io/badge/platform-macOS%20(arm64)-blue" alt="platform macOS arm64" /></a>
-  <a href="https://github.com/shamcleren/CodePal/releases"><img src="https://img.shields.io/github/v/release/shamcleren/CodePal?label=version&color=green" alt="最新版本" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT 许可证" /></a>
-  <a href="https://github.com/shamcleren/CodePal"><img src="https://img.shields.io/github/stars/shamcleren/CodePal?style=flat&label=stars" alt="GitHub stars" /></a>
-  <br/>
-  <a href="https://github.com/shamcleren/CodePal/releases"><strong>前往 Releases 下载</strong></a>
-  ·
-  <a href="https://shamcleren.github.io/CodePal/"><strong>产品页</strong></a>
-  ·
-  <a href="./README.md">English</a>
+  <a href="https://github.com/shamcleren/CodePal/releases/latest"><img src="https://img.shields.io/github/v/release/shamcleren/CodePal?label=macOS&amp;color=48ba9b" alt="最新 macOS 正式版" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-6e9cde" alt="MIT" /></a>
+</p>
+<p align="center">
+  <a href="https://github.com/shamcleren/CodePal/releases/latest"><strong>下载最新正式版</strong></a> ·
+  <a href="https://shamcleren.github.io/CodePal/?lang=zh">交互预览与 18 秒演示</a> ·
+  <a href="#安装">安装说明</a> · <a href="./README.md">English</a>
 </p>
 
----
+CodePal 按项目整理 Claude Code、Codex、Cursor 等工具的会话，把等待回复、执行失败和同目录并发提示放到一起。菜单栏可以看额度，审批和回复留在原工具里。
 
-## 为什么是 CodePal
+> **主分支预览** · 截图和视频使用演示数据，界面可能和[最新正式版](https://github.com/shamcleren/CodePal/releases/latest)不同。想体验图中的版本，可以[从源码启动](#快速开始开发)。
 
-同时并行跑 3–5 个 AI 编码代理时，注意力和状态很快就会割裂：
+![会话看板按待关注、运行中和刚完成分栏](docs/assets/session-board-zh.png)
 
-- 一个会话在 Cursor 或 Codex 里跑，另一个在 Claude Code 终端里等你确认
-- 订阅额度、消耗速度、Token、缓存命中和费用分散在各自的 CLI 和本地日志里
-- 做完的工作埋在冗长的 transcript 里，很难自动沉淀成关联 Git 成果的每日复盘
-- Hook、MCP Server 配置和接入健康状态散落在各个工具里，出问题难以一眼排查
+## 日常怎么用
 
-CodePal 把这些信号收拢进一个本地 macOS 工作台与菜单栏快捷入口，不代理推理流量，也不打断原生工具的执行闭环。
+| 想做什么 | 在 CodePal 里怎么做 |
+| --- | --- |
+| 找出卡住的任务 | 点「待关注」，按项目和工具筛选。列表和看板保留相同的筛选条件。看到同目录并发提示时，先检查两个任务是否会改到同一批文件。 |
+| 处理等待中的请求 | 在菜单栏点标题看详情，点「跳转」回原工具。能否精确定位取决于工具，有时只能唤起应用窗口。 |
+| 找回之前的决定 | 用 **⌘F** 筛选会话。用 **⌘K** 搜索实时会话和已索引的本地历史，也能切换页面。 |
+| 换一个 Agent 接着做 | 先看最新回复、报错和子任务结果，再复制 Markdown 交接包。目标、分支、涉及文件等信息按实际记录生成，分享前请检查。 |
+| 安排下一项任务 | 把常用额度固定在菜单栏，对比预计用完时间和重置时间。在用量分析中查看本地调用链、Token、估算费用、工具错误和缓存节省。 |
+| 写工作回顾 | 按项目对照会话、Git 提交和改动统计，选好时间范围后复制 Markdown。 |
 
-## 无干扰、无侵入
+[项目列表](docs/assets/codepal-dashboard-preview-zh.png) · [会话详情](docs/assets/session-briefing-zh.png) · [历史搜索](docs/assets/command-search-zh.png) · [工作回顾](docs/assets/work-review-zh.png) · [接入与环境审计](docs/assets/settings-focus-zh.png)
 
-CodePal 是**本地看板与可观测层**，不是请求代理或审批中间人。
-
-- **零请求代理。** 不拦截模型 API 流量，也不通过本地 HTTP 代理转发你的提示词。
-- **原生流程零改动。** 审批确认、工具执行和对话交互依然留在 Claude Code、Cursor、Codex、Antigravity、CodeBuddy、OpenCode 和 Gemini CLI 原生界面里，CodePal 绝不阻塞或改写。
-- **全链路 Fail-open。** 所有 Hook、日志监听、CLI 额度读取和无锁 Git 探测（`GIT_OPTIONAL_LOCKS=0`）均优雅降级；即使 CodePal 关闭或更新中，你的 Agent 依然照常运行。
-- **拒绝监工软件（No Bossware）。** 异常诊断、燃速领航和工具统计只为个人开发者减少卡顿和浪费，绝不做团队排名或个人绩效打分。
-
-## 界面预览
-
-![CodePal 会话总览](docs/assets/codepal-dashboard-preview-zh.png)
-
-<p align="center">
-  <a href="https://shamcleren.github.io/CodePal/"><strong>访问在线产品页</strong></a>
-</p>
-
-| 订阅额度与燃速领航 | 用量分析与缓存省钱 ROI |
+| 订阅额度 | 用量分析 |
 |:---:|:---:|
-| ![CodePal 订阅额度](docs/assets/quotas-overview-zh.png) | ![CodePal 用量分析](docs/assets/analytics-overview-zh.png) |
+| ![剩余额度、重置时间与耗尽预测](docs/assets/quotas-overview-zh.png) | ![按项目拆分的 Token 趋势与估算费用](docs/assets/analytics-overview-zh.png) |
 
-| Git 成果关联的每日工作回顾 | Agent 环境与 MCP 只读审计 |
-|:---:|:---:|
-| ![CodePal 每日工作回顾](docs/assets/work-review-zh.png) | ![CodePal 环境与 MCP 审计](docs/assets/settings-focus-zh.png) |
+## 订阅额度
 
-## 你能得到什么
-
-- **macOS 菜单栏实时状态 + 交互式 Popover**：菜单栏实时展示运行中 / 待关注数量与固定额度条；左键弹出轻量快捷面板，无需切大窗口即可一键跳转会话、扫一眼额度燃速或执行快捷操作。
-- **多 Agent 任务控制塔 & Git 并发冲突预警**：按项目统一聚合各工具活跃、等待、完成与出错会话，只读无锁展示每个会话的 **Git 分支 / Worktree 徽标**，并在两个运行中 Agent 命中同一物理工作区时立即提示冲突风险。
-- **实时异常诊断引擎**：纯本地自动识别**工具连续报错死循环（≥3 次）**、**Prompt Cache 命中骤降（<25%）**、**上下文悬崖（≥85%）**与**单会话高费用异动（≥\$5）**，高危异常自动提权至待关注队列。
-- **一键跨 Agent 交接上下文包（Handoff Pack）**：任意会话一键复制脱敏 Markdown 交接摘要（项目、Git 分支、目标、改动文件、近期进展、最后报错），在额度见底或上下文满载时秒切其他 Agent 续跑。
-- **全平台订阅额度与燃速领航**：统一覆盖 **Claude Code**、**Codex**、**Cursor** 与 **Antigravity**，最多固定 12 个额度窗到菜单栏，提供 24h/7d/30d 趋势图、燃速耗尽预测（TTE vs 重置倒计时）、最宽裕额度池推荐与低额/重置通知。
-- **本地版 Coding Agent 可观测（类 Langfuse）**：按 Turn 拆解耗时/TTFT/Token/费用柱图、P50/P95 延迟、**跨会话全局工具与 MCP 可靠性排行**、**Prompt Cache 累计节省费用 ROI**、远程同步的模型定价趋势与离线 HTML 报告。
-- **Git 成果关联的工作回顾 & `⌘K` 全文记忆检索**：按日关联本地 Git Commit 与 Diff 统计，支持一键复制脱敏站会日报 / 周期汇总，以及基于 SQLite FTS5 的中英文全文历史检索（`⌘K`）。
-- **Agent 环境与 MCP 只读审计中心**：在 **设置 → Agent 接入** 中无密钥泄漏地审计本机已安装工具、去重 MCP Server 配置（高上下文开销提醒）、规则文件、Hook 健康状态与事实型 Agent 能力覆盖矩阵。
-- **可选本地 OTLP 遥测接收端 + 伴侣 CLI**：在 **设置 → 高级** 中按需启用默认关闭、仅绑定 `127.0.0.1:43180` 的 OTLP/HTTP JSON 遥测接收端，并配套零依赖 `codepal` 命令行（`status` / `quota` / `digest` / `search`）。
-- **双语界面与语义化主题**：简体中文与英文自动跟随系统，内置 `graphite-ops` 深色、`paper-ops` 浅色与跟随系统主题。
-
-## 订阅额度与燃速领航
-
-「订阅额度」统一聚合四大平台的官方本地额度与重置倒计时，按本地历史采样绘制 24h/7d/30d 燃速曲线，自动估算**消耗速度与预计耗尽时间（TTE）**并高亮最宽裕额度池。点击任意窗口的「固定」即可常驻到会话页与 macOS 菜单栏。
+最多可以固定 12 个额度窗口。预测基于近期本地采样，消耗速度变化时会相应调整。各工具的额度来源如下。
 
 - **Claude Code**：复用官方 Claude Code `statusLine` 的 `rate_limits` 实时与缓存快照（`5h` / `7d`）。
 - **Codex**：通过已登录的官方 Codex CLI 本地 App Server 查询（`account/rateLimits/read`）。
@@ -82,43 +50,32 @@ CodePal 是**本地看板与可观测层**，不是请求代理或审批中间�
 
 | Agent | 实时会话 | 对话记录 | 用量分析 | 订阅额度 | 一键跳转 |
 |:---|:---:|:---:|:---:|:---:|:---:|
-| **Claude Code** *（含 Agent Teams 子会话折叠）*¹ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Cursor** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Codex** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Claude Code** *（含 Agent Teams 子会话折叠）*¹ | ✅ | ✅ | ✅ | ✅ | 视上下文而定 |
+| **Cursor** | ✅ | ✅ | ✅ | ✅ | 视上下文而定 |
+| **Codex** | ✅ | ✅ | ✅ | ✅ | 视上下文而定 |
 | **Antigravity**² | ✅ | ✅ | ✅ | ✅ | 部分支持 |
-| **CodeBuddy** | ✅ | ✅ | ✅ | 部分支持 | ✅ |
-| **GoLand / PyCharm**³ | ✅ | ✅ | ✅ | — | ✅ |
+| **CodeBuddy** | ✅ | ✅ | ✅ | 部分支持 | 视上下文而定 |
+| **GoLand / PyCharm**³ | ✅ | ✅ | ✅ | — | 视上下文而定 |
 | **OpenCode** | ✅ | ✅ | ✅ | — | 部分支持 |
 | **Gemini CLI** | ✅ | ✅ | ✅ | — | 部分支持 |
 
 1. 与 Claude Code Hook 兼容的分支工具（Qoder / Qwen / Factory）也可通过同一 Hook 路径接入。
-2. 在 **设置 → Agent 接入** 中启用 **Antigravity** 后，官方 [Google Antigravity Hooks](https://antigravity.google/docs/hooks) 负责实时状态上报；CodePal 还会只读解析本机 `~/.gemini/antigravity{,-cli}/brain/<conversation>/.system_generated/logs/transcript.jsonl` 作为会话时间线，并读取 `~/.gemini/antigravity{,-cli}/conversations/*.db` 统计 Token 用量，全部数据均保留在本机。
+2. 在 **设置 → Agent 接入** 中启用 **Antigravity** 后，官方 [Google Antigravity Hooks](https://antigravity.google/docs/hooks) 负责实时状态上报；CodePal 还会只读解析本机 `~/.gemini/antigravity{,-cli}/brain/<conversation>/.system_generated/logs/transcript.jsonl` 作为会话时间线，并读取 `~/.gemini/antigravity{,-cli}/conversations/*.db` 统计 Token 用量。
 3. GoLand 与 PyCharm 走共享的 CodeBuddy JetBrains 插件监听路径。
 
-## 隐私边界
+## 隐私与控制
 
-CodePal 坚持 local-first 和 monitoring-first：
+- 历史记录和额度采样保存在本机，可在「设置 → 高级」管理保留时间和清理数据。接入页可查看已检测到的工具和 MCP 服务。
+- CodePal 不代理模型请求，也不接管原生审批。检查更新、同步模型价格和通过厂商 CLI 刷新额度时可能联网。
+- 本地 OTLP 接收和向外导出是两个独立开关，默认都关闭。开启导出后，提示词、回复、工具输入输出等内容可能发送到你指定的服务。请检查脱敏设置，分享前也请核对复制的内容。
 
-- 仅读取受支持 Agent 的本机日志、transcript 与只读 Git 元信息
-- 归一化后的历史与额度采样保存在本机 `~/Library/Application Support/CodePal/history.sqlite`（兼容旧目录 `codepal/`），保留周期与清理均由用户显式控制
-- 绝不向 CodePal 云端上传提示词、对话记录、凭据或仓库代码
-- 环境与 MCP 审计全程只读脱敏，绝不读取或展示环境变量密钥、Token 与请求头
-- 仅在检查 GitHub Releases 更新、同步模型价格表（`https://shamcleren.github.io/CodePal/model-pricing.json`）以及由各厂商官方 CLI 刷新额度时发生联网
-
-详情见 [隐私与数据边界说明](docs/support/privacy-and-data.zh-CN.md)。
+详见[隐私与数据说明](docs/support/privacy-and-data.zh-CN.md)。
 
 ## 安装
 
-**系统要求**：macOS 14（Sonoma）及以上，**Apple Silicon（`arm64`）**。
+需要 **Apple Silicon 芯片和 macOS 14 或更高版本**。在[最新正式版](https://github.com/shamcleren/CodePal/releases/latest)下载已签名和公证的 arm64 DMG 或 ZIP，将 CodePal 拖到「应用程序」后打开。在「设置 → Agent 接入」检查常用工具。
 
-1. 打开 [GitHub Releases](https://github.com/shamcleren/CodePal/releases)。
-2. 下载最新的 `CodePal-*-arm64.dmg` 或 `.zip`。
-3. 将 `CodePal.app` 拖入 `/Applications`。
-4. 启动 CodePal，本机已连接的 Agent 将自动识别。
-
-正式发布包均经过 Apple 签名与公证，打开时不会触发 Gatekeeper 安全拦截。
-
-> 仓库内同时维护了 Homebrew Cask 定义模板 [`packaging/homebrew/codepal.rb`](packaging/homebrew/codepal.rb)，方便本地或自定义 Tap 安装。
+仓库提供 [Homebrew Cask 定义](packaging/homebrew/codepal.rb)，可用于本地安装或自定义 Tap。
 
 ## 伴侣 CLI
 
@@ -136,17 +93,7 @@ npm link
 codepal status
 ```
 
-## 接下来
-
-`v1.4.0` 已完整交付统一订阅额度与燃速领航、实时异常诊断、菜单栏 Popover、Git 关联工作回顾、FTS5 `⌘K` 记忆检索、全局工具/MCP 可观测、环境审计中心、OpenCode / Gemini CLI / Agent Teams、本地 OTLP 接收端与伴侣 CLI。下一阶段将重点推进：
-
-- **更深的生态校准与 Trace 还原**：持续打磨 OpenCode、Gemini CLI、Antigravity 与 Claude Agent Teams 子会话树的实景兼容。
-- **更顺手的分发与 CLI 打包**：将 `codepal` CLI 随 macOS 正式包一同分发，并发布官方 Homebrew Cask Tap。
-- **更强的本地可观测体验**：跨会话 Trace 对比、异常阈值细调与 Popover 高频快捷操作完善。
-- **可选的 CodePal 托管 ACP 会话（审慎推进）**：保持外部原生会话只读观察不变，仅在用户主动发起时提供托管交接会话。
-- **坚持个人本地控制塔优先**：先让重度多 Agent 开发者每天都顺手、放心，再审慎评估任何可选共享可见性。
-
-完整规划方向见 [docs/planning/roadmap-next.zh-CN.md](docs/planning/roadmap-next.zh-CN.md)。
+后续计划见[产品路线图](docs/planning/roadmap-next.zh-CN.md)。
 
 ## 快速开始（开发）
 

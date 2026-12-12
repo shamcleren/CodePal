@@ -19,11 +19,13 @@ const remotionPublicScreensDir = path.join(
   "screens",
 );
 const walkthroughDir = path.join(outDir, "walkthrough");
-const captureViewport = { width: 1120, height: 860 };
+const captureViewport = { width: 1120, height: 920 };
 
 const blockedTerms = [
   os.userInfo().username,
-  "renjinming",
+  "/Users/",
+  "/private/var/",
+  "codepal-promo-",
   "sk-",
   "api_key",
   "token:",
@@ -363,6 +365,22 @@ function seedHistory(db, now, repos, zh) {
     );
   }
 
+  // Vary usage by project over a full week, including days without recent sessions.
+  const week = [1.1, 0.7, 1.55, 0.5, 1.3, 0.85];
+  for (const [index, row] of sessions.entries()) {
+    for (let day = 1; day <= week.length; day++) {
+      const weight = week[(day + index) % week.length];
+      const time = new Date(now);
+      time.setDate(time.getDate() - day);
+      time.setHours(9 + index, 30, 0, 0);
+      insertUsage.run(
+        row.id, row.agent, row.model, time.getTime(),
+        Math.round(row.input * weight), Math.round(row.output * weight), Math.round(row.cacheRead * weight),
+        `${row.id}-day-${day}`, row.projectPath, row.projectName,
+      );
+    }
+  }
+
   // Seed tool calls & MCP spans for Global Tool & MCP Observability
   const toolSpans = [
     ["promo-claude-diagnostics", "mcp__github__list_prs", 1840, false],
@@ -444,16 +462,18 @@ function seedHistory(db, now, repos, zh) {
   const quotaSeries = [
     { provider: "claude", windowId: "claude:5h", label: "Claude · 5h", start: 94, end: 64, resetAt: reset5h },
     { provider: "codex", windowId: "codex:primary", label: "Codex · 5h", start: 92, end: 78, resetAt: reset5h },
-    { provider: "codex", windowId: "codex:secondary", label: "Codex · 7d", start: 68, end: 56, resetAt: reset7d },
-    { provider: "antigravity", windowId: "gemini", label: "Gemini · 7d", start: 90, end: 82, resetAt: reset7d },
-    { provider: "cursor", windowId: "included-total", label: "Total", start: 86, end: 72, resetAt: reset7d },
+    { provider: "codex", windowId: "codex:secondary", label: "Codex · 7d", start: 88, end: 56, resetAt: reset7d },
+    { provider: "antigravity", windowId: "gemini", label: "Gemini · 7d", start: 99, end: 82, resetAt: reset7d },
+    { provider: "cursor", windowId: "included-total", label: "Total", start: 93, end: 72, resetAt: reset7d },
   ];
-  const steps = 8;
   for (const series of quotaSeries) {
+    const steps = series.resetAt === reset5h ? 8 : 48;
     for (let i = 0; i <= steps; i++) {
       const ratio = i / steps;
-      const sampledAt = now - Math.round((1 - ratio) * 4 * 60 * 60_000);
-      const remaining = Math.round((series.start + (series.end - series.start) * ratio) * 10) / 10;
+      const sampledAt = now - (steps - i) * 30 * 60_000;
+      // Model a sustained burst near the end of the window.
+      const consumed = series.provider === "antigravity" ? ratio ** 4 : ratio;
+      const remaining = Math.round(series.start + (series.end - series.start) * consumed);
       insertQuotaSample.run(
         series.provider,
         series.windowId,
@@ -524,7 +544,7 @@ function liveSessionPayloads(now, repos, zh) {
       meta: {
         model: "claude-sonnet-4-6",
         input_tokens: 108_000,
-        output: 19_400,
+        output_tokens: 19_400,
         cached_input_tokens: 210_000,
         context: { used: 176_000, max: 200_000 },
         projectPath: repos.codepal,
@@ -656,6 +676,8 @@ async function assertNoSensitiveText(page, label) {
 }
 
 async function capturePage(page, filename, { copyRemotion = true } = {}) {
+  await page.mouse.move(1, 1);
+  await page.evaluate(() => document.fonts.ready);
   await assertNoSensitiveText(page, filename);
   await fs.mkdir(path.dirname(path.join(outDir, filename)), { recursive: true });
   await page.screenshot({
@@ -746,6 +768,8 @@ async function setupMockEnvironment(homeDir, userDataPath, locale, now) {
   // Mock quota CLIs (codex, agy, cursor-agent)
   const binDir = path.join(homeDir, "mock-bin");
   await fs.mkdir(binDir, { recursive: true });
+  const reset5hSec = Math.floor((now + 2.5 * 60 * 60_000) / 1000);
+  const reset7dSec = Math.floor((now + 4 * 24 * 60 * 60_000) / 1000);
   const resetIso = new Date(now + 4 * 24 * 60 * 60_000).toISOString();
   const agFixture = JSON.stringify({
     status: "SUCCESS",
@@ -779,7 +803,7 @@ exit 1
 while IFS= read -r line; do
   case "$line" in
     *'"method":"initialize"'*) printf '%s\\n' '{"id":1,"result":{}}' ;;
-    *'"method":"account/rateLimits/read"'*) printf '%s\\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":22,"windowDurationMins":300},"secondary":{"usedPercent":44,"windowDurationMins":10080}}}}' ;;
+    *'"method":"account/rateLimits/read"'*) printf '%s\\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":22,"windowDurationMins":300,"resetsAt":${reset5hSec}},"secondary":{"usedPercent":44,"windowDurationMins":10080,"resetsAt":${reset7dSec}}}}}' ;;
   esac
 done
 `,
@@ -809,8 +833,6 @@ done
     "utf8",
   );
 
-  const reset5hSec = Math.floor((now + 2.5 * 60 * 60_000) / 1000);
-  const reset7dSec = Math.floor((now + 4 * 24 * 60 * 60_000) / 1000);
   await fs.writeFile(
     path.join(userDataPath, "usage-snapshot-cache.json"),
     JSON.stringify({
@@ -911,6 +933,9 @@ async function runCapturePass({ locale, captureFullSet }) {
     await page.locator(".session-row").first().waitFor({ timeout: 15_000 });
     // Trigger quota refresh so pinned strip populates cleanly
     await page.evaluate(() => window.codepal.getAccountQuotas(true)).catch(() => undefined);
+    await page.locator(".session-row--waiting").first().waitFor();
+    await page.locator(".session-row--error").first().waitFor();
+    await page.locator(".session-row__branch").first().waitFor();
     await page.waitForTimeout(1_400);
 
     const suffix = zh ? "-zh" : "";
@@ -924,30 +949,44 @@ async function runCapturePass({ locale, captureFullSet }) {
 
     if (!captureFullSet) return;
 
-    if (!zh) {
-      // Expand one session to show diagnostics, Git context, Trace & Handoff actions
-      await page.locator(".session-row").first().click();
-      await page.waitForTimeout(600);
-      await capturePage(page, "walkthrough/02-expanded-session.png", { copyRemotion: true });
-    }
+    await page.locator(".session-view-toggle__btn").last().click();
+    await page.locator(".session-board__card-title").first().waitFor();
+    await capturePage(page, `session-board${suffix}.png`, { copyRemotion });
+    await page.locator(".session-view-toggle__btn").first().click();
+
+    const waiting = page.locator(".session-row--waiting").first();
+    await waiting.locator(".session-row__summary").click();
+    await waiting.locator(".session-briefing__action").waitFor();
+    await waiting.locator(".session-row__footer-usage").waitFor();
+    await capturePage(page, `session-briefing${suffix}.png`, { copyRemotion: false });
+    if (!zh) await capturePage(page, "walkthrough/02-expanded-session.png");
+    await waiting.locator(".session-row__summary").click();
+
+    await page.locator(".workspace-nav__command").click();
+    await page.locator(".command-palette__input").fill("codex");
+    await page.locator(".command-palette__item").first().waitFor();
+    await page.waitForTimeout(350);
+    await capturePage(page, `command-search${suffix}.png`, { copyRemotion: false });
+    await page.keyboard.press("Escape");
 
     // Subscription Quotas view (taller viewport to show trend curve)
-    await page.setViewportSize({ width: 1120, height: 1080 });
+    await page.setViewportSize({ width: 1120, height: 1160 });
     const nav = page.getByRole("navigation", { name: /Workspace navigation|工作台导航/ });
     await nav.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
     await page.getByRole("region", { name: /Subscription quotas|订阅额度/ }).waitFor({ timeout: 15_000 });
     await page.waitForTimeout(1_000);
     await capturePage(page, `quotas-overview${suffix}.png`, { copyRemotion });
 
-    // Analytics view (taller viewport to include daily trend chart)
+    // The trend is visible at the standard workspace height.
+    await page.setViewportSize(captureViewport);
     await nav.getByRole("button", { name: /Analytics|分析/ }).click();
     await page.locator(".analytics-page").waitFor({ timeout: 15_000 });
+    await page.locator(".analytics-page__trend-section").getByRole("button", { name: zh ? "天" : "Day", exact: true }).click();
     await page.waitForTimeout(900);
     if (!zh) {
       await capturePage(page, "walkthrough/03-analytics.png", { copyRemotion: true });
     }
     await capturePage(page, `analytics-overview${suffix}.png`, { copyRemotion });
-    await page.setViewportSize(captureViewport);
 
     // Work Review view
     await nav.getByRole("button", { name: /Work Review|工作回顾/ }).click();
@@ -959,13 +998,13 @@ async function runCapturePass({ locale, captureFullSet }) {
     await capturePage(page, `work-review${suffix}.png`, { copyRemotion });
 
     // Settings -> Integrations + Read-Only Agent Environment & MCP Audit
-    await page.setViewportSize({ width: 1120, height: 980 });
+    await page.setViewportSize({ width: 1120, height: 1140 });
     await page.locator(".app-settings-trigger").click();
     await page.locator(".app-settings-drawer--open").waitFor({ timeout: 15_000 });
     await page.locator(".settings-nav__item", { hasText: /Integrations|接入/ }).click();
     await page.waitForTimeout(800);
-    // Scroll down to focus on Read-Only Agent Environment & MCP Audit + Capability Matrix
-    await page.locator(".env-audit").scrollIntoViewIfNeeded().catch(() => undefined);
+    // Capture the full audit without cropping the connection summary.
+    await page.locator(".env-audit").waitFor();
     await page.waitForTimeout(400);
     if (!zh) {
       await capturePage(page, "walkthrough/05-settings.png", { copyRemotion: true });
@@ -985,6 +1024,7 @@ async function main() {
 
   await fs.mkdir(outDir, { recursive: true });
   await fs.mkdir(walkthroughDir, { recursive: true });
+  await copyToRemotionPublic("icon.png");
 
   await runCapturePass({ locale: "en", captureFullSet: true });
   await runCapturePass({ locale: "zh-CN", captureFullSet: true });

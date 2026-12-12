@@ -1,132 +1,35 @@
-# 发版视觉资产
+# 产品截图与演示视频
 
-这份文档定义了当前 CodePal 发版时推荐准备的截图和媒体资产。
+[产品页](https://shamcleren.github.io/CodePal/?lang=zh)从 `main/docs` 发布。中英文截图与 18 秒英文演示展示主分支，使用模拟数据。下载入口指向[最新正式版](https://github.com/shamcleren/CodePal/releases/latest)。某个版本的发布说明应使用对应标签的截图。
 
-目标是让 README 和 GitHub Releases 更像产品页面，而不是内部工程说明。
+## 更新截图
 
-## 优先顺序
+在 macOS 上进入仓库根目录，运行以下命令。
 
-1. `docs/assets/hero-main.png`
-2. `docs/assets/settings-focus.png`（可选）
-3. `docs/assets/codepal-demo.gif`（可选）
+```sh
+npm ci
+npm run build
+npm run promo:capture
+```
 
-不要一开始就做 GIF。先把 dashboard 主图收干净。
+脚本使用临时用户目录、示例 Git 仓库和模拟额度数据启动 Electron，保存前检查画面文字。请逐张确认没有个人路径、账号、密钥、过期提示、文字截断或空图表。请勿使用个人工作区拍摄。
 
-## 1. 主图
+| `docs/assets/` 下的文件 | 展示内容 |
+| --- | --- |
+| `session-board.png` | 待关注、运行中和刚完成的会话 |
+| `codepal-dashboard-preview.png` | 项目列表、分支、状态筛选和固定额度 |
+| `session-briefing.png` | 最新请求、下一步、原始记录和交接 |
+| `command-search.png` | ⌘K 搜索 |
+| `quotas-overview.png` | 剩余额度、预测和趋势 |
+| `analytics-overview.png` | 用量趋势和费用估算 |
+| `work-review.png` | 按项目回顾会话和 Git 记录 |
+| `settings-focus.png` | 工具接入和只读 MCP 审计 |
 
-目标文件：`docs/assets/hero-main.png`
+中文截图使用 `-zh.png` 后缀。脚本同时更新兼容图 `hero-main.png`、演示分镜和 `promo/remotion-codepal/public/screens/` 下的英文素材。
 
-用途：
+## 同步发布预览
 
-- README 顶部主截图
-- GitHub Release 页首张截图
-
-建议展示：
-
-- 顶部 usage strip
-- 只保留 2 到 4 条 session
-- 至少有一条明显的 `running` 或 `waiting` session
-- 留出足够活动细节，让人一眼看出这是监控产品
-
-建议避免：
-
-- 很长的历史 session 列表
-- 大量重复的 idle / completed 行
-- 明显噪音或低价值文本
-- 敏感本地内容
-
-建议截图方式：
-
-- 用真实感足够但经过整理的数据
-- 裁出主面板上半部分最能体现产品价值的区域
-- 保持一定宽度，保留悬浮面板的整体感觉
-- 尽量使用干净的深色背景，避免桌面杂乱元素干扰
-
-## 2. 设置页聚焦图
-
-目标文件：`docs/assets/settings-focus.png`
-
-用途：
-
-- README 可选的第二张截图
-- GitHub Release 页可选辅助截图
-
-优先级：
-
-- 明显低于 dashboard 主图
-- 只有在它确实能帮助解释诊断、接入或登录态修复时才值得加
-
-建议展示：
-
-- integration diagnostics
-- usage settings
-- Cursor / CodeBuddy 登录态刷新或删除操作入口
-
-建议避免：
-
-- 大片没有信息价值的空区域
-- 折叠以下太多低优先级细节
-- 敏感账号信息
-
-建议截图方式：
-
-- 比完整设置页窗口裁得更紧
-- 视觉中心放在最有价值的操作区
-- 保证标签在 GitHub 页面里无需放大也能看清
-
-## 3. 演示 GIF
-
-目标文件：`docs/assets/codepal-demo.gif`
-
-状态：
-
-- 当前版本可选
-
-用途：
-
-- 只有在两张静态图还不足以表达产品时再加
-
-建议流程：
-
-1. 打开 CodePal
-2. 展示主面板中的活跃 session
-3. 展开一个 session
-4. 打开 Settings
-5. 刷新或删除一个受支持的登录态
-
-约束：
-
-- 控制在 10 到 15 秒左右
-- 不要录成长篇全功能 walkthrough
-- 不要有太碎的鼠标移动或过于忙乱的画面
-- 以“快速理解产品”为目标，而不是完整覆盖所有功能
-
-## 截图原则
-
-- 优先选择稳定样例数据，而不是杂乱的真实现场。
-- 用户相关信息要模糊或替换。
-- 在 GitHub README 的显示尺寸下仍要可读。
-- 不要让用户必须先解读一张复杂表格，才能理解产品。
-- 如果“更完整”和“更清晰”冲突，优先“更清晰”。
-
-## README 中的摆放顺序
-
-建议顺序：
-
-1. `hero-main.png`
-2. `settings-focus.png`，但前提是它确实有补充价值
-
-如果后面做了 GIF，建议放在静态图后面，或者只放在 Release 页里。
-
-## 当前判断
-
-当前已有文件：
-
-- `docs/assets/icon.png`
-- `docs/assets/hero-main.png`
-
-`docs/assets/icon.png` 已经使用新版 CodePal 应用图标。源稿和菜单栏 glyph 放在 `design/codepal-icon-redesign/`。
-
-截图可以作为参考，但现在还更像工程截图，而不是打磨过的发版资产。
-
-当前主要缺口不是分辨率，而是聚焦程度，尤其是要让 dashboard 明确成为视觉主角。
+1. 按[视频说明](../../promo/remotion-codepal/README.md)用同批截图生成封面和 MP4，检查五个场景，尤其是额度页滚动。
+2. 核对两份 README、仓库简介和 `docs/index.html` 中的主分支提示、安装条件、隐私说明和下载链接。
+3. 用 `?lang=en` 和 `?lang=zh` 检查本地产品页，测试窄屏、键盘切换、图片放大与视频播放。页面使用本地资源，无需统计脚本、外部字体或构建步骤。
+4. 运行 `npm run verify:gate`。推送后检查 Pages 部署和线上链接。更新网站与发布桌面安装包分别进行。

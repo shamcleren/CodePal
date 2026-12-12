@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This roadmap records the shipped **v1.4.0** Mission Control & Agent Observability baseline on `main` and defines the post-`v1.4.0` priorities for multi-agent developers on macOS.
+This roadmap separates the original v1.4.0 milestones from ongoing development. See the [latest release](https://github.com/shamcleren/CodePal/releases/latest) for shipped changes and the [product tour](https://shamcleren.github.io/CodePal/) for a preview of main.
 
 ## Product Positioning
 

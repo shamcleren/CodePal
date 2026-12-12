@@ -49,7 +49,7 @@
 可选项：
 
 - [ ] `docs/assets/settings-focus.png` 已准备好，并且它确实提供额外价值
-- [ ] `docs/assets/codepal-demo.gif` 已准备好，并且时长控制在 10 到 15 秒
+- [ ] 已核对 `docs/assets/codepal-demo.mp4` 的画面和说明，区分主分支预览与正式版功能
 
 ## C. README 与 Release 页面
 

@@ -1,23 +1,17 @@
-# CodePal Promo Video
+# CodePal product walkthrough
 
-This Remotion project renders the short release-facing CodePal walkthrough video.
+The 18-second English preview shows the board, session details, quotas, analytics and Work Review on the main branch. Use synthetic data only. The composition renders at 3840 × 2160 and 30 fps.
 
-Inputs are sanitized 2x screenshots and walkthrough frames copied into `public/screens/` by:
+From the repository root on macOS, run
 
-```bash
+```sh
+npm ci
 npm run build
 npm run promo:capture
-```
-
-Then render from this directory:
-
-```bash
-npm install
+cd promo/remotion-codepal
+npm ci
 npm run still
 npm run render
 ```
 
-The composition must only use synthetic screenshots from an isolated CodePal profile.
-The default MP4 render is 4K and intentionally favors clarity over file size.
-Do not copy real local session logs, provider settings, account views, tokens,
-terminal output, or user paths into `public/`.
+The capture script creates a temporary profile, sample Git repositories and mock quota commands. It writes English and Chinese screenshots under `docs/assets/` and mirrors the English inputs to `public/screens/`. The poster and MP4 are served from GitHub Pages. Inspect the output for sensitive values and make sure the captions still match the visible controls before publishing.
