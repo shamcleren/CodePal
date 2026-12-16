@@ -74,8 +74,21 @@ export function SessionWorkspace({
   const hasRunning = rows.some((row) => row.status === "running");
   useEffect(() => {
     if (!hasRunning && viewMode !== "board") return;
-    const timer = window.setInterval(() => tick((value) => value + 1), 60_000);
-    return () => window.clearInterval(timer);
+    const onTick = () => {
+      if (document.visibilityState === "hidden") return;
+      tick((value) => value + 1);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        tick((value) => value + 1);
+      }
+    };
+    const timer = window.setInterval(onTick, 60_000);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [hasRunning, viewMode]);
   const projectPathKey = useMemo(() => {
     const paths = [
@@ -100,10 +113,22 @@ export function SessionWorkspace({
         .catch(() => { /* fail-open: never disturb session monitoring */ });
     };
     refresh();
-    const timer = hasRunning ? window.setInterval(refresh, 30_000) : undefined;
+    const timer = hasRunning
+      ? window.setInterval(() => {
+          if (document.visibilityState === "hidden") return;
+          refresh();
+        }, 30_000)
+      : undefined;
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && hasRunning) {
+        refresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       if (timer !== undefined) window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [projectPathKey, hasRunning]);
   useEffect(() => {

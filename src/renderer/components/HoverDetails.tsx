@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
   type JSX,
   useCallback,
@@ -151,14 +152,19 @@ function isExternalTarget(href: string): boolean {
   return href.startsWith("/") || /^[.]{1,2}\//.test(href) || /^[A-Za-z0-9_-]+\//.test(href);
 }
 
+const REMARK_PLUGINS = [remarkGfm];
+
 const RichTextBlock = memo(function RichTextBlock({ text }: { text: string }) {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const i18n = useI18n();
-  const { cleanedText, chips } = parseMessageBody(text, (key, params) => i18n.t(key, params));
+  const { cleanedText, chips } = useMemo(
+    () => parseMessageBody(text, (key, params) => i18n.t(key, params)),
+    [text, i18n],
+  );
   const hasMarkdownBody = cleanedText.trim().length > 0;
-  const renderableText = toRenderableMessageBody(text);
+  const renderableText = useMemo(() => toRenderableMessageBody(text), [text]);
 
-  async function copyCodeBlock(code: string) {
+  const copyCodeBlock = useCallback(async (code: string) => {
     setCopiedCode(code);
     try {
       await window.codepal.writeClipboardText(code);
@@ -172,76 +178,81 @@ const RichTextBlock = memo(function RichTextBlock({ text }: { text: string }) {
     window.setTimeout(() => {
       setCopiedCode((current) => (current === code ? null : current));
     }, 1200);
-  }
+  }, []);
+
+  const markdownComponents = useMemo(
+    () => ({
+      a: ({ href, children }: { href?: string; children?: ReactNode }) => {
+        const target = typeof href === "string" ? href : "";
+        if (!isExternalTarget(target)) {
+          return <>{children}</>;
+        }
+        return (
+          <a
+            className="session-stream__link"
+            href={target}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => {
+              event.preventDefault();
+              void window.codepal.openExternalTarget(target);
+            }}
+          >
+            {children}
+          </a>
+        );
+      },
+      code: ({ className, children }: { className?: string; children?: ReactNode }) => {
+        const isBlockCode = typeof className === "string" && className.includes("language-");
+        return (
+          <code
+            className={[
+              isBlockCode ? "session-stream__codeblock-code" : "session-stream__code",
+              className,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            {children}
+          </code>
+        );
+      },
+      pre: ({ children }: { children?: ReactNode }) => {
+        const codeText = extractCodeText(children).replace(/\n$/, "");
+        const copied = copiedCode === codeText;
+        return (
+          <div className="session-stream__codeblock-shell">
+            <button
+              type="button"
+              className="session-stream__codeblock-copy"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                void copyCodeBlock(codeText);
+              }}
+            >
+              {copied ? i18n.t("common.copied") : i18n.t("common.copy")}
+            </button>
+            <div className="session-stream__codeblock-content">
+              <pre className="session-stream__codeblock">{children}</pre>
+            </div>
+          </div>
+        );
+      },
+      p: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
+      ul: ({ children }: { children?: ReactNode }) => <ul className="session-stream__list">{children}</ul>,
+      strong: ({ children }: { children?: ReactNode }) => <strong className="session-stream__strong">{children}</strong>,
+      em: ({ children }: { children?: ReactNode }) => <em className="session-stream__em">{children}</em>,
+    }),
+    [copiedCode, copyCodeBlock, i18n],
+  );
 
   return (
     <div className="session-stream__richtext">
       {hasMarkdownBody ? (
         <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          components={{
-            a: ({ href, children }) => {
-              const target = typeof href === "string" ? href : "";
-              if (!isExternalTarget(target)) {
-                return <>{children}</>;
-              }
-              return (
-                <a
-                  className="session-stream__link"
-                  href={target}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    void window.codepal.openExternalTarget(target);
-                  }}
-                >
-                  {children}
-                </a>
-              );
-            },
-            code: ({ className, children }) => {
-              const isBlockCode = typeof className === "string" && className.includes("language-");
-              return (
-                <code
-                  className={[
-                    isBlockCode ? "session-stream__codeblock-code" : "session-stream__code",
-                    className,
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  {children}
-                </code>
-              );
-            },
-            pre: ({ children }) => {
-              const codeText = extractCodeText(children).replace(/\n$/, "");
-              const copied = copiedCode === codeText;
-              return (
-                <div className="session-stream__codeblock-shell">
-                  <button
-                    type="button"
-                    className="session-stream__codeblock-copy"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      void copyCodeBlock(codeText);
-                    }}
-                  >
-                    {copied ? i18n.t("common.copied") : i18n.t("common.copy")}
-                  </button>
-                  <div className="session-stream__codeblock-content">
-                    <pre className="session-stream__codeblock">{children}</pre>
-                  </div>
-                </div>
-              );
-            },
-            p: ({ children }) => <p>{children}</p>,
-            ul: ({ children }) => <ul className="session-stream__list">{children}</ul>,
-            strong: ({ children }) => <strong className="session-stream__strong">{children}</strong>,
-            em: ({ children }) => <em className="session-stream__em">{children}</em>,
-          }}
+          remarkPlugins={REMARK_PLUGINS}
+          components={markdownComponents}
         >
           {renderableText}
         </ReactMarkdown>

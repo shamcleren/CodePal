@@ -73,5 +73,34 @@ describe("gitContextService", () => {
     clock += 5_000;
     await service.getProjectGitStatuses(["/repo-wt-1"]);
     expect(execGit).toHaveBeenCalledTimes(2);
+
+    // After status TTL expires (but within worktree TTL), only git status runs — rev-parse is cached
+    clock += 16_000;
+    await service.getProjectGitStatuses(["/repo-wt-1"]);
+    expect(execGit).toHaveBeenCalledTimes(3);
+    expect(execGit.mock.calls[2]?.[1]?.[0]).toBe("status");
+  });
+
+  it("limits concurrent git status probes instead of spawning unbounded processes", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const execGit = vi.fn(async (_cwd: string, args: string[]) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      return args[0] === "status" ? "## main\n" : ".git\n.git\n";
+    });
+    const service = createGitContextService({
+      execGit,
+      existsSync: () => true,
+    });
+
+    const repos = Array.from({ length: 12 }, (_, i) => `/repo-${i}`);
+    const statuses = await service.getProjectGitStatuses(repos);
+
+    expect(Object.keys(statuses)).toHaveLength(12);
+    // At most 4 repos in flight simultaneously (2 commands each on cold worktree cache -> <= 8).
+    expect(maxActive).toBeLessThanOrEqual(8);
   });
 });

@@ -346,4 +346,35 @@ describe("historyRuntime", () => {
       lastCleanupAt: null,
     });
   });
+
+  it("batches multiple queued session writes in a single transaction on flush", () => {
+    const runInTransaction = vi.fn((fn: () => unknown) => fn());
+    const historyStore = {
+      writeSessionEvent: vi.fn(),
+      runInTransaction: runInTransaction as <T>(fn: () => T) => T,
+    };
+    const writer = createDeferredHistoryWriter({
+      historyStore,
+      scheduleFlush: () => 1,
+      cancelFlush: () => {},
+    });
+
+    for (const id of ["s1", "s2", "s3"]) {
+      queueAcceptedSessionEventWrite({
+        historyWriter: writer,
+        event: {
+          sessionId: id,
+          tool: "claude",
+          status: "running",
+          timestamp: 100,
+        },
+        persistenceEnabled: true,
+      });
+    }
+
+    writer.close();
+
+    expect(runInTransaction).toHaveBeenCalledTimes(1);
+    expect(historyStore.writeSessionEvent).toHaveBeenCalledTimes(3);
+  });
 });

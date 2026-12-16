@@ -7,23 +7,63 @@ import { toolDisplay } from "../agentDisplay";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
 
-// One clock per window. Only elapsed labels need the one-second tick.
+// One clock per window. Only elapsed labels need the one-second tick,
+// and the timer pauses automatically whenever the window is hidden.
 const listeners = new Set<() => void>();
 let clockId: number | undefined;
+let visibilityBound = false;
 let timestamp = Date.now();
 
-function subscribeClock(listener: () => void) {
-  if (!listeners.size) {
-    timestamp = Date.now();
-    clockId = window.setInterval(() => {
-      timestamp = Date.now();
-      listeners.forEach((notify) => notify());
-    }, 1000);
+function isDocumentHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+function notifyClock() {
+  timestamp = Date.now();
+  listeners.forEach((notify) => notify());
+}
+
+function startClockTimer() {
+  if (clockId !== undefined || !listeners.size || isDocumentHidden()) return;
+  clockId = window.setInterval(notifyClock, 1000);
+}
+
+function stopClockTimer() {
+  if (clockId !== undefined) {
+    window.clearInterval(clockId);
+    clockId = undefined;
   }
+}
+
+function handleClockVisibilityChange() {
+  if (isDocumentHidden()) {
+    stopClockTimer();
+  } else if (listeners.size) {
+    notifyClock();
+    startClockTimer();
+  }
+}
+
+function subscribeClock(listener: () => void) {
+  const wasEmpty = !listeners.size;
   listeners.add(listener);
+  if (wasEmpty) {
+    timestamp = Date.now();
+    startClockTimer();
+    if (!visibilityBound && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleClockVisibilityChange);
+      visibilityBound = true;
+    }
+  }
   return () => {
     listeners.delete(listener);
-    if (!listeners.size) window.clearInterval(clockId);
+    if (!listeners.size) {
+      stopClockTimer();
+      if (visibilityBound && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleClockVisibilityChange);
+        visibilityBound = false;
+      }
+    }
   };
 }
 

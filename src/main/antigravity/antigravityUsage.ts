@@ -441,6 +441,7 @@ export function listAntigravityConversationFiles(root: string): string[] {
 type UsageWriter = {
   writeTokenUsage: (entry: TokenUsageWrite) => void;
   writeUsageSessionSummary: (summary: AntigravityConversationUsage["summary"] & { agent: string }) => void;
+  runInTransaction?: <T>(fn: () => T) => T;
 };
 
 /**
@@ -451,9 +452,11 @@ export function createAntigravityUsageRefresher(options: {
   homeDir: string;
   getWriter: () => UsageWriter | null;
   onImported: () => void;
+  resolveMeta?: (conversationId: string) => ConversationMeta | undefined;
   delayMs?: number;
 }) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const lastFileSignature = new Map<string, string>();
   const delayMs = options.delayMs ?? 1_500;
 
   function refreshNow(conversationId: string) {
@@ -461,11 +464,38 @@ export function createAntigravityUsageRefresher(options: {
     if (!writer) return;
     for (const root of antigravityDataRoots(options.homeDir)) {
       const filePath = path.join(root, "conversations", `${conversationId}.db`);
-      if (!fs.existsSync(filePath)) continue;
+      let stat: fs.Stats;
       try {
-        const usage = readAntigravityConversationUsage(filePath, readAntigravityConversationMeta(root).get(conversationId));
-        for (const entry of usage.entries) writer.writeTokenUsage(entry);
-        if (usage.summary) writer.writeUsageSessionSummary({ ...usage.summary, agent: "antigravity" });
+        stat = fs.statSync(filePath);
+      } catch {
+        continue;
+      }
+      const walStat = (() => {
+        try {
+          return fs.statSync(`${filePath}-wal`);
+        } catch {
+          return null;
+        }
+      })();
+      const signature = `${stat.mtimeMs}:${stat.size}:${walStat?.mtimeMs ?? 0}:${walStat?.size ?? 0}`;
+      if (lastFileSignature.get(filePath) === signature) {
+        continue;
+      }
+      try {
+        const meta = options.resolveMeta
+          ? options.resolveMeta(conversationId)
+          : readAntigravityConversationMeta(root).get(conversationId);
+        const usage = readAntigravityConversationUsage(filePath, meta);
+        const writeAll = () => {
+          for (const entry of usage.entries) writer.writeTokenUsage(entry);
+          if (usage.summary) writer.writeUsageSessionSummary({ ...usage.summary, agent: "antigravity" });
+        };
+        if (writer.runInTransaction && usage.entries.length > 1) {
+          writer.runInTransaction(writeAll);
+        } else {
+          writeAll();
+        }
+        lastFileSignature.set(filePath, signature);
         if (usage.entries.length > 0) options.onImported();
       } catch (error) {
         console.warn("[CodePal Usage] Antigravity refresh failed:", error instanceof Error ? error.message : String(error));

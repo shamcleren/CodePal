@@ -52,6 +52,7 @@ function isExpiredRateLimitSnapshot(snapshot: UsageSnapshot, nowMs: number): boo
 
 export function createUsageSnapshotCache(options: UsageSnapshotCacheOptions) {
   const now = options.now ?? (() => Date.now());
+  let lastSavedPayload: string | null = null;
 
   function loadFile(): UsageSnapshotCacheFile {
     try {
@@ -64,8 +65,13 @@ export function createUsageSnapshotCache(options: UsageSnapshotCacheOptions) {
   }
 
   function saveFile(next: UsageSnapshotCacheFile) {
+    const serialized = JSON.stringify(next, null, 2);
+    if (serialized === lastSavedPayload) {
+      return;
+    }
     fs.mkdirSync(path.dirname(options.filePath), { recursive: true });
-    fs.writeFileSync(options.filePath, JSON.stringify(next, null, 2), "utf8");
+    fs.writeFileSync(options.filePath, serialized, "utf8");
+    lastSavedPayload = serialized;
   }
 
   function loadClaudeRateLimitSnapshot(): UsageSnapshot | null {

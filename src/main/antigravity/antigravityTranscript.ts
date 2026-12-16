@@ -392,8 +392,14 @@ export function importAntigravityTranscripts(store: TranscriptHistoryStore, root
       if (rootParentId) {
         // Fold Antigravity subagents into their root parent and purge any legacy orphan subagent session row.
         store.deleteSession?.(`antigravity:${conversationId}`);
-        if (!fs.existsSync(file)) continue;
+        let size: number;
+        try {
+          size = fs.statSync(file).size;
+        } catch {
+          continue;
+        }
         const start = antigravityTranscriptOffset(store, conversationId);
+        if (size === start && start > 0) continue;
         const fullRead = readAntigravityTranscript(file, conversationId, 0);
         if (fullRead.nextOffset !== start && fullRead.lastTimestamp !== undefined) {
           const delegation = buildAntigravitySubagentDelegationItem({

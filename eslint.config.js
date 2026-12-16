@@ -12,6 +12,7 @@ export default tseslint.config(
       "**/out/**",
       "**/release/**",
       "scripts/**",
+      "world/**",
     ],
   },
   eslint.configs.recommended,

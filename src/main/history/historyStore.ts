@@ -290,7 +290,40 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     resolvePricingModelKey(typeof model === "string" ? model : null),
   );
   db.exec("PRAGMA journal_mode = WAL");
+  db.exec("PRAGMA synchronous = NORMAL");
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec("PRAGMA temp_store = MEMORY");
+  db.exec("PRAGMA cache_size = -16000");
   db.exec("PRAGMA foreign_keys = ON");
+  let transactionDepth = 0;
+
+  function runInTransaction<T>(fn: () => T): T {
+    assertOpen();
+    if (transactionDepth > 0) {
+      transactionDepth += 1;
+      try {
+        return fn();
+      } finally {
+        transactionDepth -= 1;
+      }
+    }
+    db.exec("BEGIN");
+    transactionDepth = 1;
+    try {
+      const result = fn();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback failure if SQLite already rolled back the transaction.
+      }
+      throw error;
+    } finally {
+      transactionDepth = 0;
+    }
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -1435,8 +1468,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     const project = normalizedProjectFields(write.session);
     const model = normalizedSessionModel(write.session.model);
     const modelSource = normalizedSessionModelSource(write.session.modelSource, model);
-    db.exec("BEGIN");
-    try {
+    runInTransaction(() => {
       upsertSessionStmt.run(
         write.session.id,
         write.session.tool,
@@ -1478,12 +1510,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
           JSON.stringify(write.debugEvent.rawSubset),
         );
       }
-
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 
   function getSessionHistoryPage(request: SessionHistoryPageRequest): SessionHistoryPage {
@@ -1612,8 +1639,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     const cacheCreationTokens = entry.cacheCreationTokens ?? 0;
     const reasoningTokens = entry.reasoningTokens ?? 0;
 
-    db.exec("BEGIN");
-    try {
+    runInTransaction(() => {
       ensureTokenUsageSessionStmt.run(
         entry.sessionId,
         entry.agent,
@@ -1674,11 +1700,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
           project.projectName,
         );
       }
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 
   function repairTokenUsageProjectAttribution(): number {
@@ -2680,26 +2702,26 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     const detailCutoff = cutoffForRetention(currentTime, cleanup.detailRetention);
     const analyticsCutoff = cutoffForRetention(currentTime, cleanup.analyticsRetention);
 
-    db.exec("BEGIN");
-    try {
+    let deletedRows = 0;
+    runInTransaction(() => {
       if (detailCutoff !== null) {
-        deleteActivityBeforeStmt.run(detailCutoff);
-        deleteDebugBeforeStmt.run(detailCutoff);
+        deletedRows += Number((deleteActivityBeforeStmt.run(detailCutoff) as { changes?: number | bigint }).changes ?? 0);
+        deletedRows += Number((deleteDebugBeforeStmt.run(detailCutoff) as { changes?: number | bigint }).changes ?? 0);
       }
       if (analyticsCutoff !== null) {
-        deleteTokenUsageBeforeStmt.run(analyticsCutoff);
+        deletedRows += Number((deleteTokenUsageBeforeStmt.run(analyticsCutoff) as { changes?: number | bigint }).changes ?? 0);
       }
-      deleteOrphanSessions(db);
+      if (deletedRows > 0) {
+        deleteOrphanSessions(db);
+      }
       upsertMetaStmt.run(LAST_CLEANUP_AT_KEY, String(currentTime));
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
+    });
 
-    checkpointWal("TRUNCATE");
-    db.exec("VACUUM");
-    checkpointWal("TRUNCATE");
+    if (deletedRows > 0) {
+      checkpointWal("TRUNCATE");
+      db.exec("VACUUM");
+      checkpointWal("TRUNCATE");
+    }
 
     return getDiagnostics();
   }
@@ -2723,6 +2745,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
   }
 
   return {
+    runInTransaction,
     writeSessionEvent,
     getSessionHistoryPage,
     getRecentSessions,

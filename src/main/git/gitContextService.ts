@@ -10,9 +10,43 @@ const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 2_500;
 const GIT_MAX_BUFFER = 512 * 1024;
 const STATUS_CACHE_TTL_MS = 15_000;
+const WORKTREE_CACHE_TTL_MS = 5 * 60_000;
 const DAILY_CACHE_TTL_MS = 60_000;
+const MAX_CONCURRENT_GIT_PROBES = 4;
+const MAX_CACHE_ENTRIES = 100;
 const MAX_DIRTY_FILES = 20;
 const MAX_DAILY_SUBJECTS = 4;
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        results[index] = await worker(items[index]);
+      }
+    }),
+  );
+  return results;
+}
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V) {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= MAX_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
 
 type ExecGit = (cwd: string, args: string[]) => Promise<string>;
 
@@ -160,8 +194,10 @@ export function createGitContextService(options?: {
   const exists = options?.existsSync ?? ((p: string) => fs.existsSync(p));
 
   const statusCache = new Map<string, ProjectGitStatus>();
+  const worktreeCache = new Map<string, { at: number; isWorktree: boolean }>();
   const pendingStatus = new Map<string, Promise<ProjectGitStatus>>();
   const dailyCache = new Map<string, { at: number; rows: ProjectDailyGitActivity[] }>();
+  const pendingDaily = new Map<string, Promise<ProjectDailyGitActivity[]>>();
 
   async function probeStatus(projectPath: string): Promise<ProjectGitStatus> {
     const checkedAt = now();
@@ -169,15 +205,25 @@ export function createGitContextService(options?: {
       return { projectPath, isGitRepo: false, isWorktree: false, dirtyCount: 0, dirtyFiles: [], checkedAt };
     }
     try {
-      const [statusOut, gitDirsOut] = await Promise.all([
-        execGit(projectPath, ["status", "--porcelain=v1", "-b"]),
-        execGit(projectPath, ["rev-parse", "--git-dir", "--git-common-dir"]).catch(() => ""),
-      ]);
+      const cachedWorktree = worktreeCache.get(projectPath);
+      const needsWorktreeCheck =
+        !cachedWorktree || checkedAt - cachedWorktree.at >= WORKTREE_CACHE_TTL_MS;
+      const statusPromise = execGit(projectPath, ["status", "--porcelain=v1", "-b"]);
+      const gitDirsPromise = needsWorktreeCheck
+        ? execGit(projectPath, ["rev-parse", "--git-dir", "--git-common-dir"]).catch(() => "")
+        : null;
+      const [statusOut, gitDirsOut] = gitDirsPromise
+        ? await Promise.all([statusPromise, gitDirsPromise])
+        : [await statusPromise, null];
       const parsed = parsePorcelainStatus(statusOut);
-      const dirLines = gitDirsOut.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-      const isWorktree =
-        dirLines.length >= 2 &&
-        path.resolve(projectPath, dirLines[0]) !== path.resolve(projectPath, dirLines[1]);
+      let isWorktree = cachedWorktree?.isWorktree ?? false;
+      if (gitDirsOut !== null) {
+        const dirLines = gitDirsOut.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        isWorktree =
+          dirLines.length >= 2 &&
+          path.resolve(projectPath, dirLines[0]) !== path.resolve(projectPath, dirLines[1]);
+        setBounded(worktreeCache, projectPath, { at: checkedAt, isWorktree });
+      }
 
       return {
         projectPath,
@@ -189,6 +235,7 @@ export function createGitContextService(options?: {
         checkedAt,
       };
     } catch {
+      worktreeCache.delete(projectPath);
       return { projectPath, isGitRepo: false, isWorktree: false, dirtyCount: 0, dirtyFiles: [], checkedAt };
     }
   }
@@ -196,8 +243,10 @@ export function createGitContextService(options?: {
   async function getProjectGitStatuses(projectPaths: readonly string[]): Promise<Record<string, ProjectGitStatus>> {
     const unique = [...new Set(projectPaths.map(normalizeProjectPath).filter((p): p is string => Boolean(p)))].slice(0, 30);
     const currentNow = now();
-    const entries = await Promise.all(
-      unique.map(async (projectPath) => {
+    const entries = await mapWithConcurrency(
+      unique,
+      MAX_CONCURRENT_GIT_PROBES,
+      async (projectPath) => {
         const cached = statusCache.get(projectPath);
         if (cached && currentNow - cached.checkedAt < STATUS_CACHE_TTL_MS) {
           return [projectPath, cached] as const;
@@ -206,7 +255,7 @@ export function createGitContextService(options?: {
         if (!task) {
           task = probeStatus(projectPath)
             .then((result) => {
-              statusCache.set(projectPath, result);
+              setBounded(statusCache, projectPath, result);
               return result;
             })
             .finally(() => {
@@ -215,7 +264,7 @@ export function createGitContextService(options?: {
           pendingStatus.set(projectPath, task);
         }
         return [projectPath, await task] as const;
-      }),
+      },
     );
     return Object.fromEntries(entries);
   }
@@ -230,16 +279,19 @@ export function createGitContextService(options?: {
     const startSec = Math.floor(startMs / 1000);
     const endSec = Math.ceil(endMs / 1000);
 
-    const results = await Promise.all(
-      unique.map(async (projectPath) => {
+    const results = await mapWithConcurrency(
+      unique,
+      MAX_CONCURRENT_GIT_PROBES,
+      async (projectPath) => {
         if (!exists(projectPath)) return [];
         const cacheKey = `${projectPath}:${Math.floor(startSec / 3600)}:${Math.floor(endSec / 3600)}`;
         const cached = dailyCache.get(cacheKey);
         if (cached && currentNow - cached.at < DAILY_CACHE_TTL_MS) {
           return cached.rows;
         }
-        try {
-          const out = await execGit(projectPath, [
+        let task = pendingDaily.get(cacheKey);
+        if (!task) {
+          task = execGit(projectPath, [
             "log",
             `--since=@${startSec}`,
             `--until=@${endSec}`,
@@ -248,14 +300,20 @@ export function createGitContextService(options?: {
             "--format=COMMIT%x09%ct%x09%s",
             "-n",
             "200",
-          ]);
-          const rows = parseGitLogNumstat(projectPath, out);
-          dailyCache.set(cacheKey, { at: currentNow, rows });
-          return rows;
-        } catch {
-          return [];
+          ])
+            .then((out) => {
+              const rows = parseGitLogNumstat(projectPath, out);
+              setBounded(dailyCache, cacheKey, { at: currentNow, rows });
+              return rows;
+            })
+            .catch(() => [])
+            .finally(() => {
+              pendingDaily.delete(cacheKey);
+            });
+          pendingDaily.set(cacheKey, task);
         }
-      }),
+        return task;
+      },
     );
     return results.flat();
   }

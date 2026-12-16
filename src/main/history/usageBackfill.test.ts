@@ -366,5 +366,18 @@ describe("runUsageBackfill", () => {
         title: "先保证 app running，再异步导入历史。",
       }),
     ]);
+
+    // A second async backfill pass skips unchanged files via the persisted file index.
+    const secondStatus = await runUsageBackfillAsync({
+      historyStore: store,
+      claudeProjectsPath: path.join(tmpDir, ".claude", "projects"),
+      codexSessionsPath: codexRoot,
+      now: () => Date.parse("2026-05-19T01:00:00.000Z"),
+    });
+    expect(secondStatus).toMatchObject({
+      claudeRowsImported: 0,
+      codexRowsImported: 0,
+      lastError: null,
+    });
   });
 });

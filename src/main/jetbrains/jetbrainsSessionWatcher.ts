@@ -3,6 +3,7 @@ import path from "node:path";
 import type { SessionEvent } from "../session/sessionStore";
 import { ACTIVE_SESSION_STALENESS_MS } from "../session/sessionStore";
 import { createAdaptivePollScheduler } from "../session/createAdaptivePollScheduler";
+import { readSessionLogLines } from "../session/sessionFileIO";
 
 type JetBrainsSessionWatcherOptions = {
   logRoot: string;
@@ -13,7 +14,7 @@ type JetBrainsSessionWatcherOptions = {
 
 type FileCursor = {
   offset: number;
-  remainder: string;
+  inode: number;
 };
 
 type PendingRegister = {
@@ -34,7 +35,7 @@ type WorkspaceSession = {
   repo?: string;
 };
 
-function resolveLogFiles(root: string): string[] {
+async function resolveLogFiles(root: string): Promise<string[]> {
   const files = new Set<string>();
   const trimmedRoot = root.trim();
   if (!trimmedRoot) {
@@ -42,14 +43,16 @@ function resolveLogFiles(root: string): string[] {
   }
 
   if (trimmedRoot.endsWith(".log")) {
-    if (fs.existsSync(trimmedRoot)) {
+    const stat = await fs.promises.stat(trimmedRoot).catch(() => null);
+    if (stat?.isFile()) {
       files.add(trimmedRoot);
     }
     return Array.from(files).sort();
   }
 
   const chatAgentLog = path.join(trimmedRoot, "gongfeng-chat-agent", "log", "chat-agent.log");
-  if (fs.existsSync(chatAgentLog)) {
+  const chatAgentStat = await fs.promises.stat(chatAgentLog).catch(() => null);
+  if (chatAgentStat?.isFile()) {
     files.add(chatAgentLog);
   }
 
@@ -57,22 +60,18 @@ function resolveLogFiles(root: string): string[] {
   if (baseName === ".gongfeng-copilot") {
     const homeDir = path.dirname(trimmedRoot);
     const jetBrainsLogsRoot = path.join(homeDir, "Library", "Logs", "JetBrains");
-    if (fs.existsSync(jetBrainsLogsRoot)) {
-      for (const ideDir of fs.readdirSync(jetBrainsLogsRoot)) {
-        const ideLogDir = path.join(jetBrainsLogsRoot, ideDir);
-        let stat: fs.Stats;
-        try {
-          stat = fs.statSync(ideLogDir);
-        } catch {
-          continue;
-        }
-        if (!stat.isDirectory()) {
-          continue;
-        }
-        for (const fileName of fs.readdirSync(ideLogDir)) {
-          if (/^idea(?:\.\d+)?\.log$/i.test(fileName)) {
-            files.add(path.join(ideLogDir, fileName));
-          }
+    const ideDirs = await fs.promises
+      .readdir(jetBrainsLogsRoot, { withFileTypes: true })
+      .catch(() => [] as fs.Dirent[]);
+    for (const ideEntry of ideDirs) {
+      if (!ideEntry.isDirectory()) {
+        continue;
+      }
+      const ideLogDir = path.join(jetBrainsLogsRoot, ideEntry.name);
+      const logEntries = await fs.promises.readdir(ideLogDir).catch(() => [] as string[]);
+      for (const fileName of logEntries) {
+        if (/^idea(?:\.\d+)?\.log$/i.test(fileName)) {
+          files.add(path.join(ideLogDir, fileName));
         }
       }
     }
@@ -334,6 +333,7 @@ export function createJetBrainsSessionWatcher(options: JetBrainsSessionWatcherOp
     },
   });
   let didInitialBootstrap = false;
+  let pendingPoll: Promise<boolean> | undefined;
 
   function rememberSession(session: WorkspaceSession) {
     sessionByUuid.set(session.uuid, session);
@@ -857,19 +857,32 @@ export function createJetBrainsSessionWatcher(options: JetBrainsSessionWatcherOp
   }
 
   async function pollFile(filePath: string, initialCutoffMs: number | null): Promise<boolean> {
-    const stat = fs.statSync(filePath);
-    const existing = cursors.get(filePath) ?? { offset: 0, remainder: "" };
-    const offset = stat.size < existing.offset ? 0 : existing.offset;
-    const content = fs.readFileSync(filePath).subarray(offset).toString("utf8");
+    const stat = await fs.promises.stat(filePath).catch(() => null);
+    if (!stat?.isFile()) {
+      cursors.delete(filePath);
+      return false;
+    }
+    const existing = cursors.get(filePath);
+    const current =
+      existing?.inode === stat.ino && existing.offset <= stat.size ? existing : undefined;
+    const offset = current?.offset ?? 0;
+    if (offset >= stat.size) {
+      if (!current) {
+        cursors.set(filePath, { offset, inode: stat.ino });
+      }
+      return false;
+    }
 
-    let nextOffset = stat.size;
-    const text = `${existing.remainder}${content}`;
-    const lines = text.split("\n");
-    const remainder = lines.pop() ?? "";
+    let nextOffset = offset;
     const initialEventsBySessionId = new Map<string, SessionEvent>();
     let lastTimestamp: number | undefined;
 
-    for (const line of lines) {
+    for await (const { line, nextOffset: lineEnd } of readSessionLogLines(
+      filePath,
+      offset,
+      stat.size,
+    )) {
+      nextOffset = lineEnd;
       const timestamp = hasTimestampPrefix(line)
         ? parseTimestampPrefix(line)
         : (lastTimestamp ?? Date.now());
@@ -900,28 +913,32 @@ export function createJetBrainsSessionWatcher(options: JetBrainsSessionWatcherOp
       }
     }
 
-    if (remainder) {
-      nextOffset -= Buffer.byteLength(remainder, "utf8");
+    cursors.set(filePath, { offset: nextOffset, inode: stat.ino });
+    return offset !== nextOffset;
+  }
+
+  async function pollSessions(): Promise<boolean> {
+    const initialCutoffMs = didInitialBootstrap
+      ? null
+      : Number.isFinite(initialBootstrapLookbackMs)
+        ? Date.now() - initialBootstrapLookbackMs
+        : null;
+    const logFiles = await resolveLogFiles(options.logRoot);
+    if (logFiles.length === 0) return false;
+    let hadActivity = false;
+    for (const logFile of logFiles) {
+      hadActivity = (await pollFile(logFile, initialCutoffMs)) || hadActivity;
     }
-    cursors.set(filePath, { offset: nextOffset, remainder });
-    return offset !== nextOffset || remainder !== existing.remainder;
+    didInitialBootstrap = true;
+    return hadActivity;
   }
 
   const api = {
-    async pollOnce() {
-      const initialCutoffMs = didInitialBootstrap
-        ? null
-        : Number.isFinite(initialBootstrapLookbackMs)
-          ? Date.now() - initialBootstrapLookbackMs
-          : null;
-      const logFiles = resolveLogFiles(options.logRoot);
-      if (logFiles.length === 0) return false;
-      let hadActivity = false;
-      for (const logFile of logFiles) {
-        hadActivity = (await pollFile(logFile, initialCutoffMs)) || hadActivity;
-      }
-      didInitialBootstrap = true;
-      return hadActivity;
+    pollOnce() {
+      pendingPoll ??= pollSessions().finally(() => {
+        pendingPoll = undefined;
+      });
+      return pendingPoll;
     },
     start() {
       scheduler.start();

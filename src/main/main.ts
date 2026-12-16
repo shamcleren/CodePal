@@ -50,6 +50,7 @@ import {
   isSessionJumpTarget,
 } from "../shared/sessionTypes";
 import type { AppUpdateState } from "../shared/updateTypes";
+import type { QuotaMenuDisplay } from "../shared/accountQuotaTypes";
 import type { SessionUsage, UsageOverview } from "../shared/usageTypes";
 import type { TokenTrendGranularity } from "../shared/analyticsTypes";
 import type { AppLocale, ResolvedLocale } from "../shared/i18nTypes";
@@ -136,7 +137,13 @@ let trayUsageBySession = new Map<string, SessionUsage>();
 let nextTrayFollowUpAt = Infinity;
 let latestQuotaTooltip = "CodePal";
 let latestSessionTooltipLine: string | null = null;
+let lastTrayTooltipText = "";
 let trayLocale: "zh-CN" | "en" = "en";
+let latestQuotaMenuDisplay: QuotaMenuDisplay | null = null;
+let mainWindowNeedsSessionSync = false;
+let mainWindowNeedsUsageSync = false;
+let mainWindowNeedsQuotaSync = false;
+let trayPopoverNeedsQuotaSync = false;
 let accountQuotaRuntime: ReturnType<typeof registerAccountQuotaIpc> | undefined;
 let pendingExpirySweepTimer: ReturnType<typeof setInterval> | null = null;
 let sessionWatchers: ReturnType<typeof startSessionWatchers> | null = null;
@@ -162,14 +169,26 @@ function resolveHookScriptsRoot() {
   return app.getAppPath();
 }
 
+function shouldSendToMainWindow(win: BrowserWindow | null): win is BrowserWindow {
+  return Boolean(win && !win.isDestroyed() && (silentE2E || (win.isVisible() && !win.isMinimized())));
+}
+
+function shouldSendToTrayPopover(win: BrowserWindow | null): win is BrowserWindow {
+  return Boolean(win && !win.isDestroyed() && win.isVisible());
+}
+
 function syncTrayTooltip() {
   if (!tray || tray.isDestroyed()) return;
   const parts = [latestSessionTooltipLine, latestQuotaTooltip && latestQuotaTooltip !== "CodePal" ? latestQuotaTooltip : null]
     .filter((item): item is string => Boolean(item));
-  tray.setToolTip(parts.length > 0 ? parts.join("\n\n") : "CodePal");
+  const nextTooltip = parts.length > 0 ? parts.join("\n\n") : "CodePal";
+  if (nextTooltip !== lastTrayTooltipText) {
+    tray.setToolTip(nextTooltip);
+    lastTrayTooltipText = nextTooltip;
+  }
 }
 
-function updateTraySessions(sessions: SessionRecord[], now = Date.now()) {
+function updateTraySessions(sessions: SessionRecord[], now = Date.now(), forceSendPopover = false) {
   if (!tray || tray.isDestroyed()) return;
   const { snapshot, nextFollowUpAt } = buildTraySessionSnapshot(sessions, trayUsageBySession, now);
   latestTraySessionSnapshot = snapshot;
@@ -184,8 +203,28 @@ function updateTraySessions(sessions: SessionRecord[], now = Date.now()) {
     }
   }
   syncTrayTooltip();
-  if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
+  if (
+    trayPopoverWindow &&
+    !trayPopoverWindow.isDestroyed() &&
+    (forceSendPopover || trayPopoverWindow.isVisible())
+  ) {
     trayPopoverWindow.webContents.send("codepal:tray-sessions", snapshot);
+  }
+}
+
+function flushMainWindowPendingSync(win: BrowserWindow) {
+  if (!shouldSendToMainWindow(win)) return;
+  if (mainWindowNeedsSessionSync) {
+    mainWindowNeedsSessionSync = false;
+    win.webContents.send("codepal:sessions", sessionStore.getSessions());
+  }
+  if (mainWindowNeedsUsageSync) {
+    mainWindowNeedsUsageSync = false;
+    win.webContents.send("codepal:usage-overview", usageOverviewForRenderer(historyStore));
+  }
+  if (mainWindowNeedsQuotaSync && latestQuotaMenuDisplay) {
+    mainWindowNeedsQuotaSync = false;
+    win.webContents.send("codepal:quota-menu-display", latestQuotaMenuDisplay);
   }
 }
 
@@ -200,26 +239,32 @@ function broadcastSessions() {
   }
   updateTraySessions(payload);
   const win = mainWindow;
-  if (win && !win.isDestroyed()) {
+  if (shouldSendToMainWindow(win)) {
+    mainWindowNeedsSessionSync = false;
     win.webContents.send("codepal:sessions", payload);
+  } else if (win && !win.isDestroyed()) {
+    mainWindowNeedsSessionSync = true;
   }
 }
 
-const sessionBroadcastScheduler = createSessionBroadcastScheduler(broadcastSessions, 50);
+const sessionBroadcastScheduler = createSessionBroadcastScheduler(broadcastSessions, 100);
 
 function broadcastUsageOverview() {
   const payload = usageOverviewForRenderer(historyStore);
   trayUsageBySession = new Map(payload.sessions.map((entry) => [entry.sessionId, entry]));
-  if (tray && !tray.isDestroyed()) {
+  if (tray && !tray.isDestroyed() && shouldSendToTrayPopover(trayPopoverWindow)) {
     updateTraySessions(sessionStore.getSessions());
   }
   const win = mainWindow;
-  if (win && !win.isDestroyed()) {
+  if (shouldSendToMainWindow(win)) {
+    mainWindowNeedsUsageSync = false;
     win.webContents.send("codepal:usage-overview", payload);
+  } else if (win && !win.isDestroyed()) {
+    mainWindowNeedsUsageSync = true;
   }
 }
 
-const usageBroadcastScheduler = createSessionBroadcastScheduler(broadcastUsageOverview, 50);
+const usageBroadcastScheduler = createSessionBroadcastScheduler(broadcastUsageOverview, 150);
 
 function usageOverviewForRenderer(currentHistoryStore: ReturnType<typeof createAppHistoryStore> | null) {
   const payload: UsageOverview = usageStore.getOverview();
@@ -377,11 +422,18 @@ function wireActionResponseIpc(
       },
     },
     onMenuQuotaChange: (display) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
+      latestQuotaMenuDisplay = display;
+      if (shouldSendToMainWindow(mainWindow)) {
+        mainWindowNeedsQuotaSync = false;
         mainWindow.webContents.send("codepal:quota-menu-display", display);
+      } else if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindowNeedsQuotaSync = true;
       }
-      if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
+      if (shouldSendToTrayPopover(trayPopoverWindow)) {
+        trayPopoverNeedsQuotaSync = false;
         trayPopoverWindow.webContents.send("codepal:quota-menu-display", display);
+      } else if (trayPopoverWindow && !trayPopoverWindow.isDestroyed()) {
+        trayPopoverNeedsQuotaSync = true;
       }
       if (!tray || tray.isDestroyed()) return;
       const { groups, tooltip } = display;
@@ -956,6 +1008,12 @@ function getOrCreateMainWindow(options?: { showOnReady?: boolean }): BrowserWind
   mainWindow = win;
   mainWindowReady = false;
   pendingMainWindowShow = Boolean(options?.showOnReady) && !silentE2E;
+  win.on("show", () => {
+    flushMainWindowPendingSync(win);
+  });
+  win.on("restore", () => {
+    flushMainWindowPendingSync(win);
+  });
   win.on("focus", () => {
     if (trayPopoverWindow && !trayPopoverWindow.isDestroyed() && trayPopoverWindow.isVisible()) {
       trayPopoverWindow.hide();
@@ -965,6 +1023,9 @@ function getOrCreateMainWindow(options?: { showOnReady?: boolean }): BrowserWind
     mainWindow = null;
     mainWindowReady = false;
     pendingMainWindowShow = false;
+    mainWindowNeedsSessionSync = false;
+    mainWindowNeedsUsageSync = false;
+    mainWindowNeedsQuotaSync = false;
   });
   if (silentE2E) {
     win.setSkipTaskbar(true);
@@ -1127,6 +1188,7 @@ async function wireIpcHub(
     homeDir: antigravityHomeDir,
     getWriter: () =>
       currentHistoryStore && settingsService.getSettings().history.persistenceEnabled ? currentHistoryStore : null,
+    resolveMeta: (conversationId) => antigravitySubagentResolver.resolve(conversationId),
     onImported: broadcastUsageOverview,
   });
   app.once("before-quit", antigravityUsageRefresher.dispose);
@@ -1720,7 +1782,16 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
               trayPopoverWindow = null;
             });
           }
-          updateTraySessions(sessionStore.getSessions());
+          updateTraySessions(sessionStore.getSessions(), Date.now(), true);
+          if (
+            trayPopoverNeedsQuotaSync &&
+            latestQuotaMenuDisplay &&
+            trayPopoverWindow &&
+            !trayPopoverWindow.isDestroyed()
+          ) {
+            trayPopoverNeedsQuotaSync = false;
+            trayPopoverWindow.webContents.send("codepal:quota-menu-display", latestQuotaMenuDisplay);
+          }
           positionTrayPopoverWindow(trayPopoverWindow, bounds);
           showTrayPopoverWindow(trayPopoverWindow);
         },

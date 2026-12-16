@@ -200,21 +200,28 @@ export function App() {
   useEffect(() => {
     if (projectKey && !selectedProject) setProjectKey("");
   }, [projectKey, selectedProject]);
-  const projectFilter = { groups: projects, selected: selectedProject, onChange: setProjectKey };
+  const projectFilter = useMemo(
+    () => ({ groups: projects, selected: selectedProject, onChange: setProjectKey }),
+    [projects, selectedProject],
+  );
   const resolvedTheme = resolveAppTheme(appSettings.display.theme, systemPrefersLight);
   const supportDiagnosticsReport = useMemo(
     () =>
-      buildSupportDiagnosticsReport({
-        generatedAt: Date.now(),
-        resolvedLocale,
-        appSettings,
-        appSettingsPath,
-        homeDir,
-        integrationDiagnostics,
-        historyDiagnostics,
-        updateState,
-      }),
+      settingsOpen && activeSettingsSection === "advanced"
+        ? buildSupportDiagnosticsReport({
+            generatedAt: Date.now(),
+            resolvedLocale,
+            appSettings,
+            appSettingsPath,
+            homeDir,
+            integrationDiagnostics,
+            historyDiagnostics,
+            updateState,
+          })
+        : "",
     [
+      settingsOpen,
+      activeSettingsSection,
       resolvedLocale,
       appSettings,
       appSettingsPath,
@@ -625,11 +632,16 @@ export function App() {
     : integrationDiagnostics?.listener.mode === "socket"
       ? integrationDiagnostics.listener.socketPath
       : integrationDiagnostics?.listener.message ?? i18n.t("settings.overview.unknown");
-  function navigate(view: WorkspaceView) {
+  const navigate = useCallback((view: WorkspaceView) => {
     setActiveView(view);
-  }
-  const openQuotas = () => navigate("quotas");
-  const quotaStrip = appSettings.display.showInStatusBar ? <PinnedQuotaStrip onOpenQuotas={openQuotas} /> : null;
+  }, []);
+  const openQuotas = useCallback(() => {
+    setActiveView("quotas");
+  }, []);
+  const quotaStrip = useMemo(
+    () => (appSettings.display.showInStatusBar ? <PinnedQuotaStrip onOpenQuotas={openQuotas} /> : null),
+    [appSettings.display.showInStatusBar, openQuotas],
+  );
 
   const isMac =
     typeof navigator !== "undefined" && /mac/i.test(navigator.platform || navigator.userAgent || "");

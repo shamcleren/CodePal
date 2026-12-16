@@ -40,6 +40,47 @@ export function rowsFromSessions(
   return sessions.map((session) => sessionRecordToRow(session, locale)).sort(compareMonitorSessionRows);
 }
 
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+    return false;
+  }
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (!sameJsonValue(a[i], b[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (Array.isArray(b)) {
+    return false;
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const leftKeys = Object.keys(left);
+  let leftDefinedCount = 0;
+  for (const key of leftKeys) {
+    if (left[key] === undefined) continue;
+    leftDefinedCount += 1;
+    if (!sameJsonValue(left[key], right[key])) {
+      return false;
+    }
+  }
+  let rightDefinedCount = 0;
+  for (const key of Object.keys(right)) {
+    if (right[key] !== undefined) {
+      rightDefinedCount += 1;
+    }
+  }
+  return leftDefinedCount === rightDefinedCount;
+}
+
 function sameStringArray(a: string[] | undefined, b: string[] | undefined): boolean {
   const left = a?.length ? a : undefined;
   const right = b?.length ? b : undefined;
@@ -85,7 +126,7 @@ function sameActivityItems(
       item.tone === other.tone &&
       item.toolName === other.toolName &&
       item.toolPhase === other.toolPhase &&
-      JSON.stringify(item.meta ?? null) === JSON.stringify(other.meta ?? null)
+      sameJsonValue(item.meta ?? null, other.meta ?? null)
     );
   });
 }
@@ -134,11 +175,11 @@ function sessionMatchesRow(row: MonitorSessionRow, session: SessionRecord): bool
     row.title === session.title &&
     row.task === session.task &&
     row.model === session.model &&
-    JSON.stringify(row.terminalContext) === JSON.stringify(session.terminalContext) &&
+    sameJsonValue(row.terminalContext, session.terminalContext) &&
     row.projectPath === session.projectPath &&
     row.projectName === session.projectName &&
-    JSON.stringify(row.externalApproval) === JSON.stringify(session.externalApproval) &&
-    JSON.stringify(row.actionLog) === JSON.stringify(session.actionLog) &&
+    sameJsonValue(row.externalApproval, session.externalApproval) &&
+    sameJsonValue(row.actionLog, session.actionLog) &&
     row.lastUserMessageAt === session.lastUserMessageAt &&
     row.outcome === session.outcome &&
     sameActivityItems(row.activityItems, session.activityItems) &&

@@ -41,7 +41,8 @@ type QueueAcceptedSessionEventWriteOptions = {
 };
 
 type CreateDeferredHistoryWriterOptions = {
-  historyStore: Pick<HistoryStoreLike, "writeSessionEvent">;
+  historyStore: Pick<HistoryStoreLike, "writeSessionEvent"> &
+    Partial<Pick<HistoryStore, "runInTransaction">>;
   onError?: (error: unknown) => void;
   scheduleFlush?: (flush: () => void) => unknown;
   cancelFlush?: (handle: unknown) => void;
@@ -215,13 +216,24 @@ export function createDeferredHistoryWriter(
     }
     const writes = pendingWrites;
     pendingWrites = [];
-    for (const write of writes) {
+    const executeWrites = () => {
+      for (const write of writes) {
+        try {
+          options.historyStore.writeSessionEvent(write);
+        } catch (error) {
+          options.onError?.(error);
+        }
+      }
+    };
+    if (writes.length > 1 && options.historyStore.runInTransaction) {
       try {
-        options.historyStore.writeSessionEvent(write);
+        options.historyStore.runInTransaction(executeWrites);
       } catch (error) {
         options.onError?.(error);
       }
+      return;
     }
+    executeWrites();
   }
 
   return {

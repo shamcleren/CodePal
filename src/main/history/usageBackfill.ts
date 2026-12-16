@@ -26,6 +26,7 @@ type HistoryStoreForBackfill = Pick<
   Partial<
     Pick<
       ReturnType<typeof createHistoryStore>,
+      | "runInTransaction"
       | "repairTokenUsageProjectAttribution"
       | "listTokenUsageSessionIds"
       | "deleteTokenUsageBySourceKeyPrefix"
@@ -34,6 +35,56 @@ type HistoryStoreForBackfill = Pick<
       | "setHistoryMetaValue"
     >
   >;
+
+const BACKFILL_FILE_INDEX_KEY = "usageBackfill.fileIndex.v1";
+
+function loadBackfillFileIndex(store: HistoryStoreForBackfill): Record<string, string> {
+  const raw = store.getHistoryMetaValue?.(BACKFILL_FILE_INDEX_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveBackfillFileIndex(
+  store: HistoryStoreForBackfill,
+  index: Record<string, string>,
+): void {
+  store.setHistoryMetaValue?.(BACKFILL_FILE_INDEX_KEY, JSON.stringify(index));
+}
+
+async function fileFingerprintAsync(filePath: string, includeWal = false): Promise<string | null> {
+  const stat = await fs.promises.stat(filePath).catch(() => null);
+  if (!stat?.isFile()) return null;
+  if (!includeWal) {
+    return `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
+  }
+  const walStat = await fs.promises.stat(`${filePath}-wal`).catch(() => null);
+  return `${stat.size}:${Math.trunc(stat.mtimeMs)}:${walStat?.size ?? 0}:${Math.trunc(walStat?.mtimeMs ?? 0)}`;
+}
+
+function flushTokenUsageBatch(
+  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "runInTransaction">,
+  batch: TokenUsageWrite[],
+): void {
+  if (batch.length === 0) return;
+  const writeAll = () => {
+    for (const entry of batch) {
+      historyStore.writeTokenUsage(entry);
+    }
+  };
+  if (historyStore.runInTransaction && batch.length > 1) {
+    historyStore.runInTransaction(writeAll);
+  } else {
+    writeAll();
+  }
+  batch.length = 0;
+}
 
 type ParsedSessionSummary = {
   sessionId: string;
@@ -520,27 +571,42 @@ function importClaudeUsage(
 }
 
 async function importClaudeUsageAsync(
-  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary">,
+  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary" | "runInTransaction">,
   root: string,
   fallbackNow: number,
   context: AsyncBackfillContext,
+  fileIndex?: Record<string, string>,
 ): Promise<number> {
   let rows = 0;
   const summaries = new Map<string, ParsedSessionSummary>();
+  const pendingBatch: TokenUsageWrite[] = [];
   for (const filePath of await listJsonlFilesAsync(root, context)) {
     assertNotAborted(context.signal);
+    const fingerprint = fileIndex ? await fileFingerprintAsync(filePath) : null;
+    if (fileIndex && fingerprint && fileIndex[filePath] === fingerprint) {
+      await maybeYield(context);
+      continue;
+    }
     await readLinesFromFileAsync(filePath, async (line, index) => {
       assertNotAborted(context.signal);
       const trimmed = line.trim();
       keepFirstSummary(summaries, claudeSummaryFromLine(trimmed, filePath, root, fallbackNow));
       const entry = claudeUsageFromLine(trimmed, filePath, root, index, fallbackNow);
       if (entry) {
-        historyStore.writeTokenUsage(entry);
+        pendingBatch.push(entry);
         rows += 1;
+        if (pendingBatch.length >= context.batchSize) {
+          flushTokenUsageBatch(historyStore, pendingBatch);
+        }
       }
       await maybeYield(context);
     });
+    flushTokenUsageBatch(historyStore, pendingBatch);
+    if (fileIndex && fingerprint) {
+      fileIndex[filePath] = fingerprint;
+    }
   }
+  flushTokenUsageBatch(historyStore, pendingBatch);
   for (const summary of summaries.values()) {
     assertNotAborted(context.signal);
     historyStore.writeUsageSessionSummary(summary);
@@ -588,17 +654,27 @@ function importCodexUsage(
 }
 
 async function importCodexUsageAsync(
-  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary">,
+  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary" | "runInTransaction">,
   root: string,
   fallbackNow: number,
   context: AsyncBackfillContext,
   codexIndex?: CodexUsageIndex,
-): Promise<number> {
+  fileIndex?: Record<string, string>,
+  skipUnchanged = false,
+): Promise<{ rows: number; changedFiles: number }> {
   let rows = 0;
+  let changedFiles = 0;
   const summaries = new Map<string, ParsedSessionSummary>();
+  const pendingBatch: TokenUsageWrite[] = [];
   for (const filePath of await listJsonlFilesAsync(root, context)) {
     assertNotAborted(context.signal);
     codexIndex?.sessions.add(sessionIdFromCodexPath(filePath));
+    const fingerprint = fileIndex ? await fileFingerprintAsync(filePath) : null;
+    if (skipUnchanged && fileIndex && fingerprint && fileIndex[filePath] === fingerprint) {
+      await maybeYield(context);
+      continue;
+    }
+    changedFiles += 1;
     let model: string | undefined;
     let project: ProjectAttribution | null = null;
     await readLinesFromFileAsync(filePath, async (line) => {
@@ -632,22 +708,30 @@ async function importCodexUsageAsync(
       keepFirstSummary(summaries, codexSummaryFromLine(trimmed, filePath, project, fallbackNow));
       const entry = codexUsageFromLine(trimmed, filePath, model, project, fallbackNow);
       if (entry) {
-        historyStore.writeTokenUsage(entry);
+        pendingBatch.push(entry);
         rows += 1;
+        if (pendingBatch.length >= context.batchSize) {
+          flushTokenUsageBatch(historyStore, pendingBatch);
+        }
       }
       await maybeYield(context);
     });
+    flushTokenUsageBatch(historyStore, pendingBatch);
+    if (fileIndex && fingerprint) {
+      fileIndex[filePath] = fingerprint;
+    }
   }
+  flushTokenUsageBatch(historyStore, pendingBatch);
   for (const summary of summaries.values()) {
     assertNotAborted(context.signal);
     historyStore.writeUsageSessionSummary(summary);
     await maybeYield(context);
   }
-  return rows;
+  return { rows, changedFiles };
 }
 
 function importAntigravityConversation(
-  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary">,
+  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary" | "runInTransaction">,
   filePath: string,
   meta: ReturnType<typeof readAntigravityConversationMeta>,
 ): number {
@@ -662,11 +746,18 @@ function importAntigravityConversation(
     );
     return 0;
   }
-  for (const entry of usage.entries) {
-    historyStore.writeTokenUsage(entry);
-  }
-  if (usage.summary) {
-    historyStore.writeUsageSessionSummary({ ...usage.summary, agent: "antigravity" });
+  const writeAll = () => {
+    for (const entry of usage.entries) {
+      historyStore.writeTokenUsage(entry);
+    }
+    if (usage.summary) {
+      historyStore.writeUsageSessionSummary({ ...usage.summary, agent: "antigravity" });
+    }
+  };
+  if (historyStore.runInTransaction && usage.entries.length > 1) {
+    historyStore.runInTransaction(writeAll);
+  } else {
+    writeAll();
   }
   return usage.entries.length;
 }
@@ -686,17 +777,28 @@ export function importAntigravityUsage(
 }
 
 async function importAntigravityUsageAsync(
-  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary">,
+  historyStore: Pick<HistoryStoreForBackfill, "writeTokenUsage" | "writeUsageSessionSummary" | "runInTransaction">,
   roots: string[],
   context: AsyncBackfillContext,
+  fileIndex?: Record<string, string>,
 ): Promise<number> {
   let rows = 0;
   for (const root of roots) {
     assertNotAborted(context.signal);
-    const meta = readAntigravityConversationMeta(root);
-    for (const filePath of listAntigravityConversationFiles(root)) {
+    const files = listAntigravityConversationFiles(root);
+    if (files.length === 0) continue;
+    let meta: ReturnType<typeof readAntigravityConversationMeta> | null = null;
+    for (const filePath of files) {
       assertNotAborted(context.signal);
+      const fingerprint = fileIndex ? await fileFingerprintAsync(filePath, true) : null;
+      if (fileIndex && fingerprint && fileIndex[filePath] === fingerprint) {
+        continue;
+      }
+      meta ??= readAntigravityConversationMeta(root);
       rows += importAntigravityConversation(historyStore, filePath, meta);
+      if (fileIndex && fingerprint) {
+        fileIndex[filePath] = fingerprint;
+      }
       await context.yieldToEventLoop();
     }
   }
@@ -751,35 +853,55 @@ export async function runUsageBackfillAsync(
   };
   try {
     assertNotAborted(options.signal);
+    const fileIndex = loadBackfillFileIndex(options.historyStore);
     const claudeRowsImported = await importClaudeUsageAsync(
       options.historyStore,
       options.claudeProjectsPath,
       completedAt,
       context,
+      fileIndex,
     );
-    const codexIndex = createCodexUsageIndex();
-    const codexJsonlRowsImported = await importCodexUsageAsync(
+    const magpieFingerprint = options.magpieUsagePath
+      ? await fileFingerprintAsync(options.magpieUsagePath)
+      : null;
+    const magpieChanged =
+      Boolean(magpieFingerprint) && fileIndex[options.magpieUsagePath!] !== magpieFingerprint;
+    const codexIndex = magpieFingerprint ? createCodexUsageIndex() : undefined;
+    const codexResult = await importCodexUsageAsync(
       options.historyStore,
       options.codexSessionsPath,
       completedAt,
       context,
       codexIndex,
+      fileIndex,
+      !magpieChanged,
     );
-    const magpieRowsImported = options.magpieUsagePath
-      ? await importMagpieUsage(options.historyStore, options.magpieUsagePath, codexIndex)
-      : 0;
-    const codexRowsImported = codexJsonlRowsImported + magpieRowsImported;
+    const shouldRunMagpie =
+      Boolean(magpieFingerprint && options.magpieUsagePath && codexIndex) &&
+      (magpieChanged || codexResult.changedFiles > 0);
+    const magpieRowsImported =
+      shouldRunMagpie && options.magpieUsagePath && codexIndex
+        ? await importMagpieUsage(options.historyStore, options.magpieUsagePath, codexIndex)
+        : 0;
+    if (shouldRunMagpie && options.magpieUsagePath && magpieFingerprint) {
+      fileIndex[options.magpieUsagePath] = magpieFingerprint;
+    }
+    const codexRowsImported = codexResult.rows + magpieRowsImported;
     assertNotAborted(options.signal);
     const antigravityRowsImported = await importAntigravityUsageAsync(
       options.historyStore,
       options.antigravityRoots ?? [],
       context,
+      fileIndex,
     );
     const { writeSessionEvent } = options.historyStore;
     if (writeSessionEvent) {
       importAntigravityTranscripts({ ...options.historyStore, writeSessionEvent }, options.antigravityRoots ?? []);
     }
-    options.historyStore.repairTokenUsageProjectAttribution?.();
+    if (claudeRowsImported > 0 || codexRowsImported > 0 || antigravityRowsImported > 0) {
+      options.historyStore.repairTokenUsageProjectAttribution?.();
+    }
+    saveBackfillFileIndex(options.historyStore, fileIndex);
     assertNotAborted(options.signal);
     const status: UsageImportStatus = {
       completedAt,

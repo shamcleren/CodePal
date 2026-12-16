@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import { normalizeClaudeLogEvent } from "../../adapters/claude/normalizeClaudeLogEvent";
 import type { SessionEvent } from "../session/sessionStore";
@@ -7,6 +6,7 @@ import { isSessionStatus, type ActivityItem } from "../../shared/sessionTypes";
 import type { UsageSnapshot, TokenUsageWrite } from "../../shared/usageTypes";
 import type { ProjectAttribution } from "../../shared/projectAttribution";
 import { createAdaptivePollScheduler } from "../session/createAdaptivePollScheduler";
+import { listRecentSessionFiles, readSessionLogLines, type SessionFile } from "../session/sessionFileIO";
 import { resolveProjectAttribution } from "../history/projectAttribution";
 import {
   applyClaudeSubagentFolding,
@@ -26,37 +26,12 @@ type ClaudeSessionWatcherOptions = {
 
 type FileCursor = {
   offset: number;
-  remainder: string;
+  inode: number;
 };
 
 type SessionToolState = {
   toolNamesByCallId: Map<string, string>;
 };
-
-function listJsonlFiles(root: string): string[] {
-  if (!fs.existsSync(root)) return [];
-
-  const files: string[] = [];
-  const stack = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!current) continue;
-    const entries = fs.readdirSync(current, { withFileTypes: true });
-    for (const entry of entries) {
-      const pathname = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        stack.push(pathname);
-      } else if (entry.isFile() && pathname.endsWith(".jsonl")) {
-        files.push(pathname);
-      }
-    }
-  }
-
-  return files
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-    .slice(0, 10)
-    .sort();
-}
 
 function parseLine(line: string): Record<string, unknown> | null {
   try {
@@ -99,11 +74,10 @@ function decodedClaudeProjectPath(root: string, filePath: string): string | unde
 }
 
 function extractUsageSnapshot(
-  line: string,
+  entry: Record<string, unknown> | null,
   sourcePath: string,
   projectsRoot: string,
 ): { snapshot: UsageSnapshot; tokenWrite: TokenUsageWrite } | null {
-  const entry = parseLine(line);
   if (!entry || entry.type !== "assistant") {
     return null;
   }
@@ -237,23 +211,33 @@ export function createClaudeSessionWatcher(options: ClaudeSessionWatcherOptions)
     },
   });
   let didInitialBootstrap = false;
+  let pendingPoll: Promise<boolean> | undefined;
 
   async function pollFile(
-    filePath: string,
+    { filePath, stat }: SessionFile,
     initialCutoffMs: number | null,
-    teamRegistry: ReturnType<typeof loadClaudeTeamRegistry>,
+    getTeamRegistry: () => ReturnType<typeof loadClaudeTeamRegistry>,
   ): Promise<boolean> {
-    const stat = fs.statSync(filePath);
-    const existing = cursors.get(filePath) ?? { offset: 0, remainder: "" };
-    const offset = stat.size < existing.offset ? 0 : existing.offset;
-    const content = fs.readFileSync(filePath).subarray(offset).toString("utf8");
+    const existing = cursors.get(filePath);
+    const current =
+      existing?.inode === stat.ino && existing.offset <= stat.size ? existing : undefined;
+    const offset = current?.offset ?? 0;
+    if (offset >= stat.size) {
+      if (!current) {
+        cursors.set(filePath, { offset, inode: stat.ino });
+      }
+      return false;
+    }
 
-    let nextOffset = stat.size;
-    const text = `${existing.remainder}${content}`;
-    const lines = text.split("\n");
-    const remainder = lines.pop() ?? "";
+    const teamRegistry = getTeamRegistry();
+    let nextOffset = offset;
 
-    for (const line of lines) {
+    for await (const { line, nextOffset: lineEnd } of readSessionLogLines(
+      filePath,
+      offset,
+      stat.size,
+    )) {
+      nextOffset = lineEnd;
       const trimmed = line.trim();
       if (!trimmed) continue;
 
@@ -268,7 +252,7 @@ export function createClaudeSessionWatcher(options: ClaudeSessionWatcherOptions)
 
       const subagentCtx = resolveClaudeSubagentContext(parsedEntry, filePath, teamRegistry);
 
-      const usageResult = extractUsageSnapshot(trimmed, filePath, options.projectsRoot);
+      const usageResult = extractUsageSnapshot(parsedEntry, filePath, options.projectsRoot);
       if (usageResult) {
         const snapshotSessionId = subagentCtx.foldIntoSessionId ?? usageResult.snapshot.sessionId;
         const tokenSessionId = subagentCtx.foldIntoSessionId ?? usageResult.tokenWrite.sessionId;
@@ -318,28 +302,44 @@ export function createClaudeSessionWatcher(options: ClaudeSessionWatcherOptions)
       options.onEvent(folded);
     }
 
-    if (remainder) {
-      nextOffset -= Buffer.byteLength(remainder, "utf8");
+    cursors.set(filePath, { offset: nextOffset, inode: stat.ino });
+    return offset !== nextOffset;
+  }
+
+  async function pollSessions(): Promise<boolean> {
+    const initialCutoffMs = didInitialBootstrap
+      ? null
+      : Number.isFinite(initialBootstrapLookbackMs)
+        ? Date.now() - initialBootstrapLookbackMs
+        : null;
+    const files = await listRecentSessionFiles(options.projectsRoot, 10, (filePath) =>
+      filePath.endsWith(".jsonl"),
+    );
+    let teamRegistry: ReturnType<typeof loadClaudeTeamRegistry> | undefined;
+    const getTeamRegistry = () => {
+      teamRegistry ??= loadClaudeTeamRegistry(teamsRoot);
+      return teamRegistry;
+    };
+    let hadActivity = false;
+    for (const file of files) {
+      hadActivity = (await pollFile(file, initialCutoffMs, getTeamRegistry)) || hadActivity;
     }
-    cursors.set(filePath, { offset: nextOffset, remainder });
-    return offset !== nextOffset || remainder !== existing.remainder;
+    if (cursors.size > 64) {
+      const activePaths = new Set(files.map((file) => file.filePath));
+      for (const filePath of cursors.keys()) {
+        if (!activePaths.has(filePath)) cursors.delete(filePath);
+      }
+    }
+    didInitialBootstrap = true;
+    return hadActivity;
   }
 
   const api = {
-    async pollOnce() {
-      const initialCutoffMs = didInitialBootstrap
-        ? null
-        : Number.isFinite(initialBootstrapLookbackMs)
-          ? Date.now() - initialBootstrapLookbackMs
-          : null;
-      const files = listJsonlFiles(options.projectsRoot);
-      const teamRegistry = loadClaudeTeamRegistry(teamsRoot);
-      let hadActivity = false;
-      for (const filePath of files) {
-        hadActivity = (await pollFile(filePath, initialCutoffMs, teamRegistry)) || hadActivity;
-      }
-      didInitialBootstrap = true;
-      return hadActivity;
+    pollOnce() {
+      pendingPoll ??= pollSessions().finally(() => {
+        pendingPoll = undefined;
+      });
+      return pendingPoll;
     },
     start() {
       scheduler.start();
