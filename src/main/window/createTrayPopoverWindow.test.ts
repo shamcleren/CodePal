@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
   const getDisplayMatching = vi.fn();
   const getDisplayNearestPoint = vi.fn();
   const getCursorScreenPoint = vi.fn();
+  const appFocus = vi.fn();
 
   return {
     listeners,
@@ -47,10 +48,14 @@ const mocks = vi.hoisted(() => {
     getDisplayMatching,
     getDisplayNearestPoint,
     getCursorScreenPoint,
+    appFocus,
   };
 });
 
 vi.mock("electron", () => ({
+  app: {
+    focus: mocks.appFocus,
+  },
   BrowserWindow: mocks.browserWindowMock,
   screen: {
     getDisplayMatching: mocks.getDisplayMatching,
@@ -73,6 +78,7 @@ describe("createTrayPopoverWindow", () => {
     mocks.getDisplayMatching.mockReset();
     mocks.getDisplayNearestPoint.mockReset();
     mocks.getCursorScreenPoint.mockReset();
+    mocks.appFocus.mockReset();
   });
 
   it("uses macOS panel type so opening the popover never activates the main workspace window", async () => {
@@ -126,11 +132,13 @@ describe("createTrayPopoverWindow", () => {
     expect(mocks.setPosition).toHaveBeenCalledWith(2058, -1104, false);
   });
 
-  it("uses showInactive on macOS so opening the tray popover never activates or jumps the main window", async () => {
+  it("shows the macOS panel via showInactive then focuses it so clicking outside reliably fires blur", async () => {
     const { showTrayPopoverWindow } = await import("./createTrayPopoverWindow");
-    const show = vi.fn();
-    const showInactive = vi.fn();
-    const focus = vi.fn();
+    const order: string[] = [];
+    const show = vi.fn(() => order.push("show"));
+    const showInactive = vi.fn(() => order.push("showInactive"));
+    const focus = vi.fn(() => order.push("win.focus"));
+    mocks.appFocus.mockImplementation(() => order.push("app.focus"));
     const win = {
       isDestroyed: () => false,
       show,
@@ -143,7 +151,9 @@ describe("createTrayPopoverWindow", () => {
     if (process.platform === "darwin") {
       expect(showInactive).toHaveBeenCalledTimes(1);
       expect(show).not.toHaveBeenCalled();
-      expect(focus).not.toHaveBeenCalled();
+      expect(mocks.appFocus).toHaveBeenCalledWith({ steal: true });
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(order).toEqual(["showInactive", "app.focus", "win.focus"]);
     } else {
       expect(show).toHaveBeenCalledTimes(1);
     }

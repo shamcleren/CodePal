@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import type { Rectangle } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,7 @@ import { resolveEffectiveWorkArea } from "./createFloatingWindow";
 const mainDir = dirname(fileURLToPath(import.meta.url));
 const POPOVER_WIDTH = 384;
 const POPOVER_HEIGHT = 500;
-export const TRAY_POPOVER_BLUR_DEBOUNCE_MS = 180;
+export const TRAY_POPOVER_BLUR_DEBOUNCE_MS = 250;
 
 function preloadPath(): string {
   return join(mainDir, "../preload/index.mjs");
@@ -33,8 +33,8 @@ export function createTrayPopoverWindow(options?: CreateTrayPopoverWindowOptions
     transparent: false,
     hasShadow: true,
     // On macOS, `type: "panel"` creates a non-activating NSPanel so opening or focusing
-    // the menu bar popover never activates the full app or pulls the main workspace window forward.
-    ...(isMac ? { type: "panel" as const } : {}),
+    // the menu bar popover never raises a background main workspace window.
+    ...(isMac ? { type: "panel" as const, acceptFirstMouse: true } : {}),
     webPreferences: {
       preload: preloadPath(),
       contextIsolation: true,
@@ -79,10 +79,12 @@ export function createTrayPopoverWindow(options?: CreateTrayPopoverWindowOptions
 export function showTrayPopoverWindow(win: BrowserWindow): void {
   if (win.isDestroyed()) return;
   if (process.platform === "darwin" && typeof win.showInactive === "function") {
-    // On macOS, `show()` activates NSApp and causes the background main window
-    // to jump/raise in z-order. `showInactive()` reveals the NSPanel above all
-    // windows without touching app activation or the main workspace window.
+    // Order the non-activating NSPanel to the front first so background main
+    // windows stay behind other apps in z-order, then focus the panel so
+    // clicking anywhere outside reliably fires `blur` (and Escape dismisses it).
     win.showInactive();
+    app?.focus?.({ steal: true });
+    win.focus();
     return;
   }
   win.show();
