@@ -393,19 +393,29 @@ function wireActionResponseIpc(
     preferencesPath: path.join(app.getPath("userData"), "quota-menu-pins.json"),
     locale: () => resolveReportLocale(settingsService.getSettings().locale, app.getLocale()),
     readClaudeQuota: () => {
+      const statusLineReady = Boolean(
+        integrationService
+          .getAgentDiagnostics("claude")
+          .checks?.some((check) => check.id === "statusLine" && check.ok),
+      );
       const liveClaude = usageStore
         .getOverview()
         .sessions.find((session) => session.agent === "claude" && session.rateLimit);
       if (liveClaude?.rateLimit) {
-        return claudeSnapshotToAccountQuotaReading({
-          agent: "claude",
-          sessionId: liveClaude.sessionId,
-          source: "statusline-derived",
-          updatedAt: liveClaude.updatedAt,
-          rateLimit: liveClaude.rateLimit,
-        });
+        return claudeSnapshotToAccountQuotaReading(
+          {
+            agent: "claude",
+            sessionId: liveClaude.sessionId,
+            source: "statusline-derived",
+            updatedAt: liveClaude.updatedAt,
+            rateLimit: liveClaude.rateLimit,
+          },
+          { statusLineReady },
+        );
       }
-      return claudeSnapshotToAccountQuotaReading(usageSnapshotCache?.loadClaudeRateLimitSnapshot());
+      return claudeSnapshotToAccountQuotaReading(usageSnapshotCache?.loadClaudeRateLimitSnapshot(), {
+        statusLineReady,
+      });
     },
     onQuotaAlert: (alert) => {
       notificationServiceRef?.onQuotaAlert?.(alert);

@@ -57,15 +57,27 @@ function remainingFromRateLimit(entry: {
   return undefined;
 }
 
+export type ClaudeAccountQuotaOptions = {
+  statusLineReady?: boolean;
+};
+
+function emptyClaudeQuotaReading(options?: ClaudeAccountQuotaOptions): AccountQuotaReading {
+  return {
+    status: options?.statusLineReady ? "awaiting-sync" : "unavailable",
+    windows: [],
+  };
+}
+
 /**
  * Converts a Claude Code statusLine rate_limits UsageSnapshot into the unified AccountQuotaReading model
  * so Claude participates natively in Subscription Quotas, menu bar pins, burn-rate pacing, and trend charts.
  */
 export function claudeSnapshotToAccountQuotaReading(
   snapshot: UsageSnapshot | null | undefined,
+  options?: ClaudeAccountQuotaOptions,
 ): AccountQuotaReading {
   if (!snapshot || snapshot.agent !== "claude" || !snapshot.rateLimit) {
-    return { status: "unavailable", windows: [] };
+    return emptyClaudeQuotaReading(options);
   }
 
   const rateLimit = snapshot.rateLimit;
@@ -102,7 +114,7 @@ export function claudeSnapshotToAccountQuotaReading(
   }
 
   if (windows.length === 0) {
-    return { status: "unavailable", windows: [] };
+    return emptyClaudeQuotaReading(options);
   }
 
   const plan =

@@ -35,13 +35,21 @@ describe("claudeSnapshotToAccountQuotaReading", () => {
 
   it("handles single-window fallback and missing snapshots gracefully", () => {
     expect(claudeSnapshotToAccountQuotaReading(null)).toEqual({ status: "unavailable", windows: [] });
+    expect(claudeSnapshotToAccountQuotaReading(null, { statusLineReady: false })).toEqual({
+      status: "unavailable",
+      windows: [],
+    });
+    expect(claudeSnapshotToAccountQuotaReading(null, { statusLineReady: true })).toEqual({
+      status: "awaiting-sync",
+      windows: [],
+    });
     const reading = claudeSnapshotToAccountQuotaReading({
       agent: "claude",
       sessionId: "claude-2",
       source: "statusline-derived",
       updatedAt: 5000,
       rateLimit: { remaining: 30, limit: 100, windowLabel: "5h" },
-    });
+    }, { statusLineReady: true });
     expect(reading.status).toBe("ready");
     expect(reading.windows).toEqual([{ id: "claude:5h", label: "Claude · 5h", remainingPercent: 30 }]);
   });

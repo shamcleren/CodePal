@@ -58,4 +58,16 @@ describe("quota menu pins", () => {
   it("falls back to the app icon alone when nothing is pinned", () => {
     expect(formatQuotaMenu([], {}, 100)).toEqual({ groups: [], providerDetails: {}, providerWindows: {}, tooltip: "CodePal" });
   });
+
+  it("explains when a pinned Claude quota is connected and waiting for the next turn to sync", () => {
+    const pins: AccountQuotaMenuItem[] = [
+      { provider: "claude", windowId: "claude:5h", label: "Claude · 5h" },
+    ];
+    expect(
+      formatQuotaMenu(pins, { claude: { status: "awaiting-sync", windows: [] } }, 100, "zh-CN").tooltip,
+    ).toBe("Claude\n5h: 等待对话同步");
+    expect(
+      formatQuotaMenu(pins, { claude: { status: "awaiting-sync", windows: [] } }, 100, "en").tooltip,
+    ).toBe("Claude\n5h: Waiting for a turn to sync");
+  });
 });

@@ -214,6 +214,40 @@ describe("background quota lookup", () => {
       { provider: "antigravity", columns: [{ top: "—" }] },
     ]);
   });
+
+  it("re-reads non-ready Claude quota immediately so integration changes appear without waiting for cache expiry", async () => {
+    const file = join(dir, "quota-claude-live.json");
+    const readClaudeQuota = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "unavailable", windows: [] })
+      .mockResolvedValueOnce({ status: "awaiting-sync", windows: [] })
+      .mockResolvedValueOnce({
+        status: "ready",
+        checkedAt,
+        windows: [{ id: "claude:5h", label: "Claude · 5h", remainingPercent: 80 }],
+      });
+    runtime = registerAccountQuotaIpc({
+      preferencesPath: file,
+      locale: () => "zh-CN",
+      onMenuQuotaChange: vi.fn(),
+      readClaudeQuota,
+    });
+
+    expect(await invoke("codepal:get-account-quota", "claude", false)).toEqual({
+      status: "unavailable",
+      windows: [],
+    });
+    expect(await invoke("codepal:get-account-quota", "claude", false)).toEqual({
+      status: "awaiting-sync",
+      windows: [],
+    });
+    expect(await invoke("codepal:get-account-quota", "claude", false)).toEqual({
+      status: "ready",
+      checkedAt,
+      windows: [{ id: "claude:5h", label: "Claude · 5h", remainingPercent: 80 }],
+    });
+    expect(readClaudeQuota).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("quota trend recording", () => {

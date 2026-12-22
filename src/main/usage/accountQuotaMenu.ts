@@ -12,6 +12,7 @@ function unavailableReason(status: AccountQuotaReading["status"] | undefined, zh
   if (status === "install") return zh ? "未检测到官方工具" : "Official tool not found";
   if (status === "upgrade") return zh ? "官方工具需更新" : "Official tool needs an update";
   if (status === "sign-in") return zh ? "需要登录" : "Sign-in required";
+  if (status === "awaiting-sync") return zh ? "等待对话同步" : "Waiting for a turn to sync";
   if (status === "official-dashboard") return zh ? "请到官方用量页查看" : "See the official usage dashboard";
   return zh ? "暂未读到额度" : "Quota unavailable";
 }

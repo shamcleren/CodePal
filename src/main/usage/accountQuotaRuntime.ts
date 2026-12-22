@@ -153,7 +153,12 @@ export function registerAccountQuotaIpc(options: {
     if (pending[provider]) return pending[provider];
     const previous = cached[provider];
     const cursorAge = previous?.data.status === "ready" ? refreshMs() : Math.min(maxAge, 60_000);
-    const cacheAge = provider === "cursor" ? cursorAge : maxAge;
+    const cacheAge =
+      provider === "cursor"
+        ? cursorAge
+        : provider === "claude" && previous?.data.status !== "ready"
+          ? 0
+          : maxAge;
     if (previous && Date.now() - previous.receivedAt < cacheAge) return visibleReading(previous)!;
     const task = readers[provider]()
       .catch((): CursorQuotaResult => ({ status: "unavailable", windows: [] }))

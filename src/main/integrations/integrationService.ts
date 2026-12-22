@@ -2052,6 +2052,9 @@ export function createIntegrationService(options: IntegrationServiceOptions) {
         lastEvents.set(tool, { at: timestamp, status });
       }
     },
+    getAgentDiagnostics(agentId: IntegrationAgentId): IntegrationAgentDiagnostics {
+      return getAgentDiagnostics(agentId);
+    },
     getDiagnostics(): IntegrationDiagnostics {
       return {
         listener,

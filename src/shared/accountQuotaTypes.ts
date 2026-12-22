@@ -9,7 +9,7 @@ export interface AccountQuotaWindow {
 }
 
 export interface AccountQuotaReading {
-  status: "ready" | "stale" | "install" | "upgrade" | "sign-in" | "unavailable" | "official-dashboard";
+  status: "ready" | "stale" | "install" | "upgrade" | "sign-in" | "awaiting-sync" | "unavailable" | "official-dashboard";
   windows: AccountQuotaWindow[];
   checkedAt?: number;
   staleUntil?: number; // Only set when a failed refresh is showing a previous reading.

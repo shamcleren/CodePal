@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import fs from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createHistoryStore } from "../../src/main/history/historyStore";
@@ -11,6 +12,99 @@ for (const locale of ["en", "zh-CN"] as const) {
   test(`reads quotas through Electron separately from token analytics (${locale})`, async () => {
     await checkQuotaDashboard(locale);
   });
+
+  test(`shows connected Claude awaiting sync and live-updates on statusLine push (${locale})`, async () => {
+    await checkConnectedClaudeQuota(locale);
+  });
+}
+
+async function sendIpcLine(target: { host: string; port: number }, payload: Record<string, unknown>) {
+  await new Promise<void>((resolve, reject) => {
+    const socket = net.connect({ host: target.host, port: target.port }, () => {
+      socket.end(`${JSON.stringify(payload)}\n`);
+    });
+    socket.once("error", reject);
+    socket.once("close", () => resolve());
+  });
+}
+
+async function checkConnectedClaudeQuota(locale: "en" | "zh-CN") {
+  test.skip(!(await canListen()));
+  const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "codepal-claude-quota-home-"));
+  const bin = path.join(homeDir, "bin");
+  await fs.mkdir(bin, { recursive: true });
+  const prefsDir = path.join(homeDir, "Library/Application Support/CodePal");
+  await fs.mkdir(prefsDir, { recursive: true });
+  await fs.writeFile(
+    path.join(prefsDir, "settings.yaml"),
+    `locale: ${locale}\ndisplay:\n  theme: ${locale === "zh-CN" ? "graphite-ops" : "paper-ops"}\n`,
+  );
+  await fs.writeFile(path.join(bin, "codex"), `#!/bin/sh
+[ "$*" = "app-server --listen stdio://" ] || exit 1
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"initialize"'*) printf '%s\\n' '{"id":1,"result":{}}' ;;
+    *'"method":"account/rateLimits/read"'*) printf '%s\\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300}}}}' ;;
+  esac
+done
+`, { mode: 0o755 });
+  const collector = await startActionResponseCollector();
+  let codepal: Awaited<ReturnType<typeof launchCodePal>> | undefined;
+  try {
+    codepal = await launchCodePal({
+      actionResponseTarget: collector.responseTarget,
+      homeDir,
+      packagedExecutable: process.env.CODEPAL_TEST_PACKAGED_EXECUTABLE,
+      extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, CODEPAL_TEST_CURSOR_MCP_GATE: "1" },
+    });
+    const page = await codepal.app.firstWindow();
+    const zh = locale === "zh-CN";
+    await page.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
+    const section = page.getByRole("region", { name: /Subscription quotas|订阅额度/ });
+    const table = section.getByRole("table", { name: /Subscription quotas|订阅额度/ });
+    const provider = (name: string) => table.locator("tbody").filter({ has: page.getByText(name, { exact: true }) });
+
+    // Before Claude integration is installed, active Codex hides unconnected Claude.
+    await expect(provider("Codex").getByText("80%", { exact: true })).toBeVisible();
+    await expect(provider("Claude")).toHaveCount(0);
+
+    // Install Claude integration and refresh quotas -> Claude appears immediately awaiting sync.
+    const installResult = await page.evaluate(() => window.codepal.installIntegrationHooks("claude"));
+    expect(installResult.hookInstalled).toBe(true);
+    await section.getByRole("button", { name: /Refresh quotas|刷新额度/ }).click();
+    const claude = provider("Claude");
+    await expect(claude).toBeVisible();
+    await expect(claude.locator(".account-quotas__notice")).toContainText(
+      zh ? "已接入 Claude Code" : "Claude Code is connected",
+    );
+
+    // A statusLine rate_limits push updates the dashboard live without another manual refresh.
+    const now = Date.now();
+    await sendIpcLine(codepal.ipcTarget, {
+      agent: "claude",
+      sessionId: "claude-e2e-sync",
+      source: "statusline-derived",
+      updatedAt: now,
+      title: "Opus 4.7",
+      rateLimit: {
+        usedPercent: 22,
+        resetAt: Math.floor((now + 4 * 60 * 60_000) / 1000),
+        windowLabel: "5h",
+        windows: [
+          { key: "five_hour", label: "5h", usedPercent: 22, resetAt: Math.floor((now + 4 * 60 * 60_000) / 1000), windowLabel: "5h" },
+          { key: "seven_day", label: "7d", usedPercent: 35, resetAt: Math.floor((now + 5 * 24 * 60 * 60_000) / 1000), windowLabel: "7d" },
+        ],
+      },
+      meta: { statusline_source: "claude", model: "claude-opus-4-7" },
+    });
+    await expect(claude.getByText("78%", { exact: true })).toBeVisible();
+    await expect(claude.getByText("65%", { exact: true })).toBeVisible();
+    await expect(claude.locator(".account-quotas__notice")).toHaveCount(0);
+  } finally {
+    await codepal?.close();
+    await collector.close();
+    await fs.rm(homeDir, { recursive: true, force: true });
+  }
 }
 
 async function checkQuotaDashboard(locale: "en" | "zh-CN") {

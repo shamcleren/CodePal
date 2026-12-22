@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ACCOUNT_QUOTA_PROVIDERS, formatQuotaResetDay, MAX_QUOTA_MENU_ITEMS, QUOTA_PROVIDER_NAMES,
   QUOTA_REFRESH_OPTIONS, QUOTA_SAMPLE_RETENTION_MS,
@@ -21,7 +21,7 @@ function quotaForecast(pacing: QuotaWindowPacing, zh: boolean) {
   return zh ? `预计 ${remaining}后用完，比重置早 ${gap}` : `~${remaining} left · ${gap} before reset`;
 }
 
-function quotaNotice(provider: AccountQuotaProvider, reading: AccountQuotaReading, zh: boolean) {
+export function quotaNotice(provider: AccountQuotaProvider, reading: AccountQuotaReading, zh: boolean) {
   if (reading.windows.length) return null;
   if (provider === "cursor") {
     if (reading.status === "install") return zh ? "安装 Cursor CLI 后刷新。" : "Install the Cursor CLI, then refresh.";
@@ -36,12 +36,28 @@ function quotaNotice(provider: AccountQuotaProvider, reading: AccountQuotaReadin
     }
   }
   if (provider === "claude") {
+    if (reading.status === "awaiting-sync") {
+      return zh
+        ? "已接入 Claude Code。请在新会话中完成一轮对话以同步订阅额度。"
+        : "Claude Code is connected. Run a turn in a new session to sync subscription quotas.";
+    }
     return zh ? "在「集成」中启用 Claude Code，完成一轮对话后同步。" : "Enable Claude Code in Integrations and run a turn to sync.";
   }
   if (provider === "codex" && reading.status === "install") {
     return zh ? "安装 Codex CLI 后刷新。" : "Install the Codex CLI, then refresh.";
   }
   return zh ? "暂时未读到额度。" : "Quota is currently unavailable.";
+}
+
+export function visibleAccountQuotaProviders(
+  data: Partial<AccountQuotaOverview>,
+  loading: boolean,
+): AccountQuotaProvider[] {
+  if (!ACCOUNT_QUOTA_PROVIDERS.some((id) => data[id]?.windows.length)) return [...ACCOUNT_QUOTA_PROVIDERS];
+  return ACCOUNT_QUOTA_PROVIDERS.filter((id) => {
+    const reading = data[id];
+    return reading ? reading.status !== "unavailable" || reading.windows.length > 0 : loading;
+  });
 }
 
 export function AccountQuotaDashboard({ standalone = false }: { standalone?: boolean }) {
@@ -65,6 +81,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   const [readingRevision, setReadingRevision] = useState("");
   const [history, setHistory] = useState<{ data: AccountQuotaHistory; through: number }>();
   const [historyFailed, setHistoryFailed] = useState(false);
+  const lastClaudePushAt = useRef(0);
   const number = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }), [locale]);
   const resetTime = useMemo(() => new Intl.DateTimeFormat(locale, {
     month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
@@ -96,6 +113,29 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
     });
     return () => { active = false; };
   }, [api, request]);
+
+  useEffect(() => {
+    if (!api?.onUsageOverview || !api?.getAccountQuota) return;
+    let active = true;
+    const unsubscribe = api.onUsageOverview((overview) => {
+      const latestClaudeAt = overview.sessions
+        .filter((session) => session.agent === "claude" && session.rateLimit)
+        .reduce((max, session) => Math.max(max, session.updatedAt), 0);
+      if (!latestClaudeAt || latestClaudeAt <= lastClaudePushAt.current) return;
+      lastClaudePushAt.current = latestClaudeAt;
+      void api.getAccountQuota("claude", true).then((reading) => {
+        if (!active) return;
+        setData((previous) => ({ ...previous, claude: reading }));
+        if (reading.checkedAt) {
+          setReadingRevision((previous) => `${previous}:claude:${reading.checkedAt}`);
+        }
+      }).catch(() => {});
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [api]);
 
   const cursor = data.cursor;
   useEffect(() => {
@@ -152,13 +192,10 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
     return map;
   }, [data, history]);
 
-  const visibleProviderIds = useMemo(() => {
-    if (!ACCOUNT_QUOTA_PROVIDERS.some((id) => data[id]?.windows.length)) return [...ACCOUNT_QUOTA_PROVIDERS];
-    return ACCOUNT_QUOTA_PROVIDERS.filter((id) => {
-      const reading = data[id];
-      return reading ? reading.status !== "unavailable" || reading.windows.length > 0 : loading;
-    });
-  }, [data, loading]);
+  const visibleProviderIds = useMemo(
+    () => visibleAccountQuotaProviders(data, loading),
+    [data, loading],
+  );
 
   const trendWindowOrder = useMemo(
     () => Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((id) => [id, (data[id]?.windows ?? []).map((row) => row.id)])),
