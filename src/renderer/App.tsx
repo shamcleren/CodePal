@@ -6,6 +6,7 @@ import {
   type AppSettingsPatch,
 } from "../shared/appSettings";
 import type { TokenTrendPoint } from "../shared/analyticsTypes";
+import type { EnvironmentAuditReport } from "../shared/environmentAuditTypes";
 import type { HistoryDiagnostics, SessionHistorySummary } from "../shared/historyTypes";
 import type {
   IntegrationAgentId,
@@ -18,7 +19,7 @@ import { DisplayPreferencesPanel } from "./components/DisplayPreferencesPanel";
 import { EnvironmentAuditPanel } from "./components/EnvironmentAuditPanel";
 import { HistorySettingsPanel } from "./components/HistorySettingsPanel";
 import { IntegrationPanel, needsIntegrationRepair } from "./components/IntegrationPanel";
-import { AnalyticsPage } from "./components/AnalyticsPage";
+import { AnalyticsPage, type AnalyticsDrilldownRequest } from "./components/AnalyticsPage";
 import { AccountQuotaDashboard } from "./components/AccountQuotaDashboard";
 import { CommandPalette } from "./components/CommandPalette";
 import { PinnedQuotaStrip } from "./components/PinnedQuotaStrip";
@@ -155,6 +156,8 @@ export function App() {
   const [historyInspectTarget, setHistoryInspectTarget] = useState<AnalysisTarget | null>(null);
   const [projectKey, setProjectKey] = useState("");
   const [sessionFocus, setSessionFocus] = useState<{ id?: string; sequence: number }>({ sequence: 0 });
+  const [analyticsDrilldown, setAnalyticsDrilldown] = useState<AnalyticsDrilldownRequest | undefined>(undefined);
+  const [overviewAudit, setOverviewAudit] = useState<EnvironmentAuditReport | null>(null);
   const focusSession = useCallback((id: string) => {
     setSettingsOpen(false);
     setActiveView("sessions");
@@ -303,6 +306,9 @@ export function App() {
   function refreshSettingsOverview() {
     refreshIntegrations();
     void loadHistoryDiagnostics(appSettings.history.persistenceEnabled);
+    if (window.codepal.getEnvironmentAudit) {
+      void window.codepal.getEnvironmentAudit().then(setOverviewAudit).catch(() => {});
+    }
   }
 
   function applyIntegrationMutation(
@@ -638,6 +644,28 @@ export function App() {
   const openQuotas = useCallback(() => {
     setActiveView("quotas");
   }, []);
+  const openAnalyticsDrilldown = useCallback((request: Omit<AnalyticsDrilldownRequest, "sequence">) => {
+    setActiveView("analytics");
+    setAnalyticsDrilldown((current) => ({ ...request, sequence: (current?.sequence ?? 0) + 1 }));
+  }, []);
+  const openIntegrationsSettings = useCallback(() => {
+    openSettingsSection("integrations");
+  }, []);
+  const activeDataSources = useMemo(
+    () => (overviewAudit?.dataSources ?? []).filter((src) => src.exists || (src.syncedTokenRows ?? 0) > 0),
+    [overviewAudit],
+  );
+  const orcaIsolatedCount = useMemo(
+    () => activeDataSources.filter((src) => src.host === "orca").reduce((sum, src) => sum + src.directoryCount, 0),
+    [activeDataSources],
+  );
+  const dataSourcesSummary = overviewAudit
+    ? orcaIsolatedCount > 0
+      ? resolvedLocale.startsWith("zh")
+        ? `${activeDataSources.length} 个（含 ${orcaIsolatedCount} 个 Orca 目录）`
+        : `${activeDataSources.length} (${orcaIsolatedCount} Orca dirs)`
+      : String(activeDataSources.length)
+    : "—";
   const quotaStrip = useMemo(
     () => (appSettings.display.showInStatusBar ? <PinnedQuotaStrip onOpenQuotas={openQuotas} /> : null),
     [appSettings.display.showInStatusBar, openQuotas],
@@ -701,9 +729,16 @@ export function App() {
       </Activity>
       {activeView !== "sessions" && <main className={`workspace-main workspace-main--${activeView}`} inert={settingsOpen}>
         {activeView === "quotas" ? (
-          <div className="workspace-quota-page"><AccountQuotaDashboard standalone /></div>
+          <div className="workspace-quota-page">
+            <AccountQuotaDashboard standalone onOpenAnalytics={openAnalyticsDrilldown} />
+          </div>
         ) : activeView === "analytics" ? (
-          <AnalyticsPage quotaStrip={quotaStrip} onOpenQuotas={openQuotas} />
+          <AnalyticsPage
+            quotaStrip={quotaStrip}
+            onOpenQuotas={openQuotas}
+            onOpenIntegrations={openIntegrationsSettings}
+            drilldownRequest={analyticsDrilldown}
+          />
         ) : (
           <WorkReviewPage
             sessions={rows}
@@ -789,11 +824,20 @@ export function App() {
                       <div className="display-panel__title">{i18n.t("settings.overview.attention")}</div>
                       <div className="integration-panel__summary">{integrationAttentionCount}</div>
                     </button>
+                    <button
+                      type="button"
+                      className="display-panel__card display-panel__card--clickable"
+                      onClick={() => setActiveSettingsSection("integrations")}
+                    >
+                      <div className="display-panel__title">{i18n.t("settings.overview.dataSources")}</div>
+                      <div className="integration-panel__summary">{dataSourcesSummary}</div>
+                    </button>
                   </div>
                 </div>
               ) : null}
               {activeSettingsSection === "integrations" ? (
                 <div className="settings-stack">
+                  <EnvironmentAuditPanel />
                   <IntegrationPanel
                     showHeader={false}
                     diagnostics={integrationDiagnostics}
@@ -805,7 +849,6 @@ export function App() {
                     onInstall={(agentId) => applyIntegrationMutation(agentId, window.codepal.installIntegrationHooks)}
                     onRestore={(agentId) => applyIntegrationMutation(agentId, window.codepal.restoreIntegrationHooks)}
                   />
-                  <EnvironmentAuditPanel />
                 </div>
               ) : null}
               {activeSettingsSection === "preferences" ? (

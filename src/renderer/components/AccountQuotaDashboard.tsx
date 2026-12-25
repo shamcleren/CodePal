@@ -3,12 +3,19 @@ import {
   ACCOUNT_QUOTA_PROVIDERS, formatQuotaResetDay, MAX_QUOTA_MENU_ITEMS, QUOTA_PROVIDER_NAMES,
   QUOTA_REFRESH_OPTIONS, QUOTA_SAMPLE_RETENTION_MS,
   type AccountQuotaHistory, type AccountQuotaMenuItem, type AccountQuotaOverview,
-  type AccountQuotaProvider, type AccountQuotaReading,
+  type AccountQuotaProvider, type AccountQuotaReading, type AccountQuotaWindow,
 } from "../../shared/accountQuotaTypes";
 import { computeWindowPacing, formatShortDuration, type QuotaWindowPacing } from "../../shared/quotaPacing";
+import { resolveQuotaCycleRange, type QuotaCycleRange } from "../../shared/quotaCycleAttribution";
+import { isUnknownProjectPath } from "../../shared/projectAttribution";
+import type { TokenStatsResult } from "../../shared/usageTypes";
 import { useI18n } from "../i18n";
 import { quotaProviderIcons } from "../quotaProviderIcons";
+import { formatUsageCost, formatUsageTokens } from "../usageFormat";
+import { sessionAnalysisTitle } from "../sessionRows";
 import { AccountQuotaTrend, describeQuotaWindow } from "./AccountQuotaTrend";
+import { SessionAnalysisDialog, type AnalysisTarget } from "./SessionAnalysisDialog";
+import type { AnalyticsDrilldownRequest } from "./AnalyticsPage";
 import "./AccountQuotaDashboard.css";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -60,8 +67,22 @@ export function visibleAccountQuotaProviders(
   });
 }
 
-export function AccountQuotaDashboard({ standalone = false }: { standalone?: boolean }) {
-  const { locale } = useI18n();
+function toLocalDateInput(ms: number): string {
+  const d = new Date(ms);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function AccountQuotaDashboard({
+  standalone = false,
+  onOpenAnalytics,
+}: {
+  standalone?: boolean;
+  onOpenAnalytics?: (request: Omit<AnalyticsDrilldownRequest, "sequence">) => void;
+}) {
+  const { locale, t } = useI18n();
   const zh = locale.startsWith("zh");
   const api = typeof window !== "undefined" ? window.codepal : undefined;
   const [data, setData] = useState<Partial<AccountQuotaOverview>>({});
@@ -74,6 +95,7 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   const canPin = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent) && Boolean(api?.setQuotaMenuPins);
   const canSetInterval = Boolean(api?.getQuotaRefreshInterval && api.setQuotaRefreshInterval);
   const canReadHistory = typeof api?.getAccountQuotaHistory === "function";
+  const canReadAttribution = typeof api?.getTokenStats === "function";
   const [request, setRequest] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -81,6 +103,10 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
   const [readingRevision, setReadingRevision] = useState("");
   const [history, setHistory] = useState<{ data: AccountQuotaHistory; through: number }>();
   const [historyFailed, setHistoryFailed] = useState(false);
+  const [selectedWindowKey, setSelectedWindowKey] = useState<string | null>(null);
+  const [attributionStats, setAttributionStats] = useState<TokenStatsResult | null>(null);
+  const [attributionLoading, setAttributionLoading] = useState(false);
+  const [inspectedSession, setInspectedSession] = useState<AnalysisTarget | null>(null);
   const lastClaudePushAt = useRef(0);
   const number = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }), [locale]);
   const resetTime = useMemo(() => new Intl.DateTimeFormat(locale, {
@@ -196,6 +222,68 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
     () => visibleAccountQuotaProviders(data, loading),
     [data, loading],
   );
+
+  const activeWindowCandidates = useMemo(() => {
+    const currentNow = Date.now();
+    const list: Array<{ key: string; provider: AccountQuotaProvider; row: AccountQuotaWindow }> = [];
+    for (const provider of visibleProviderIds) {
+      const reading = data[provider];
+      if (!reading || (reading.status !== "ready" && reading.status !== "stale")) continue;
+      for (const row of reading.windows) {
+        if (row.resetAt !== undefined && row.resetAt <= currentNow) continue;
+        list.push({ key: `${provider}:${row.id}`, provider, row });
+      }
+    }
+    return list;
+  }, [data, visibleProviderIds]);
+
+  const effectiveSelectedWindow = useMemo(() => {
+    if (activeWindowCandidates.length === 0) return null;
+    if (selectedWindowKey) {
+      const explicit = activeWindowCandidates.find((item) => item.key === selectedWindowKey);
+      if (explicit) return explicit;
+    }
+    // Auto-select the tightest active window so burn attribution is immediately visible.
+    return [...activeWindowCandidates].sort(
+      (a, b) => a.row.remainingPercent - b.row.remainingPercent,
+    )[0];
+  }, [activeWindowCandidates, selectedWindowKey]);
+
+  const activeCycle: QuotaCycleRange | null = useMemo(() => {
+    if (!effectiveSelectedWindow) return null;
+    return resolveQuotaCycleRange({
+      provider: effectiveSelectedWindow.provider,
+      window: effectiveSelectedWindow.row,
+      samples: history?.data.samples ?? [],
+      now: history?.through ?? Date.now(),
+    });
+  }, [effectiveSelectedWindow, history]);
+
+  useEffect(() => {
+    if (!canReadAttribution || !api?.getTokenStats || !activeCycle) {
+      setAttributionStats(null);
+      return;
+    }
+    let active = true;
+    setAttributionLoading(true);
+    void api
+      .getTokenStats(activeCycle.startMs, activeCycle.endMs, {
+        agent: activeCycle.agent,
+        modelPool: activeCycle.modelPool,
+      })
+      .then((stats) => {
+        if (active) setAttributionStats(stats);
+      })
+      .catch(() => {
+        if (active) setAttributionStats(null);
+      })
+      .finally(() => {
+        if (active) setAttributionLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, canReadAttribution, activeCycle?.provider, activeCycle?.windowId, activeCycle?.startMs, activeCycle?.endMs, activeCycle?.modelPool]);
 
   const trendWindowOrder = useMemo(
     () => Object.fromEntries(ACCOUNT_QUOTA_PROVIDERS.map((id) => [id, (data[id]?.windows ?? []).map((row) => row.id)])),
@@ -314,9 +402,32 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
                   const reset = row.resetAt
                     ? resetTime.format(row.resetAt)
                     : row.resetDay ? formatQuotaResetDay(row.resetDay, locale) : "—";
+                  const windowKey = `${id}:${row.id}`;
+                  const isSelectedForAttribution = effectiveSelectedWindow?.key === windowKey;
                   return (
-                    <tr key={row.id} className="account-quotas__window" data-pacing={pacing?.status}>
-                      <th scope="row">{label}</th>
+                    <tr
+                      key={row.id}
+                      className={`account-quotas__window ${isSelectedForAttribution ? "account-quotas__window--selected" : ""}`}
+                      data-pacing={pacing?.status}
+                    >
+                      <th scope="row">
+                        {canReadAttribution && !expired ? (
+                          <button
+                            type="button"
+                            className="account-quotas__window-trigger"
+                            aria-pressed={isSelectedForAttribution}
+                            title={zh ? "查看本轮额度消耗归因" : "Inspect burn attribution for this cycle"}
+                            onClick={() => setSelectedWindowKey(windowKey)}
+                          >
+                            <span>{label}</span>
+                            <small className="account-quotas__inspect-tag">
+                              {isSelectedForAttribution ? (zh ? "归因中" : "Inspecting") : (zh ? "归因" : "Inspect")}
+                            </small>
+                          </button>
+                        ) : (
+                          label
+                        )}
+                      </th>
                       <td>
                         {expired ? "—" : (
                           <div className="account-quotas__meter">
@@ -389,6 +500,159 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
       {atPinLimit ? <small role="status">{zh ? "已达到固定上限。取消一项后可继续添加。" : "Pin limit reached. Unpin one to add another."}</small> : null}
       {pinError ? <small role="status">{zh ? "未能保存菜单栏配置。" : "Could not save menu bar preferences."}</small> : null}
       {intervalError ? <small role="status">{zh ? "未能读取或保存刷新间隔。" : "Could not load or save the refresh interval."}</small> : null}
+      {canReadAttribution && activeCycle ? (() => {
+        const providerName = QUOTA_PROVIDER_NAMES[activeCycle.provider];
+        const desc = describeQuotaWindow(activeCycle.provider, activeCycle.windowId, activeCycle.label, zh);
+        const windowLabel = desc.periodLabel
+          ? (desc.group === providerName ? desc.periodLabel : `${desc.group} · ${desc.periodLabel}`)
+          : desc.group;
+        const projects = (attributionStats?.byProject ?? []).filter((p) => p.totalTokens > 0).slice(0, 3);
+        const models = (attributionStats?.byModel ?? []).filter((m) => m.totalTokens > 0).slice(0, 3);
+        const sessions = (attributionStats?.topSessions ?? []).filter((s) => s.totalTokens > 0).slice(0, 4);
+        const totalTokens = (attributionStats?.byModel ?? []).reduce((sum, m) => sum + m.totalTokens, 0);
+        const totalCost = (attributionStats?.byModel ?? []).reduce((sum, m) => sum + (m.estimatedCost ?? 0), 0);
+        const unpricedCount = attributionStats?.pricingCoverage?.unpricedModels.length ?? 0;
+
+        return (
+          <section className="quota-attribution" aria-label={zh ? "本轮额度消耗归因" : "Current cycle burn attribution"}>
+            <div className="quota-attribution__header">
+              <div className="quota-attribution__title-group">
+                <img src={quotaProviderIcons[activeCycle.provider]} alt="" />
+                <div>
+                  <h4>
+                    {zh ? `本轮消耗归因 · ${providerName} ${windowLabel}` : `Cycle burn attribution · ${providerName} ${windowLabel}`}
+                  </h4>
+                  <small>
+                    {resetTime.format(activeCycle.startMs)} → {zh ? "现在" : "Now"}
+                    {totalTokens > 0 ? (
+                      <>
+                        {" · "}
+                        {formatUsageTokens(totalTokens, locale)}
+                        {" · "}
+                        {formatUsageCost(totalCost, { currency: "USD", locale })}
+                        {unpricedCount > 0 ? (zh ? `（含 ${unpricedCount} 个未定价模型）` : ` (${unpricedCount} unpriced)`) : ""}
+                      </>
+                    ) : null}
+                  </small>
+                </div>
+              </div>
+              {onOpenAnalytics ? (
+                <button
+                  type="button"
+                  className="account-quotas__provider-link"
+                  onClick={() =>
+                    onOpenAnalytics({
+                      range: activeCycle.period === "5h" || activeCycle.period === "daily" ? "today" : "custom",
+                      customStart: toLocalDateInput(activeCycle.startMs),
+                      customEnd: toLocalDateInput(activeCycle.endMs),
+                      agent: activeCycle.agent,
+                    })
+                  }
+                >
+                  {zh ? "查看用量明细 →" : "Inspect usage →"}
+                </button>
+              ) : null}
+            </div>
+
+            {attributionLoading && !attributionStats ? (
+              <p className="quota-attribution__empty">{zh ? "正在汇总本轮消耗…" : "Loading cycle usage…"}</p>
+            ) : totalTokens === 0 ? (
+              <p className="quota-attribution__empty">
+                {zh
+                  ? "本轮周期内暂未记录到本地 Token 消耗（如果该工具刚在其他终端运行，请等待同步或检查数据源审计）。"
+                  : "No local token usage recorded in this cycle yet."}
+              </p>
+            ) : (
+              <div className="quota-attribution__grid">
+                <div className="quota-attribution__col">
+                  <div className="quota-attribution__col-label">{zh ? "主要项目" : "Top projects"}</div>
+                  <ul className="quota-attribution__list">
+                    {projects.map((proj) => {
+                      const share = totalTokens > 0 ? Math.round((proj.totalTokens / totalTokens) * 100) : 0;
+                      const labelText = isUnknownProjectPath(proj.projectPath)
+                        ? t("tokenStats.unknownProject")
+                        : proj.projectName;
+                      return (
+                        <li key={proj.projectPath}>
+                          <div className="quota-attribution__row-top">
+                            <strong title={proj.projectPath}>{labelText}</strong>
+                            <span>
+                              {formatUsageTokens(proj.totalTokens, locale)} · {share}%
+                            </span>
+                          </div>
+                          <div className="quota-attribution__bar" aria-hidden="true">
+                            <span style={{ width: `${Math.max(share, 3)}%` }} />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                <div className="quota-attribution__col">
+                  <div className="quota-attribution__col-label">{zh ? "主要模型" : "Top models"}</div>
+                  <ul className="quota-attribution__list">
+                    {models.map((mod) => {
+                      const share = totalTokens > 0 ? Math.round((mod.totalTokens / totalTokens) * 100) : 0;
+                      const costLabel =
+                        mod.estimatedCost === undefined
+                          ? t("tokenStats.unpriced")
+                          : formatUsageCost(mod.estimatedCost, { currency: "USD", locale });
+                      return (
+                        <li key={`${mod.agent}:${mod.model}`}>
+                          <div className="quota-attribution__row-top">
+                            <strong title={mod.model}>{mod.model}</strong>
+                            <span>
+                              {formatUsageTokens(mod.totalTokens, locale)} · {costLabel}
+                            </span>
+                          </div>
+                          <div className="quota-attribution__bar" aria-hidden="true">
+                            <span style={{ width: `${Math.max(share, 3)}%` }} />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                <div className="quota-attribution__col">
+                  <div className="quota-attribution__col-label">{zh ? "高耗会话（点击复盘 Trace）" : "Top sessions (click for trace)"}</div>
+                  <ul className="quota-attribution__sessions">
+                    {sessions.map((sess) => {
+                      const titleText = sessionAnalysisTitle(sess.title, `${providerName} · ${sess.sessionId.slice(-8)}`);
+                      return (
+                        <li key={sess.sessionId}>
+                          <button
+                            type="button"
+                            className="quota-attribution__session-btn"
+                            onClick={() =>
+                              setInspectedSession({
+                                sessionId: sess.sessionId,
+                                title: titleText,
+                                agent: sess.agent,
+                              })
+                            }
+                          >
+                            <span className="quota-attribution__session-title" title={titleText}>
+                              {titleText}
+                            </span>
+                            <span className="quota-attribution__session-meta">
+                              {formatUsageTokens(sess.totalTokens, locale)}
+                              {sess.estimatedCost !== undefined
+                                ? ` · ${formatUsageCost(sess.estimatedCost, { currency: "USD", locale })}`
+                                : ""}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })() : null}
       {canReadHistory ? (
         <AccountQuotaTrend
           history={history?.data}
@@ -396,6 +660,12 @@ export function AccountQuotaDashboard({ standalone = false }: { standalone?: boo
           failed={historyFailed}
           windowOrder={trendWindowOrder}
           visibleProviders={visibleProviderIds}
+        />
+      ) : null}
+      {inspectedSession ? (
+        <SessionAnalysisDialog
+          target={inspectedSession}
+          onClose={() => setInspectedSession(null)}
         />
       ) : null}
     </section>

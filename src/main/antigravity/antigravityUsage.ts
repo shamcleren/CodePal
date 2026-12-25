@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import type { TokenUsageWrite } from "../../shared/usageTypes";
 import { resolveProjectAttribution } from "../history/projectAttribution";
+import { discoverAntigravityRoots } from "../sources/dataSourceRegistry";
 
 type ProtoField = { field: number; wire: number; value: bigint | Uint8Array };
 
@@ -125,14 +126,25 @@ function firstStepIndex(generation: ProtoField[]): number | undefined {
 
 /**
  * Prefer the stable API model id (`gemini-4-neon`) so it matches pricing rows.
- * Older records only carry the display name, e.g. `Gemini 4 Neon (High)`; strip
- * the effort suffix so it still normalizes to the same priced model.
+ * Older or display-only records carry names like `Gemini 4 Neon (High)`,
+ * `Gemini Neon (High)`, `Gemini Helium (High)`, or `Orchestrator (Neon)`.
  */
 export function antigravityModelId(responseModel: string | undefined, displayName: string | undefined): string | undefined {
   if (responseModel) return responseModel;
-  const base = displayName?.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  const trimmed = displayName?.trim();
+  if (!trimmed) return undefined;
+  const orchestrator = /^orchestrator\s*\(\s*(neon|helium|carbon|hydrogen|argon)\s*\)$/i.exec(trimmed);
+  if (orchestrator) {
+    return `gemini-4-${orchestrator[1].toLowerCase()}`;
+  }
+  const base = trimmed.replace(/\s*\([^)]*\)\s*$/, "").trim();
   if (!base) return undefined;
-  return base.toLowerCase().replace(/\s+/g, "-");
+  const slug = base.toLowerCase().replace(/\s+/g, "-");
+  const geminiElement = /^gemini-(neon|helium|carbon|hydrogen|argon)$/.exec(slug);
+  if (geminiElement) {
+    return `gemini-4-${geminiElement[1]}`;
+  }
+  return slug;
 }
 
 export function antigravityUsageFromGeneration(
@@ -379,24 +391,82 @@ export function readAntigravityConversationMeta(root: string): Map<string, Conve
   return result;
 }
 
-export function createAntigravitySubagentResolver(homeDir: string, ttlMs = 5_000) {
+function summaryDbSignature(root: string): string | null {
+  const summaryPath = path.join(root, "conversation_summaries.db");
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(summaryPath);
+  } catch {
+    return null;
+  }
+  let walSig = "0:0";
+  try {
+    const wal = fs.statSync(`${summaryPath}-wal`);
+    walSig = `${Math.trunc(wal.mtimeMs)}:${wal.size}`;
+  } catch {
+    // No WAL sidecar.
+  }
+  return `${Math.trunc(stat.mtimeMs)}:${stat.size}:${walSig}`;
+}
+
+export function createAntigravitySubagentResolver(
+  homeDir: string,
+  ttlMs = 5_000,
+  options?: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform },
+) {
   let cachedAt = 0;
-  let cached = new Map<string, ConversationMeta>();
+  let cachedMerged = new Map<string, ConversationMeta>();
+  const perRootCache = new Map<string, { signature: string; meta: Map<string, ConversationMeta> }>();
 
   function refresh(force = false): Map<string, ConversationMeta> {
     const now = Date.now();
-    if (!force && now - cachedAt < ttlMs && cached.size > 0) {
-      return cached;
+    if (!force && now - cachedAt < ttlMs && cachedMerged.size > 0) {
+      return cachedMerged;
     }
-    const merged = new Map<string, ConversationMeta>();
-    for (const root of antigravityDataRoots(homeDir)) {
-      for (const [id, meta] of readAntigravityConversationMeta(root)) {
-        merged.set(id, meta);
+    const roots = antigravityDataRoots(homeDir, options);
+    const activeRootSet = new Set(roots);
+    let anyChanged = cachedMerged.size === 0;
+
+    for (const cachedRoot of perRootCache.keys()) {
+      if (!activeRootSet.has(cachedRoot)) {
+        perRootCache.delete(cachedRoot);
+        anyChanged = true;
       }
     }
-    cached = merged;
+
+    for (const root of roots) {
+      const sig = summaryDbSignature(root);
+      const existing = perRootCache.get(root);
+      if (!sig) {
+        if (existing) {
+          perRootCache.delete(root);
+          anyChanged = true;
+        }
+        continue;
+      }
+      if (existing && existing.signature === sig) {
+        continue;
+      }
+      perRootCache.set(root, {
+        signature: sig,
+        meta: readAntigravityConversationMeta(root),
+      });
+      anyChanged = true;
+    }
+
+    if (anyChanged) {
+      const merged = new Map<string, ConversationMeta>();
+      for (const root of roots) {
+        const entry = perRootCache.get(root);
+        if (!entry) continue;
+        for (const [id, meta] of entry.meta) {
+          merged.set(id, meta);
+        }
+      }
+      cachedMerged = merged;
+    }
     cachedAt = now;
-    return cached;
+    return cachedMerged;
   }
 
   return {
@@ -406,6 +476,18 @@ export function createAntigravitySubagentResolver(homeDir: string, ttlMs = 5_000
       const map = refresh(false);
       if (map.has(normalized)) return map.get(normalized);
       return refresh(true).get(normalized);
+    },
+    resolveForRoot(root: string, conversationId: string): ConversationMeta | undefined {
+      const normalized = conversationId.replace(/^antigravity:/, "").trim();
+      if (!normalized) return undefined;
+      refresh(false);
+      const resolvedRoot = path.resolve(root);
+      const local = perRootCache.get(resolvedRoot)?.meta.get(normalized);
+      if (local) return local;
+      const merged = cachedMerged.get(normalized);
+      if (merged) return merged;
+      refresh(true);
+      return perRootCache.get(resolvedRoot)?.meta.get(normalized) ?? cachedMerged.get(normalized);
     },
     getAllSubagentIds(): Set<string> {
       const map = refresh(true);
@@ -420,9 +502,20 @@ export function createAntigravitySubagentResolver(homeDir: string, ttlMs = 5_000
   };
 }
 
-/** Antigravity IDE and the `agy` CLI keep separate data roots under ~/.gemini. */
-export function antigravityDataRoots(homeDir: string): string[] {
-  return [path.join(homeDir, ".gemini", "antigravity"), path.join(homeDir, ".gemini", "antigravity-cli")];
+/**
+ * Discovers Antigravity IDE, `agy` CLI, Orca isolated `agy-sessions/*`,
+ * and any configured extra Antigravity data roots.
+ */
+export function antigravityDataRoots(
+  homeDir: string,
+  options?: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; extraRoots?: string[] },
+): string[] {
+  return discoverAntigravityRoots({
+    homeDir,
+    env: options?.env ?? process.env,
+    platform: options?.platform ?? process.platform,
+    extraRoots: options?.extraRoots,
+  }).map((entry) => entry.path);
 }
 
 export function listAntigravityConversationFiles(root: string): string[] {

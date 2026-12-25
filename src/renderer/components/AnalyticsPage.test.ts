@@ -441,6 +441,42 @@ describe("AnalyticsPage helpers", () => {
     expect(trendCalls).toEqual([[10, 20, "hour", { agent: "codex", model: "gpt-5.5", projectPath: "/repo" }]]);
   });
 
+  it("forwards active filters to getTokenStats and marks unpriced breakdown rows explicitly", async () => {
+    const receivedFilters: unknown[] = [];
+    await loadAnalyticsPageData({
+      start: 10,
+      end: 20,
+      granularity: "hour",
+      filters: { agent: "codex", projectPath: "/repo/app" },
+      getTokenStats: async (_start, _end, filters) => {
+        receivedFilters.push(filters);
+        return baseStats;
+      },
+      getTokenTrend: async () => ({ granularity: "hour", points: [] }),
+    });
+    expect(receivedFilters).toEqual([{ agent: "codex", projectPath: "/repo/app" }]);
+
+    const rows = buildAnalyticsBreakdownRows("model", {
+      ...baseStats,
+      pricing: [],
+      byModel: [
+        {
+          agent: "codex",
+          model: "unpriced-model",
+          requestCount: 3,
+          inputTokens: 100,
+          outputTokens: 50,
+          cacheReadTokens: 0,
+          cacheCreationTokens: 0,
+          totalTokens: 150,
+          unpricedTokens: 150,
+          unpricedRequests: 3,
+        },
+      ],
+    });
+    expect(rows[0].unpriced).toBe(true);
+  });
+
   it("uses a monitor-friendly analytics auto refresh interval", () => {
     expect(ANALYTICS_AUTO_REFRESH_INTERVAL_MS).toBe(30_000);
   });

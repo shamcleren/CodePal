@@ -187,7 +187,7 @@ export function IntegrationPanel({
         </div>
       ) : null}
 
-      <details className="integration-panel__details" open={!allHealthy}>
+      <details className="integration-panel__details" open={needsRepair > 0 || (firstRun && !allHealthy)}>
         <summary>{i18n.t("integration.details")}</summary>
         {configuredAgents.length > 0 ? (
           <div className="integration-grid">

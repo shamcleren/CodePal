@@ -15,6 +15,12 @@ export const ANTIGRAVITY_TRANSCRIPT_OFFSET_KEY_PREFIX = "antigravity-transcript-
 
 type PendingCall = { callId: string; name: string };
 
+export type AntigravityTranscriptEventType =
+  | "USER_INPUT"
+  | "PLANNER_RESPONSE"
+  | "GENERIC"
+  | "ERROR_MESSAGE";
+
 export type AntigravityTranscriptRead = {
   items: ActivityItem[];
   /** Byte offset that is safe to resume from: every tool call before it already has its result. */
@@ -23,6 +29,8 @@ export type AntigravityTranscriptRead = {
   model?: string;
   firstTimestamp?: number;
   lastTimestamp?: number;
+  lastEventType?: AntigravityTranscriptEventType;
+  pendingToolCalls?: number;
   isSubagent?: boolean;
 };
 
@@ -174,7 +182,12 @@ export function createAntigravityTranscriptParser(conversationId: string) {
   const sessionPrefix = `antigravity:${conversationId}`;
   const pending: PendingCall[] = [];
 
-  function parse(line: string): { items: ActivityItem[]; prompt?: string; model?: string } {
+  function parse(line: string): {
+    items: ActivityItem[];
+    prompt?: string;
+    model?: string;
+    eventType?: AntigravityTranscriptEventType;
+  } {
     let entry: Record<string, unknown>;
     try {
       entry = JSON.parse(line) as Record<string, unknown>;
@@ -193,6 +206,7 @@ export function createAntigravityTranscriptParser(conversationId: string) {
         if (!prompt) return { items: [] };
         return {
           prompt,
+          eventType: "USER_INPUT",
           items: [{ id: id("user"), kind: "message", source: "user", title: "User", body: clip(prompt), timestamp }],
         };
       }
@@ -218,7 +232,7 @@ export function createAntigravityTranscriptParser(conversationId: string) {
             body: clip(toolArguments(record.args) || name), timestamp, meta: { callId },
           });
         });
-        return { items, model };
+        return { items, model, eventType: "PLANNER_RESPONSE" };
       }
       case "GENERIC": {
         const call = pending.shift();
@@ -227,6 +241,7 @@ export function createAntigravityTranscriptParser(conversationId: string) {
         const failed = entry.status === "ERROR";
         const body = output.body || text(entry.error) || (failed ? "Error" : "OK");
         return {
+          eventType: "GENERIC",
           items: [{
             id: id("result"), kind: "tool", source: "tool", title: call.name, toolName: call.name, toolPhase: "result",
             body: clip(body), timestamp: Math.max(timestamp, output.completedAt ?? timestamp), meta: { callId: call.callId },
@@ -236,14 +251,17 @@ export function createAntigravityTranscriptParser(conversationId: string) {
       }
       case "ERROR_MESSAGE":
         return content
-          ? { items: [{ id: id("error"), kind: "note", source: "system", title: "Error", body: clip(content), tone: "error", timestamp }] }
+          ? {
+              eventType: "ERROR_MESSAGE",
+              items: [{ id: id("error"), kind: "note", source: "system", title: "Error", body: clip(content), tone: "error", timestamp }],
+            }
           : { items: [] };
       default:
         return { items: [] };
     }
   }
 
-  return { parse, idle: () => pending.length === 0 };
+  return { parse, idle: () => pending.length === 0, pendingCount: () => pending.length };
 }
 
 /** Reads complete lines from `start`. Re-reading the same lines yields the same item ids. */
@@ -283,8 +301,10 @@ export function readAntigravityTranscript(filePath: string, conversationId: stri
     }
     result.firstPrompt ??= parsed.prompt;
     if (parsed.model) result.model = parsed.model;
+    if (parsed.eventType) result.lastEventType = parsed.eventType;
     if (parser.idle()) result.nextOffset = offset;
   }
+  result.pendingToolCalls = parser.pendingCount();
   return result;
 }
 
@@ -383,23 +403,29 @@ export function importAntigravityTranscripts(store: TranscriptHistoryStore, root
     } catch {
       continue;
     }
-    const meta = readAntigravityConversationMeta(root);
+    if (conversations.length === 0) continue;
+    let meta: Map<string, ConversationMeta> | null = null;
+    const getMeta = () => {
+      meta ??= readAntigravityConversationMeta(root);
+      return meta;
+    };
     for (const conversationId of conversations) {
       const file = antigravityTranscriptPath(root, conversationId);
-      const info = meta.get(conversationId);
+      let size: number;
+      try {
+        size = fs.statSync(file).size;
+      } catch {
+        continue;
+      }
+      const start = antigravityTranscriptOffset(store, conversationId);
+      if (size === start && start > 0) continue;
+
+      const info = getMeta().get(conversationId);
       const rootParentId = info?.rootParentConversationId;
 
       if (rootParentId) {
         // Fold Antigravity subagents into their root parent and purge any legacy orphan subagent session row.
         store.deleteSession?.(`antigravity:${conversationId}`);
-        let size: number;
-        try {
-          size = fs.statSync(file).size;
-        } catch {
-          continue;
-        }
-        const start = antigravityTranscriptOffset(store, conversationId);
-        if (size === start && start > 0) continue;
         const fullRead = readAntigravityTranscript(file, conversationId, 0);
         if (fullRead.nextOffset !== start && fullRead.lastTimestamp !== undefined) {
           const delegation = buildAntigravitySubagentDelegationItem({
@@ -409,7 +435,7 @@ export function importAntigravityTranscripts(store: TranscriptHistoryStore, root
             meta: info,
           });
           if (delegation) {
-            const parentInfo = meta.get(rootParentId);
+            const parentInfo = getMeta().get(rootParentId);
             const project = resolveProjectAttribution({ workspacePath: parentInfo?.workspacePath ?? info?.workspacePath });
             store.writeSessionEvent({
               session: {
@@ -430,8 +456,6 @@ export function importAntigravityTranscripts(store: TranscriptHistoryStore, root
         continue;
       }
 
-      if (!fs.existsSync(file)) continue;
-      const start = antigravityTranscriptOffset(store, conversationId);
       const read = readAntigravityTranscript(file, conversationId, start);
       if (read.items.length > 0 && read.lastTimestamp !== undefined) {
         const project = resolveProjectAttribution({ workspacePath: info?.workspacePath });

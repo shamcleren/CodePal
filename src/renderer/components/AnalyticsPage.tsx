@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AnalyticsMetric, TokenTrendGranularity, TokenTrendPoint, TokenTrendResult } from "../../shared/analyticsTypes";
-import type { ModelPricing, TokenStatsResult } from "../../shared/usageTypes";
+import type { ModelPricing, TokenStatsFilters, TokenStatsResult } from "../../shared/usageTypes";
 import { UNKNOWN_PROJECT_NAME, UNKNOWN_PROJECT_PATH, isUnknownProjectPath, sortProjectRows } from "../../shared/projectAttribution";
 import { useI18n } from "../i18n";
 import { readAnalyticsPagePreferences, writeAnalyticsPagePreferences } from "../projectViewPreferences";
@@ -10,13 +10,12 @@ import { SessionUsageRanking } from "./SessionUsageRanking";
 import type { SessionRankOrder } from "../../shared/sessionAnalysisTypes";
 import { AnalyticsLineChart } from "./AnalyticsLineChart";
 import type { TrendGroupMode } from "./AnalyticsLineChart";
-import { ModelPricingTrendChart } from "./ModelPricingTrendChart";
+import { resolveModelPricing } from "../../shared/modelPricing";
 import { formatPricingChangeNotice } from "../pricingNotice";
 import type { ResolvedLocale } from "../../shared/i18nTypes";
 import { formatCompactCount } from "../../shared/compactNumber";
 import { formatMoney, toDisplayCurrency } from "../../shared/currency";
 import { computeCacheSavingsUsd } from "../../shared/sessionDiagnostics";
-import { ToolObservabilityPanel } from "./ToolObservabilityPanel";
 
 type RangePreset = "today" | "7d" | "30d" | "custom";
 type BreakdownMode = "project" | "model" | "agent";
@@ -40,6 +39,8 @@ export type AnalyticsBreakdownRow = {
   cacheCreationTokens: number;
   totalTokens: number;
   cost: number;
+  unpriced?: boolean;
+  unpricedTokens?: number;
 };
 
 type UsageRank = {
@@ -64,7 +65,7 @@ export async function loadAnalyticsPageData(input: {
   end: number;
   granularity: TokenTrendGranularity;
   filters: AnalyticsDataFilters;
-  getTokenStats: (start: number, end: number) => Promise<TokenStatsResult>;
+  getTokenStats: (start: number, end: number, filters?: string | TokenStatsFilters) => Promise<TokenStatsResult>;
   getTokenTrend: (
     start: number,
     end: number,
@@ -72,8 +73,11 @@ export async function loadAnalyticsPageData(input: {
     filters?: AnalyticsDataFilters,
   ) => Promise<TokenTrendResult>;
 }): Promise<{ stats: TokenStatsResult; trend: TokenTrendResult }> {
+  const hasFilters = Boolean(input.filters.agent || input.filters.model || input.filters.projectPath);
   const [stats, trend] = await Promise.all([
-    input.getTokenStats(input.start, input.end),
+    hasFilters
+      ? input.getTokenStats(input.start, input.end, input.filters)
+      : input.getTokenStats(input.start, input.end),
     input.getTokenTrend(input.start, input.end, input.granularity, input.filters),
   ]);
   return { stats, trend };
@@ -138,6 +142,36 @@ function agentLabel(agent: string): string {
   return AGENT_LABELS[agent] ?? agent;
 }
 
+function formatModelPricingTooltip(
+  model: string,
+  agent: string,
+  pricing: ModelPricing[],
+  locale: ResolvedLocale,
+): string | undefined {
+  const zh = locale.startsWith("zh");
+  const match = resolveModelPricing({ agent, model }, pricing, { allowModelFallback: false });
+  if (!match) {
+    return zh ? "暂无官方单价，未计入估算费用" : "No pricing entry; excluded from estimated cost";
+  }
+  const p = match.pricing;
+  const fmt = (raw: string) => {
+    const val = Number.parseFloat(raw);
+    if (!Number.isFinite(val)) return raw;
+    return formatUsageCost(val, { currency: "USD", locale });
+  };
+  const parts = [
+    `${zh ? "输入" : "In"} ${fmt(p.inputPerMillion)}`,
+    `${zh ? "输出" : "Out"} ${fmt(p.outputPerMillion)}`,
+  ];
+  if (Number.parseFloat(p.cacheReadPerMillion) > 0) {
+    parts.push(`${zh ? "缓存读" : "Cache read"} ${fmt(p.cacheReadPerMillion)}`);
+  }
+  if (Number.parseFloat(p.cacheCreationPerMillion) > 0) {
+    parts.push(`${zh ? "缓存写" : "Cache write"} ${fmt(p.cacheCreationPerMillion)}`);
+  }
+  return `${p.displayName} (${zh ? "每百万 Token" : "per 1M tokens"}): ${parts.join(" · ")}`;
+}
+
 function estimateCost(
   stats: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number },
   pricing: ModelPricing[],
@@ -177,6 +211,9 @@ export type AnalyticsOverview = {
   modelCount: number;
   agentCount: number;
   unpricedModels: string[];
+  unpricedTokens: number;
+  pricedTokenRatio: number;
+  unpricedDetails: Array<{ model: string; agent: string; tokens: number; requests: number }>;
 };
 
 function topShares(rows: Array<Omit<AnalyticsOverviewShare, "share">>): AnalyticsOverviewShare[] {
@@ -204,13 +241,33 @@ export function buildAnalyticsOverview(input: {
     ["cacheWrite", totals.cacheWrite],
   ];
   const cacheDenominator = totals.cacheRead + totals.input + totals.cacheWrite;
-  const unpricedModels = byModel
-    .filter(
-      (row) =>
+
+  const coverage = input.data?.pricingCoverage;
+  const derivedUnpricedEntries = byModel
+    .filter((row) => {
+      if (row.model === "<synthetic>") return false;
+      if ((row.unpricedTokens ?? 0) > 0 || (row.unpricedRequests ?? 0) > 0) return true;
+      return (
         row.estimatedCost === undefined &&
-        estimateTokenCost({ ...row, model: row.model }, pricing, { allowModelFallback: false }) === undefined,
-    )
-    .map((row) => row.model);
+        estimateTokenCost({ ...row, model: row.model }, pricing, { allowModelFallback: false }) === undefined
+      );
+    })
+    .map((row) => ({
+      model: row.model,
+      agent: row.agent,
+      tokens: row.unpricedTokens !== undefined && row.unpricedTokens > 0 ? row.unpricedTokens : row.totalTokens,
+      requests: row.unpricedRequests !== undefined && row.unpricedRequests > 0 ? row.unpricedRequests : row.requestCount,
+    }))
+    .sort((a, b) => b.tokens - a.tokens);
+
+  const unpricedDetails = coverage ? coverage.unpricedModels : derivedUnpricedEntries;
+  const unpricedTokens = coverage
+    ? coverage.unpricedTokens
+    : derivedUnpricedEntries.reduce((sum, item) => sum + item.tokens, 0);
+  const coverageTotal = coverage?.totalTokens ?? totalTokens;
+  const pricedTokenRatio =
+    coverageTotal > 0 ? Math.max(0, Math.min(1, (coverageTotal - unpricedTokens) / coverageTotal)) : 1;
+  const unpricedModels = [...new Set(unpricedDetails.map((item) => item.model))];
 
   const cacheSavings = computeCacheSavingsUsd(byModel, pricing);
 
@@ -233,7 +290,10 @@ export function buildAnalyticsOverview(input: {
     ),
     modelCount: new Set(byModel.map((row) => row.model)).size,
     agentCount: new Set(byAgent.map((row) => row.agent)).size,
-    unpricedModels: [...new Set(unpricedModels)],
+    unpricedModels,
+    unpricedTokens,
+    pricedTokenRatio,
+    unpricedDetails,
   };
 }
 
@@ -348,8 +408,19 @@ function AnalyticsOverviewHero({ overview }: { overview: AnalyticsOverview }) {
             </div>
           </dl>
           {overview.unpricedModels.length > 0 ? (
-            <p className="analytics-overview__notice" title={overview.unpricedModels.join(", ")}>
-              {t("tokenStats.overview.unpriced", { count: overview.unpricedModels.length })}
+            <p
+              className="analytics-overview__notice analytics-overview__notice--warn"
+              title={overview.unpricedDetails
+                .map((item) => `${item.model} (${agentLabel(item.agent)}): ${tokens(item.tokens)}`)
+                .join("\n")}
+            >
+              {overview.unpricedTokens > 0 && overview.totalTokens > 0
+                ? t("tokenStats.overview.pricedCoverage", {
+                    pricedPercent: formatSharePercent(overview.pricedTokenRatio, locale),
+                    count: overview.unpricedModels.length,
+                    unpricedPercent: formatSharePercent(1 - overview.pricedTokenRatio, locale),
+                  })
+                : t("tokenStats.overview.unpriced", { count: overview.unpricedModels.length })}
             </p>
           ) : null}
         </article>
@@ -466,22 +537,29 @@ export function buildAnalyticsBreakdownRows(
       cacheCreationTokens: project.cacheCreationTokens,
       totalTokens: project.totalTokens,
       cost: project.estimatedCost ?? 0,
+      unpricedTokens: project.unpricedTokens,
     }));
   }
 
   if (breakdownMode === "model") {
-    return (data?.byModel ?? []).slice(0, 8).map((m) => ({
-      key: `${m.agent}-${m.model}`,
-      name: m.model,
-      agent: m.agent,
-      requestCount: m.requestCount,
-      inputTokens: m.inputTokens,
-      outputTokens: m.outputTokens,
-      cacheReadTokens: m.cacheReadTokens,
-      cacheCreationTokens: m.cacheCreationTokens,
-      totalTokens: m.totalTokens,
-      cost: m.estimatedCost ?? estimateCost(m, pricing, m.model),
-    }));
+    return (data?.byModel ?? []).slice(0, 12).map((m) => {
+      const fallbackCost = estimateTokenCost({ ...m, model: m.model }, pricing, { allowModelFallback: false });
+      const resolvedCost = m.estimatedCost ?? fallbackCost;
+      return {
+        key: `${m.agent}-${m.model}`,
+        name: m.model,
+        agent: m.agent,
+        requestCount: m.requestCount,
+        inputTokens: m.inputTokens,
+        outputTokens: m.outputTokens,
+        cacheReadTokens: m.cacheReadTokens,
+        cacheCreationTokens: m.cacheCreationTokens,
+        totalTokens: m.totalTokens,
+        cost: resolvedCost ?? 0,
+        unpriced: resolvedCost === undefined,
+        unpricedTokens: m.unpricedTokens,
+      };
+    });
   }
 
   return (data?.byAgent ?? []).map((agent) => ({
@@ -495,6 +573,7 @@ export function buildAnalyticsBreakdownRows(
     cacheCreationTokens: agent.cacheCreationTokens,
     totalTokens: agent.totalTokens,
     cost: agent.estimatedCost ?? 0,
+    unpricedTokens: agent.unpricedTokens,
   }));
 }
 
@@ -619,14 +698,29 @@ function weekAgoStr(): string {
   return d.toISOString().slice(0, 10);
 }
 
+export type AnalyticsDrilldownRequest = {
+  range?: RangePreset;
+  customStart?: string;
+  customEnd?: string;
+  agent?: string;
+  projectPath?: string;
+  model?: string;
+  view?: "overview" | "sessions";
+  sequence: number;
+};
+
 type AnalyticsPageProps = {
   quotaStrip?: ReactNode;
   onOpenQuotas?: () => void;
+  onOpenIntegrations?: () => void;
+  drilldownRequest?: AnalyticsDrilldownRequest;
 };
 
 export function AnalyticsPage({
   quotaStrip,
   onOpenQuotas,
+  onOpenIntegrations,
+  drilldownRequest,
 }: AnalyticsPageProps = {}) {
   const i18n = useI18n();
   const initialPreferencesRef = useRef<ReturnType<typeof readAnalyticsPagePreferences> | null>(null);
@@ -635,6 +729,7 @@ export function AnalyticsPage({
   }
   const initialPreferences = initialPreferencesRef.current;
   const fetchRequestIdRef = useRef(0);
+  const lastDrilldownSequence = useRef(0);
   const [view, setView] = useState<"overview" | "sessions">("overview");
   const [rankingAsOf, setRankingAsOf] = useState(Date.now);
   const [rankOrder, setRankOrder] = useState<SessionRankOrder>("tokens");
@@ -644,6 +739,8 @@ export function AnalyticsPage({
   const [customEnd, setCustomEnd] = useState(initialPreferences.customEnd || todayStr());
   const [breakdownMode, setBreakdownMode] = useState<BreakdownMode>(initialPreferences.breakdownMode);
   const [data, setData] = useState<TokenStatsResult | null>(null);
+  const [catalogData, setCatalogData] = useState<TokenStatsResult | null>(null);
+  const catalogRangeKeyRef = useRef<string>("");
   const [trendData, setTrendData] = useState<TokenTrendResult | null>(null);
   const [granularity, setGranularity] = useState<TokenTrendGranularity>(initialPreferences.granularity);
   const [metric, setMetric] = useState(initialPreferences.metric);
@@ -651,13 +748,26 @@ export function AnalyticsPage({
   const [projectFilter, setProjectFilter] = useState<string | undefined>(initialPreferences.projectFilter);
   const [agentFilter, setAgentFilter] = useState<string | undefined>(initialPreferences.agentFilter);
   const [modelFilter, setModelFilter] = useState<string | undefined>(initialPreferences.modelFilter);
-  const [pricingVendorFilters, setPricingVendorFilters] = useState<string[]>(initialPreferences.pricingVendorFilters);
-  const [pricingSortField, setPricingSortField] = useState<"model" | "input" | "output" | "cacheRead" | "cacheWrite">(
-    initialPreferences.pricingSortField,
-  );
-  const [pricingSortDirection, setPricingSortDirection] = useState<"asc" | "desc">(
-    initialPreferences.pricingSortDirection,
-  );
+
+  useEffect(() => {
+    if (!drilldownRequest || drilldownRequest.sequence === lastDrilldownSequence.current) return;
+    lastDrilldownSequence.current = drilldownRequest.sequence;
+    if (drilldownRequest.view) setView(drilldownRequest.view);
+    if (drilldownRequest.range) {
+      setRange(drilldownRequest.range);
+      if (drilldownRequest.customStart) setCustomStart(drilldownRequest.customStart);
+      if (drilldownRequest.customEnd) setCustomEnd(drilldownRequest.customEnd);
+      const resolved = resolveRange(
+        drilldownRequest.range,
+        drilldownRequest.customStart ?? customStart,
+        drilldownRequest.customEnd ?? customEnd,
+      );
+      setGranularity(defaultGranularity(drilldownRequest.range, resolved.start, resolved.end));
+    }
+    setAgentFilter(drilldownRequest.agent);
+    setProjectFilter(drilldownRequest.projectPath);
+    setModelFilter(drilldownRequest.model);
+  }, [drilldownRequest, customStart, customEnd]);
   const [loading, setLoading] = useState(false);
   const [readError, setReadError] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
@@ -674,9 +784,9 @@ export function AnalyticsPage({
       projectFilter,
       agentFilter,
       modelFilter,
-      pricingVendorFilters,
-      pricingSortField,
-      pricingSortDirection,
+      pricingVendorFilters: initialPreferences.pricingVendorFilters,
+      pricingSortField: initialPreferences.pricingSortField,
+      pricingSortDirection: initialPreferences.pricingSortDirection,
     });
   }, [
     range,
@@ -689,9 +799,9 @@ export function AnalyticsPage({
     projectFilter,
     agentFilter,
     modelFilter,
-    pricingVendorFilters,
-    pricingSortField,
-    pricingSortDirection,
+    initialPreferences.pricingVendorFilters,
+    initialPreferences.pricingSortField,
+    initialPreferences.pricingSortDirection,
   ]);
 
   const fetchData = useCallback(async (preset: RangePreset) => {
@@ -701,20 +811,33 @@ export function AnalyticsPage({
     setReadError(false);
     try {
       const resolved = resolveRange(preset, customStart, customEnd);
-      const result = await loadAnalyticsPageData({
-        start: resolved.start,
-        end: resolved.end,
-        granularity,
-        filters: {
-          projectPath: projectFilter,
-          agent: agentFilter,
-          model: modelFilter,
-        },
-        getTokenStats: window.codepal.getTokenStats,
-        getTokenTrend: window.codepal.getTokenTrend,
-      });
+      const hasFilters = Boolean(projectFilter || agentFilter || modelFilter);
+      const rangeKey = `${preset}:${customStart}:${customEnd}`;
+      const needsCatalog = hasFilters && catalogRangeKeyRef.current !== rangeKey;
+      const [result, unfilteredCatalog] = await Promise.all([
+        loadAnalyticsPageData({
+          start: resolved.start,
+          end: resolved.end,
+          granularity,
+          filters: {
+            projectPath: projectFilter,
+            agent: agentFilter,
+            model: modelFilter,
+          },
+          getTokenStats: window.codepal.getTokenStats,
+          getTokenTrend: window.codepal.getTokenTrend,
+        }),
+        needsCatalog ? window.codepal.getTokenStats(resolved.start, resolved.end) : Promise.resolve(null),
+      ]);
       if (fetchRequestIdRef.current === requestId) {
         setData(result.stats);
+        if (!hasFilters) {
+          catalogRangeKeyRef.current = rangeKey;
+          setCatalogData(result.stats);
+        } else if (unfilteredCatalog) {
+          catalogRangeKeyRef.current = rangeKey;
+          setCatalogData(unfilteredCatalog);
+        }
         setTrendData(result.trend);
         setLastRefreshedAt(Date.now());
       }
@@ -777,19 +900,20 @@ export function AnalyticsPage({
     0,
   );
 
+  const filterSourceData = catalogData ?? data;
   const availableAgents = useMemo(
-    () => buildAvailableAgents(data, trendData?.points ?? []),
-    [data, trendData?.points],
+    () => buildAvailableAgents(filterSourceData, trendData?.points ?? []),
+    [filterSourceData, trendData?.points],
   );
 
   const availableProjects = useMemo(
-    () => buildAvailableProjects(data, trendData?.points ?? []),
-    [data, trendData?.points],
+    () => buildAvailableProjects(filterSourceData, trendData?.points ?? []),
+    [filterSourceData, trendData?.points],
   );
 
   const availableModels = useMemo(
-    () => buildAvailableModels(data, trendData?.points ?? [], agentFilter),
-    [data, trendData?.points, agentFilter],
+    () => buildAvailableModels(filterSourceData, trendData?.points ?? [], agentFilter),
+    [filterSourceData, trendData?.points, agentFilter],
   );
 
   const currentRange = useMemo(() => {
@@ -911,9 +1035,49 @@ export function AnalyticsPage({
           {i18n.t("tokenStats.openReport")}
         </button>}
       </div>
-      {view === "sessions" ? <SessionUsageRanking key={range === "custom" ? `custom:${customStart}:${customEnd}` : range}
-        start={rankRange.start} end={rankRange.end} refreshKey={rankingAsOf}
-        order={rankOrder} onOrderChange={setRankOrder} onBusyChange={setRankLoading} /> : <>
+      {view === "sessions" ? (
+        <>
+          <div className="analytics-page__filters">
+            {(availableProjects.length > 1 || projectFilter) && <select aria-label={i18n.t("tokenStats.project")} value={projectFilter ?? ""}
+              onChange={(event) => setProjectFilter(event.target.value || undefined)}>
+              <option value="">{i18n.t("tokenStats.filterAllProjects")}</option>
+              {projectFilter && !availableProjects.some((project) => project.projectPath === projectFilter) && <option value={projectFilter}>{isUnknownProjectPath(projectFilter) ? i18n.t("tokenStats.unknownProject") : projectFilter}</option>}
+              {availableProjects.map((project) => <option key={project.projectPath} value={project.projectPath}>
+                {isUnknownProjectPath(project.projectPath) ? i18n.t("tokenStats.unknownProject") : project.projectName}
+              </option>)}
+            </select>}
+            {(availableAgents.length > 1 || agentFilter) && <select aria-label={i18n.t("tokenStats.agent")} value={agentFilter ?? ""}
+              onChange={(event) => { setAgentFilter(event.target.value || undefined); setModelFilter(undefined); }}>
+              <option value="">{i18n.t("tokenStats.filterAllAgents")}</option>
+              {agentFilter && !availableAgents.includes(agentFilter) && <option value={agentFilter}>{agentLabel(agentFilter)}</option>}
+              {availableAgents.map((agent) => <option key={agent} value={agent}>{agentLabel(agent)}</option>)}
+            </select>}
+            {(availableModels.length > 1 || modelFilter) && <select aria-label={i18n.t("tokenStats.model")} value={modelFilter ?? ""}
+              onChange={(event) => setModelFilter(event.target.value || undefined)}>
+              <option value="">{i18n.t("tokenStats.filterAllModels")}</option>
+              {modelFilter && !availableModels.includes(modelFilter) && <option value={modelFilter}>{modelFilter}</option>}
+              {availableModels.map((model) => <option key={model} value={model}>{model}</option>)}
+            </select>}
+            {(projectFilter || agentFilter || modelFilter) && (
+              <button type="button" className="analytics-page__clear" onClick={() => {
+                setProjectFilter(undefined);
+                setAgentFilter(undefined);
+                setModelFilter(undefined);
+              }}>{i18n.t("dashboard.clearFilters")}</button>
+            )}
+          </div>
+          <SessionUsageRanking
+            key={range === "custom" ? `custom:${customStart}:${customEnd}` : range}
+            start={rankRange.start}
+            end={rankRange.end}
+            refreshKey={rankingAsOf}
+            order={rankOrder}
+            filters={{ projectPath: projectFilter, agent: agentFilter, model: modelFilter }}
+            onOrderChange={setRankOrder}
+            onBusyChange={setRankLoading}
+          />
+        </>
+      ) : <>
       <div className="analytics-page__filters">
         {(availableProjects.length > 1 || projectFilter) && <select aria-label={i18n.t("tokenStats.project")} value={projectFilter ?? ""}
           onChange={(event) => setProjectFilter(event.target.value || undefined)}>
@@ -1008,39 +1172,19 @@ export function AnalyticsPage({
         ) : null}
         {coverageSummary ? (
           <div className="analytics-page__source-coverage" aria-label={i18n.t("tokenStats.coverage.label")}>
-            {coverageSummary} · {refreshStatus}
+            <span>{coverageSummary} · {refreshStatus}</span>
+            {onOpenIntegrations ? (
+              <button
+                type="button"
+                className="analytics-page__coverage-link"
+                onClick={onOpenIntegrations}
+              >
+                {i18n.t("tokenStats.coverage.auditLink")} →
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
-
-      <AnalyticsLeaders overview={overview} />
-
-      <div className="analytics-page__section">
-        <ModelPricingTrendChart
-          pricing={data?.pricing ?? []}
-          pricingUpdatedAt={data?.pricingUpdatedAt}
-          pricingHistory={data?.pricingHistory ?? []}
-          pricingChangeEvents={data?.pricingChangeEvents ?? trendData?.pricingChangeEvents ?? []}
-          rangeStartMs={currentRange.startMs}
-          rangeEndMs={currentRange.endMs}
-          selectedVendorIds={pricingVendorFilters}
-          onSelectedVendorIdsChange={setPricingVendorFilters}
-          sortField={pricingSortField}
-          sortDirection={pricingSortDirection}
-          onSortChange={(field, direction) => {
-            setPricingSortField(field);
-            setPricingSortDirection(direction);
-          }}
-        />
-      </div>
-
-      <ToolObservabilityPanel
-        startMs={currentRange.startMs}
-        endMs={currentRange.endMs}
-        agent={agentFilter}
-        projectPath={projectFilter}
-        refreshKey={lastRefreshedAt ?? 0}
-      />
 
       {breakdownRows.length > 0 ? (
         <div className="analytics-page__section">
@@ -1082,9 +1226,13 @@ export function AnalyticsPage({
               {breakdownRows.map((row) => {
                 const inputLikeTotal = row.inputTokens + row.cacheReadTokens + row.cacheCreationTokens;
                 const cacheRate = inputLikeTotal > 0 ? row.cacheReadTokens / inputLikeTotal : 0;
+                const rateTooltip =
+                  breakdownMode === "model"
+                    ? formatModelPricingTooltip(row.name, row.agent, pricing, i18n.locale)
+                    : undefined;
                 return (
                 <tr key={row.key}>
-                  <td className="analytics-page__table-model" title={row.fullName}>
+                  <td className="analytics-page__table-model" title={rateTooltip ?? row.fullName}>
                     {row.agent ? <span className="analytics-page__table-agent">{row.agent}</span> : null}
                     {row.key === UNKNOWN_PROJECT_PATH ? i18n.t("tokenStats.unknownProject") : row.name}
                   </td>
@@ -1093,7 +1241,13 @@ export function AnalyticsPage({
                   <td className="analytics-page__table-num">{formatUsageTokens(row.inputTokens, i18n.locale)}</td>
                   <td className="analytics-page__table-num">{formatUsageTokens(row.outputTokens, i18n.locale)}</td>
                   <td className="analytics-page__table-num">{cacheRate > 0 ? `${Math.round(cacheRate * 100)}%` : "—"}</td>
-                  <td className="analytics-page__table-num">{formatUsageCost(row.cost, { currency: "USD", locale: i18n.locale })}</td>
+                  <td className="analytics-page__table-num" title={rateTooltip}>
+                    {row.unpriced ? (
+                      <span className="analytics-page__unpriced">{i18n.t("tokenStats.unpriced")}</span>
+                    ) : (
+                      formatUsageCost(row.cost, { currency: "USD", locale: i18n.locale })
+                    )}
+                  </td>
                 </tr>
                 );
               })}
@@ -1101,6 +1255,8 @@ export function AnalyticsPage({
           </table>
         </div>
       ) : null}
+
+      <AnalyticsLeaders overview={overview} />
 
       {totalTokens === 0 && !loading && !readError ? (
         <div className="analytics-page__empty">{i18n.t("tokenStats.empty")}</div>

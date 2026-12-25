@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { HistoryRetentionPreset } from "../../shared/appSettings";
-import { SESSION_RANK_PAGE_SIZE, type GlobalToolObservability, type RankedUsageSession, type SessionRankOrder, type SessionRankPage } from "../../shared/sessionAnalysisTypes";
+import { SESSION_RANK_PAGE_SIZE, type GlobalToolObservability, type RankedUsageSession, type SessionRankFilters, type SessionRankOrder, type SessionRankPage } from "../../shared/sessionAnalysisTypes";
 import { analyzeSessionActivity, type AnalysisEvent, type AnalysisGeneration } from "./sessionActivityAnalysis";
 import { aggregateGlobalToolObservability, type GlobalToolEvent } from "./globalToolObservability";
 import type { TokenTrendGranularity, TokenTrendPoint } from "../../shared/analyticsTypes";
@@ -35,11 +35,14 @@ import type {
   ModelPricing,
   ModelTokenStats,
   PricingChangeEvent,
+  PricingCoverageSummary,
   ProjectTokenStats,
   SessionTokenStats,
+  TokenStatsFilters,
   TokenUsageWrite,
   UsageImportStatus,
 } from "../../shared/usageTypes";
+import type { PersistedCoverageStats } from "../sources/dataSourceRegistry";
 import {
   UNKNOWN_PROJECT_NAME,
   UNKNOWN_PROJECT_PATH,
@@ -64,6 +67,104 @@ const CODEX_CACHED_INPUT_NORMALIZED_KEY = "usage.codexCachedInputNormalized.v1";
 const TOKEN_USAGE_SEMANTIC_CLEANUP_KEY = "usage.semanticCleanup.v1";
 const ACTIVITY_FTS_INDEXED_KEY = "fts5.activityIndexed.v1";
 const SQLITE_SIDE_FILES = ["", "-wal", "-shm"] as const;
+
+const TOKEN_USAGE_FILTERS_SQL = `
+  AND ($agent IS NULL OR token_usage.agent = $agent)
+  AND ($model IS NULL OR COALESCE(token_usage.model, 'unknown') = $model)
+  AND (
+    $projectPath IS NULL
+    OR COALESCE(
+      NULLIF(token_usage.project_path, ''),
+      NULLIF(sessions.project_path, ''),
+      '${UNKNOWN_PROJECT_PATH}'
+    ) = $projectPath
+  )
+  AND (
+    $modelPool IS NULL
+    OR ($modelPool = 'gemini' AND lower(COALESCE(token_usage.model, '')) LIKE '%gemini%')
+    OR (
+      $modelPool = 'claude-gpt'
+      AND (
+        lower(COALESCE(token_usage.model, '')) LIKE '%claude%'
+        OR lower(COALESCE(token_usage.model, '')) LIKE '%gpt%'
+        OR lower(COALESCE(token_usage.model, '')) LIKE '%opus%'
+        OR lower(COALESCE(token_usage.model, '')) LIKE '%sonnet%'
+        OR lower(COALESCE(token_usage.model, '')) LIKE '%haiku%'
+        OR lower(COALESCE(token_usage.model, '')) LIKE '%fable%'
+      )
+    )
+  )
+`;
+
+function normalizeTokenStatsFilters(agentOrFilters?: string | TokenStatsFilters): {
+  $agent: string | null;
+  $model: string | null;
+  $projectPath: string | null;
+  $modelPool: string | null;
+} {
+  if (!agentOrFilters) {
+    return { $agent: null, $model: null, $projectPath: null, $modelPool: null };
+  }
+  if (typeof agentOrFilters === "string") {
+    return {
+      $agent: agentOrFilters.trim() || null,
+      $model: null,
+      $projectPath: null,
+      $modelPool: null,
+    };
+  }
+  return {
+    $agent: agentOrFilters.agent?.trim() || null,
+    $model: agentOrFilters.model?.trim() || null,
+    $projectPath: agentOrFilters.projectPath?.trim() || null,
+    $modelPool: agentOrFilters.modelPool ?? null,
+  };
+}
+
+export function summarizePricingCoverage(byModel: ModelTokenStats[]): PricingCoverageSummary {
+  let totalTokens = 0;
+  let unpricedTokens = 0;
+  let unpricedRequests = 0;
+  const unpricedModels: PricingCoverageSummary["unpricedModels"] = [];
+
+  for (const row of byModel) {
+    if (row.totalTokens <= 0) continue;
+    totalTokens += row.totalTokens;
+    const rowUnpricedTokens =
+      row.unpricedTokens !== undefined
+        ? row.unpricedTokens
+        : row.estimatedCost === undefined
+          ? row.totalTokens
+          : 0;
+    const rowUnpricedReqs =
+      row.unpricedRequests !== undefined
+        ? row.unpricedRequests
+        : row.estimatedCost === undefined
+          ? row.requestCount
+          : 0;
+    if (rowUnpricedTokens > 0 || rowUnpricedReqs > 0) {
+      unpricedTokens += rowUnpricedTokens;
+      unpricedRequests += rowUnpricedReqs;
+      if (row.model !== "<synthetic>") {
+        unpricedModels.push({
+          model: row.model,
+          agent: row.agent,
+          tokens: rowUnpricedTokens,
+          requests: rowUnpricedReqs,
+        });
+      }
+    }
+  }
+
+  unpricedModels.sort((a, b) => b.tokens - a.tokens || b.requests - a.requests);
+  return {
+    totalTokens,
+    pricedTokens: Math.max(0, totalTokens - unpricedTokens),
+    unpricedTokens,
+    unpricedRequests,
+    unpricedModels,
+  };
+}
 
 const HISTORICAL_PRICING_JOIN = `
   LEFT JOIN model_pricing_history mph ON mph.model_id = codepal_pricing_model(token_usage.model)
@@ -1164,20 +1265,21 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
 
   const dailyStatsStmt = db.prepare(`
     SELECT
-      date(timestamp / 1000, 'unixepoch', 'localtime') AS date,
-      agent,
-      SUM(input_tokens) AS inputTokens,
-      SUM(output_tokens) AS outputTokens,
-      SUM(cache_read_tokens) AS cacheReadTokens,
-      SUM(cache_creation_tokens) AS cacheCreationTokens,
-      SUM(reasoning_tokens) AS reasoningTokens,
-      SUM(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens) AS totalTokens,
+      date(token_usage.timestamp / 1000, 'unixepoch', 'localtime') AS date,
+      token_usage.agent AS agent,
+      SUM(token_usage.input_tokens) AS inputTokens,
+      SUM(token_usage.output_tokens) AS outputTokens,
+      SUM(token_usage.cache_read_tokens) AS cacheReadTokens,
+      SUM(token_usage.cache_creation_tokens) AS cacheCreationTokens,
+      SUM(token_usage.reasoning_tokens) AS reasoningTokens,
+      SUM(token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens) AS totalTokens,
       COUNT(*) AS requestCount
     FROM token_usage
-    WHERE timestamp >= ? AND timestamp < ?
-      AND (? IS NULL OR agent = ?)
-    GROUP BY date, agent
-    ORDER BY date ASC, agent ASC
+    LEFT JOIN sessions ON sessions.id = token_usage.session_id
+    WHERE token_usage.timestamp >= $start AND token_usage.timestamp < $end
+      ${TOKEN_USAGE_FILTERS_SQL}
+    GROUP BY date, token_usage.agent
+    ORDER BY date ASC, token_usage.agent ASC
   `);
 
   const modelStatsStmt = db.prepare(`
@@ -1190,12 +1292,17 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       SUM(token_usage.cache_creation_tokens) AS cacheCreationTokens,
       SUM(token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens) AS totalTokens,
       COUNT(*) AS requestCount,
-      SUM(${HISTORICAL_ROW_COST_SQL}) AS estimatedCost
+      CASE WHEN COUNT(mph.model_id) = 0 THEN NULL ELSE SUM(${HISTORICAL_ROW_COST_SQL}) END AS estimatedCost,
+      SUM(CASE WHEN mph.model_id IS NOT NULL THEN token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens ELSE 0 END) AS pricedTokens,
+      SUM(CASE WHEN mph.model_id IS NULL THEN token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens ELSE 0 END) AS unpricedTokens,
+      SUM(CASE WHEN mph.model_id IS NULL THEN 1 ELSE 0 END) AS unpricedRequests,
+      MAX(mph.model_id) AS pricingModelId
     FROM token_usage
+    LEFT JOIN sessions ON sessions.id = token_usage.session_id
     ${HISTORICAL_PRICING_JOIN}
-    WHERE token_usage.timestamp >= ? AND token_usage.timestamp < ?
-      AND (? IS NULL OR token_usage.agent = ?)
-    GROUP BY model, agent
+    WHERE token_usage.timestamp >= $start AND token_usage.timestamp < $end
+      ${TOKEN_USAGE_FILTERS_SQL}
+    GROUP BY COALESCE(token_usage.model, 'unknown'), token_usage.agent
     ORDER BY totalTokens DESC
   `);
 
@@ -1208,12 +1315,15 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       SUM(token_usage.cache_creation_tokens) AS cacheCreationTokens,
       SUM(token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens) AS totalTokens,
       COUNT(*) AS requestCount,
-      SUM(${HISTORICAL_ROW_COST_SQL}) AS estimatedCost
+      SUM(${HISTORICAL_ROW_COST_SQL}) AS estimatedCost,
+      SUM(CASE WHEN mph.model_id IS NULL THEN token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens ELSE 0 END) AS unpricedTokens,
+      SUM(CASE WHEN mph.model_id IS NULL THEN 1 ELSE 0 END) AS unpricedRequests
     FROM token_usage
+    LEFT JOIN sessions ON sessions.id = token_usage.session_id
     ${HISTORICAL_PRICING_JOIN}
-    WHERE token_usage.timestamp >= ? AND token_usage.timestamp < ?
-      AND (? IS NULL OR token_usage.agent = ?)
-    GROUP BY agent
+    WHERE token_usage.timestamp >= $start AND token_usage.timestamp < $end
+      ${TOKEN_USAGE_FILTERS_SQL}
+    GROUP BY token_usage.agent
     ORDER BY totalTokens DESC
   `);
 
@@ -1236,13 +1346,15 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       SUM(token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens) AS totalTokens,
       COUNT(*) AS requestCount,
       SUM(${HISTORICAL_ROW_COST_SQL}) AS estimatedCost,
+      SUM(CASE WHEN mph.model_id IS NULL THEN token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens ELSE 0 END) AS unpricedTokens,
+      SUM(CASE WHEN mph.model_id IS NULL THEN 1 ELSE 0 END) AS unpricedRequests,
       MIN(token_usage.timestamp) AS firstSeenAt,
       MAX(token_usage.timestamp) AS lastSeenAt
     FROM token_usage
     LEFT JOIN sessions ON sessions.id = token_usage.session_id
     ${HISTORICAL_PRICING_JOIN}
-    WHERE token_usage.timestamp >= ? AND token_usage.timestamp < ?
-      AND (? IS NULL OR token_usage.agent = ?)
+    WHERE token_usage.timestamp >= $start AND token_usage.timestamp < $end
+      ${TOKEN_USAGE_FILTERS_SQL}
     GROUP BY projectPath
     ORDER BY
       CASE WHEN projectPath = '${UNKNOWN_PROJECT_PATH}' THEN 1 ELSE 0 END ASC,
@@ -1254,43 +1366,64 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
   const topSessionStatsStmt = db.prepare(`
     SELECT
       token_usage.session_id AS sessionId,
-      COALESCE(NULLIF(sessions.latest_task, ''), NULLIF(sessions.title, '')) AS title,
-      token_usage.agent AS agent,
-      COALESCE(token_usage.model, 'unknown') AS model,
+      COALESCE(NULLIF(sessions.title, ''), NULLIF(sessions.latest_task, '')) AS title,
+      MIN(token_usage.agent) AS agent,
+      COALESCE(MAX(NULLIF(token_usage.model, '')), 'unknown') AS model,
       SUM(token_usage.input_tokens) AS inputTokens,
       SUM(token_usage.output_tokens) AS outputTokens,
       SUM(token_usage.cache_read_tokens) AS cacheReadTokens,
       SUM(token_usage.cache_creation_tokens) AS cacheCreationTokens,
       SUM(token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens) AS totalTokens,
       COUNT(*) AS requestCount,
-      SUM(${HISTORICAL_ROW_COST_SQL}) AS estimatedCost,
+      CASE WHEN COUNT(mph.model_id) = 0 THEN NULL ELSE SUM(${HISTORICAL_ROW_COST_SQL}) END AS estimatedCost,
       MIN(token_usage.timestamp) AS firstSeenAt,
       MAX(token_usage.timestamp) AS lastSeenAt
     FROM token_usage
     LEFT JOIN sessions ON sessions.id = token_usage.session_id
     ${HISTORICAL_PRICING_JOIN}
-    WHERE token_usage.timestamp >= ? AND token_usage.timestamp < ?
-      AND (? IS NULL OR token_usage.agent = ?)
-    GROUP BY token_usage.session_id, token_usage.agent, token_usage.model, sessions.latest_task, sessions.title
+    WHERE token_usage.timestamp >= $start AND token_usage.timestamp < $end
+      ${TOKEN_USAGE_FILTERS_SQL}
+    GROUP BY token_usage.session_id
     ORDER BY totalTokens DESC
-    LIMIT ?
+    LIMIT $limit
   `);
 
   const rankedSessionsStmt = db.prepare(`
     WITH usage AS (
-      SELECT session_id AS sessionId, MIN(agent) AS agent, COUNT(*) AS requestCount,
-             SUM(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens) AS totalTokens,
-             MAX(NULLIF(project_name, '${UNKNOWN_PROJECT_NAME}')) AS projectName
+      SELECT
+        token_usage.session_id AS sessionId,
+        MIN(token_usage.agent) AS agent,
+        COUNT(*) AS requestCount,
+        SUM(token_usage.input_tokens + token_usage.output_tokens + token_usage.cache_read_tokens + token_usage.cache_creation_tokens) AS totalTokens,
+        CASE WHEN COUNT(mph.model_id) = 0 THEN NULL ELSE SUM(${HISTORICAL_ROW_COST_SQL}) END AS estimatedCost,
+        SUM(CASE WHEN mph.model_id IS NULL THEN 1 ELSE 0 END) AS unpricedRequests,
+        MAX(NULLIF(token_usage.project_name, '${UNKNOWN_PROJECT_NAME}')) AS projectName
       FROM token_usage
-      WHERE timestamp >= $start AND timestamp < $end
-      GROUP BY session_id
+      LEFT JOIN sessions ON sessions.id = token_usage.session_id
+      ${HISTORICAL_PRICING_JOIN}
+      WHERE token_usage.timestamp >= $start AND token_usage.timestamp < $end
+        ${TOKEN_USAGE_FILTERS_SQL}
+      GROUP BY token_usage.session_id
     )
     SELECT usage.*, substr(COALESCE(NULLIF(sessions.title, ''), NULLIF(sessions.latest_task, '')), 1, 240) AS title,
            COALESCE(NULLIF(sessions.project_name, '${UNKNOWN_PROJECT_NAME}'), usage.projectName) AS resolvedProject,
            COUNT(*) OVER () AS sessionCount,
-           SUM(CASE WHEN $sort = 'requests' THEN requestCount ELSE totalTokens END) OVER () AS metricTotal
+           SUM(
+             CASE
+               WHEN $sort = 'requests' THEN requestCount
+               WHEN $sort = 'cost' THEN COALESCE(estimatedCost, 0)
+               ELSE totalTokens
+             END
+           ) OVER () AS metricTotal
     FROM usage LEFT JOIN sessions ON sessions.id = usage.sessionId
-    ORDER BY CASE WHEN $sort = 'requests' THEN requestCount ELSE totalTokens END DESC, usage.sessionId
+    ORDER BY
+      CASE
+        WHEN $sort = 'requests' THEN requestCount
+        WHEN $sort = 'cost' THEN COALESCE(estimatedCost, -1)
+        ELSE totalTokens
+      END DESC,
+      usage.totalTokens DESC,
+      usage.sessionId
     LIMIT ${SESSION_RANK_PAGE_SIZE} OFFSET $offset
   `);
   const analysisEventsStmt = db.prepare(`
@@ -1742,15 +1875,15 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
   function getTokenUsageDailyStats(
     startMs: number,
     endMs: number,
-    agent?: string,
+    agentOrFilters?: string | TokenStatsFilters,
   ): DailyTokenStats[] {
     assertOpen();
-    const rows = dailyStatsStmt.all(
-      startMs,
-      endMs,
-      agent ?? null,
-      agent ?? null,
-    ) as Array<{
+    const filterParams = normalizeTokenStatsFilters(agentOrFilters);
+    const rows = dailyStatsStmt.all({
+      $start: startMs,
+      $end: endMs,
+      ...filterParams,
+    }) as Array<{
       date: string;
       agent: string;
       inputTokens: number;
@@ -1777,15 +1910,15 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
   function getTokenUsageByModel(
     startMs: number,
     endMs: number,
-    agent?: string,
+    agentOrFilters?: string | TokenStatsFilters,
   ): ModelTokenStats[] {
     assertOpen();
-    const rows = modelStatsStmt.all(
-      startMs,
-      endMs,
-      agent ?? null,
-      agent ?? null,
-    ) as Array<{
+    const filterParams = normalizeTokenStatsFilters(agentOrFilters);
+    const rows = modelStatsStmt.all({
+      $start: startMs,
+      $end: endMs,
+      ...filterParams,
+    }) as Array<{
       model: string;
       agent: string;
       inputTokens: number;
@@ -1795,6 +1928,10 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       totalTokens: number;
       requestCount: number;
       estimatedCost: number | null;
+      pricedTokens: number;
+      unpricedTokens: number;
+      unpricedRequests: number;
+      pricingModelId: string | null;
     }>;
     return rows.map((row) => ({
       model: row.model,
@@ -1805,22 +1942,26 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       cacheCreationTokens: row.cacheCreationTokens,
       totalTokens: row.totalTokens,
       requestCount: row.requestCount,
-      estimatedCost: row.estimatedCost ?? 0,
+      ...(row.estimatedCost === null ? {} : { estimatedCost: row.estimatedCost }),
+      pricedTokens: row.pricedTokens,
+      unpricedTokens: row.unpricedTokens,
+      unpricedRequests: row.unpricedRequests,
+      pricingModelId: row.pricingModelId,
     }));
   }
 
   function getTokenUsageByAgent(
     startMs: number,
     endMs: number,
-    agent?: string,
+    agentOrFilters?: string | TokenStatsFilters,
   ): AgentTokenStats[] {
     assertOpen();
-    const rows = agentStatsStmt.all(
-      startMs,
-      endMs,
-      agent ?? null,
-      agent ?? null,
-    ) as Array<{
+    const filterParams = normalizeTokenStatsFilters(agentOrFilters);
+    const rows = agentStatsStmt.all({
+      $start: startMs,
+      $end: endMs,
+      ...filterParams,
+    }) as Array<{
       agent: string;
       inputTokens: number;
       outputTokens: number;
@@ -1829,6 +1970,8 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       totalTokens: number;
       requestCount: number;
       estimatedCost: number | null;
+      unpricedTokens: number;
+      unpricedRequests: number;
     }>;
     return rows.map((row) => ({
       agent: row.agent,
@@ -1839,21 +1982,23 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       totalTokens: row.totalTokens,
       requestCount: row.requestCount,
       estimatedCost: row.estimatedCost ?? 0,
+      unpricedTokens: row.unpricedTokens,
+      unpricedRequests: row.unpricedRequests,
     }));
   }
 
   function getTokenUsageByProject(
     startMs: number,
     endMs: number,
-    agent?: string,
+    agentOrFilters?: string | TokenStatsFilters,
   ): ProjectTokenStats[] {
     assertOpen();
-    const rows = projectStatsStmt.all(
-      startMs,
-      endMs,
-      agent ?? null,
-      agent ?? null,
-    ) as Array<{
+    const filterParams = normalizeTokenStatsFilters(agentOrFilters);
+    const rows = projectStatsStmt.all({
+      $start: startMs,
+      $end: endMs,
+      ...filterParams,
+    }) as Array<{
       projectPath: string;
       projectName: string;
       inputTokens: number;
@@ -1863,6 +2008,8 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       totalTokens: number;
       requestCount: number;
       estimatedCost: number | null;
+      unpricedTokens: number;
+      unpricedRequests: number;
       firstSeenAt: number;
       lastSeenAt: number;
     }>;
@@ -1876,6 +2023,8 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       totalTokens: row.totalTokens,
       requestCount: row.requestCount,
       estimatedCost: row.estimatedCost ?? 0,
+      unpricedTokens: row.unpricedTokens,
+      unpricedRequests: row.unpricedRequests,
       firstSeenAt: row.firstSeenAt,
       lastSeenAt: row.lastSeenAt,
     }));
@@ -1884,18 +2033,18 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
   function getTopTokenUsageSessions(
     startMs: number,
     endMs: number,
-    agent?: string,
+    agentOrFilters?: string | TokenStatsFilters,
     limit = 20,
   ): SessionTokenStats[] {
     assertOpen();
     const normalizedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
-    const rows = topSessionStatsStmt.all(
-      startMs,
-      endMs,
-      agent ?? null,
-      agent ?? null,
-      normalizedLimit,
-    ) as Array<{
+    const filterParams = normalizeTokenStatsFilters(agentOrFilters);
+    const rows = topSessionStatsStmt.all({
+      $start: startMs,
+      $end: endMs,
+      ...filterParams,
+      $limit: normalizedLimit,
+    }) as Array<{
       sessionId: string;
       title: string | null;
       agent: string;
@@ -1921,21 +2070,79 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
       cacheCreationTokens: row.cacheCreationTokens,
       totalTokens: row.totalTokens,
       requestCount: row.requestCount,
-      estimatedCost: row.estimatedCost ?? 0,
+      ...(row.estimatedCost === null ? {} : { estimatedCost: row.estimatedCost }),
       firstSeenAt: row.firstSeenAt,
       lastSeenAt: row.lastSeenAt,
     }));
   }
 
-  function getRankedUsageSessions(startMs: number, endMs: number, order: SessionRankOrder, page: number): SessionRankPage {
+  function getRankedUsageSessions(
+    startMs: number,
+    endMs: number,
+    order: SessionRankOrder,
+    page: number,
+    filters?: SessionRankFilters,
+  ): SessionRankPage {
     assertOpen();
-    const rows = rankedSessionsStmt.all({ $sort: order, $start: startMs, $end: endMs, $offset: page * SESSION_RANK_PAGE_SIZE }) as Array<
-      RankedUsageSession & { sessionCount: number; metricTotal: number; resolvedProject: string | null }
+    const filterParams = normalizeTokenStatsFilters(filters);
+    const rows = rankedSessionsStmt.all({
+      $sort: order,
+      $start: startMs,
+      $end: endMs,
+      ...filterParams,
+      $offset: page * SESSION_RANK_PAGE_SIZE,
+    }) as Array<
+      RankedUsageSession & {
+        sessionCount: number;
+        metricTotal: number;
+        resolvedProject: string | null;
+      }
     >;
     return {
-      count: rows[0]?.sessionCount ?? 0, metricTotal: rows[0]?.metricTotal ?? 0,
-      rows: rows.map(({ sessionId, agent, title, requestCount, totalTokens, resolvedProject }) =>
-        ({ sessionId, agent, title, requestCount, totalTokens, projectName: resolvedProject })),
+      count: rows[0]?.sessionCount ?? 0,
+      metricTotal: rows[0]?.metricTotal ?? 0,
+      rows: rows.map(
+        ({ sessionId, agent, title, requestCount, totalTokens, estimatedCost, unpricedRequests, resolvedProject }) => ({
+          sessionId,
+          agent,
+          title,
+          requestCount,
+          totalTokens,
+          estimatedCost: estimatedCost ?? null,
+          unpricedRequests: unpricedRequests ?? 0,
+          projectName: resolvedProject,
+        }),
+      ),
+    };
+  }
+
+  function getPersistedCoverageStats(): PersistedCoverageStats {
+    assertOpen();
+    const sessionRows = db
+      .prepare(`SELECT tool AS agent, COUNT(*) AS count, MAX(updated_at) AS lastUpdatedAt FROM sessions GROUP BY tool`)
+      .all() as Array<{ agent: string; count: number; lastUpdatedAt: number | null }>;
+    const tokenRows = db
+      .prepare(`SELECT agent, COUNT(*) AS rows, MAX(timestamp) AS lastTimestamp FROM token_usage GROUP BY agent`)
+      .all() as Array<{ agent: string; rows: number; lastTimestamp: number | null }>;
+    const magpie = db
+      .prepare(
+        `SELECT COUNT(*) AS rows, MAX(timestamp) AS lastTimestamp FROM token_usage WHERE source_kind = 'magpie-usage'`,
+      )
+      .get() as { rows: number; lastTimestamp: number | null } | undefined;
+
+    const sessionsByAgent: PersistedCoverageStats["sessionsByAgent"] = {};
+    for (const row of sessionRows) {
+      sessionsByAgent[row.agent] = { count: row.count, lastUpdatedAt: row.lastUpdatedAt };
+    }
+    const tokensByAgent: PersistedCoverageStats["tokensByAgent"] = {};
+    for (const row of tokenRows) {
+      tokensByAgent[row.agent] = { rows: row.rows, lastTimestamp: row.lastTimestamp };
+    }
+    return {
+      sessionsByAgent,
+      tokensByAgent,
+      magpieRows: magpie?.rows ?? 0,
+      magpieLastTimestamp: magpie?.lastTimestamp ?? null,
     };
   }
 
@@ -2765,6 +2972,7 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
     getTopTokenUsageSessions,
     getSessionTokenUsage,
     getRankedUsageSessions,
+    getPersistedCoverageStats,
     getSessionActivityAnalysis,
     getSessionExportBundle,
     getGlobalToolObservability,

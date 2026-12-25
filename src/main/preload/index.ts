@@ -1,7 +1,7 @@
 import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import type { ProjectDailyGitActivity, ProjectGitStatus } from "../../shared/gitContextTypes";
 import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
-import type { GlobalToolObservability, SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../../shared/sessionAnalysisTypes";
+import type { GlobalToolObservability, SessionActivityAnalysis, SessionRankFilters, SessionRankOrder, SessionRankPage } from "../../shared/sessionAnalysisTypes";
 import { contextBridge, ipcRenderer } from "electron";
 import type {
   AppSettings,
@@ -31,7 +31,7 @@ import type { SessionRecord, SessionJumpTarget } from "../../shared/sessionTypes
 import type { TraySessionSnapshot } from "../../shared/traySessions";
 import type { SessionCapabilityManifest, SessionActionType } from "../../shared/capabilityTypes";
 import type { AppUpdateState } from "../../shared/updateTypes";
-import type { UsageOverview, TokenStatsResult, ModelPricing, SessionStatsEntry } from "../../shared/usageTypes";
+import type { UsageOverview, TokenStatsFilters, TokenStatsResult, ModelPricing, SessionStatsEntry } from "../../shared/usageTypes";
 
 contextBridge.exposeInMainWorld("codepal", {
   getSessions() {
@@ -114,8 +114,8 @@ contextBridge.exposeInMainWorld("codepal", {
   getUsageOverview() {
     return ipcRenderer.invoke("codepal:get-usage-overview") as Promise<UsageOverview>;
   },
-  getTokenStats(startMs: number, endMs: number, agent?: string) {
-    return ipcRenderer.invoke("codepal:get-token-stats", startMs, endMs, agent) as Promise<TokenStatsResult>;
+  getTokenStats(startMs: number, endMs: number, agentOrFilters?: string | TokenStatsFilters) {
+    return ipcRenderer.invoke("codepal:get-token-stats", startMs, endMs, agentOrFilters) as Promise<TokenStatsResult>;
   },
   getTokenTrend(
     startMs: number,
@@ -250,8 +250,14 @@ contextBridge.exposeInMainWorld("codepal", {
       filters,
     ) as Promise<GlobalToolObservability>;
   },
-  getRankedUsageSessions(startMs: number, endMs: number, order: SessionRankOrder, page: number) {
-    return ipcRenderer.invoke("codepal:get-ranked-usage-sessions", startMs, endMs, order, page) as Promise<SessionRankPage>;
+  getRankedUsageSessions(
+    startMs: number,
+    endMs: number,
+    order: SessionRankOrder,
+    page: number,
+    filters?: SessionRankFilters,
+  ) {
+    return ipcRenderer.invoke("codepal:get-ranked-usage-sessions", startMs, endMs, order, page, filters) as Promise<SessionRankPage>;
   },
   getSessionTokenUsage(sessionId: string) {
     return ipcRenderer.invoke(

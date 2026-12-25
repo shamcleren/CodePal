@@ -130,6 +130,10 @@ export interface ModelTokenStats {
   totalTokens: number;
   requestCount: number;
   estimatedCost?: number;
+  pricedTokens?: number;
+  unpricedTokens?: number;
+  unpricedRequests?: number;
+  pricingModelId?: string | null;
 }
 
 export interface AgentTokenStats {
@@ -141,6 +145,8 @@ export interface AgentTokenStats {
   totalTokens: number;
   requestCount: number;
   estimatedCost?: number;
+  unpricedTokens?: number;
+  unpricedRequests?: number;
 }
 
 export interface ProjectTokenStats {
@@ -153,6 +159,8 @@ export interface ProjectTokenStats {
   totalTokens: number;
   requestCount: number;
   estimatedCost: number;
+  unpricedTokens?: number;
+  unpricedRequests?: number;
   firstSeenAt: number;
   lastSeenAt: number;
 }
@@ -220,6 +228,29 @@ export interface SessionStatsEntry {
   count: number;
 }
 
+export interface UnpricedModelSummary {
+  model: string;
+  agent: string;
+  tokens: number;
+  requests: number;
+}
+
+export interface PricingCoverageSummary {
+  totalTokens: number;
+  pricedTokens: number;
+  unpricedTokens: number;
+  unpricedRequests: number;
+  unpricedModels: UnpricedModelSummary[];
+}
+
+export interface TokenStatsFilters {
+  agent?: string;
+  projectPath?: string;
+  model?: string;
+  /** Optional model prefix/family filter (e.g. "gemini" or "claude" for Antigravity quota pool attribution). */
+  modelPool?: "gemini" | "claude-gpt";
+}
+
 export interface TokenStatsResult {
   daily: DailyTokenStats[];
   byProject?: ProjectTokenStats[];
@@ -228,6 +259,7 @@ export interface TokenStatsResult {
   topSessions: SessionTokenStats[];
   importStatus: UsageImportStatus;
   pricing: ModelPricing[];
+  pricingCoverage?: PricingCoverageSummary;
   pricingUpdatedAt?: string;
   pricingHistory?: import("./pricingManifest").ModelPricingHistoryEntry[];
   pricingChangeEvents?: import("./pricingHistory").PricingChangeEvent[];

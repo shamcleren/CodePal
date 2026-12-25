@@ -1,4 +1,11 @@
-export type SessionRankOrder = "tokens" | "requests";
+export type SessionRankOrder = "tokens" | "requests" | "cost";
+
+export type SessionRankFilters = {
+  agent?: string;
+  projectPath?: string;
+  model?: string;
+  modelPool?: "gemini" | "claude-gpt";
+};
 
 export type RankedUsageSession = {
   sessionId: string;
@@ -7,6 +14,8 @@ export type RankedUsageSession = {
   projectName: string | null;
   requestCount: number;
   totalTokens: number;
+  estimatedCost?: number | null;
+  unpricedRequests?: number;
 };
 
 export const SESSION_RANK_PAGE_SIZE = 12;

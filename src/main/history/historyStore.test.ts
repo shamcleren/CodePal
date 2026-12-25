@@ -1811,4 +1811,99 @@ describe("createHistoryStore", () => {
     expect(shortChineseHits).toHaveLength(1);
     expect(shortChineseHits[0].sessionId).toBe("s-sign");
   });
+
+  it("reports unpriced models without silent zeroing, supports filtered stats, cost ranking, and coverage stats", () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-history-unpriced-"));
+    const dbPath = path.join(tmpDir, "history.sqlite");
+    store = createHistoryStore({ dbPath });
+
+    store.upsertModelPricing({
+      modelId: "gemini-4-neon",
+      displayName: "Gemini 4 Neon",
+      inputPerMillion: "3",
+      outputPerMillion: "15",
+      cacheReadPerMillion: "0.15",
+      cacheCreationPerMillion: "0",
+    });
+    store.upsertModelPricingHistory({
+      modelId: "gemini-4-neon",
+      displayName: "Gemini 4 Neon",
+      effectiveFrom: 0,
+      inputPerMillion: "3",
+      outputPerMillion: "15",
+      cacheReadPerMillion: "0.15",
+      cacheCreationPerMillion: "0",
+      changeKind: "initial",
+      isCurrent: true,
+    });
+
+    store.writeTokenUsage({
+      sessionId: "antigravity:s-gem",
+      agent: "antigravity",
+      model: "gemini-4-neon",
+      timestamp: 10_000,
+      inputTokens: 1_000_000,
+      outputTokens: 100_000,
+      projectPath: "/repo/alpha",
+      projectName: "alpha",
+      sourceKey: "antigravity:r1",
+    });
+    store.writeTokenUsage({
+      sessionId: "antigravity:s-claude",
+      agent: "antigravity",
+      model: "claude-opus-4-8",
+      timestamp: 11_000,
+      inputTokens: 2_000_000,
+      outputTokens: 200_000,
+      projectPath: "/repo/beta",
+      projectName: "beta",
+      sourceKey: "antigravity:r2",
+    });
+    store.writeTokenUsage({
+      sessionId: "codex:s-unpriced",
+      agent: "codex",
+      model: "mystery-future-model",
+      timestamp: 12_000,
+      inputTokens: 500_000,
+      outputTokens: 50_000,
+      projectPath: "/repo/alpha",
+      projectName: "alpha",
+      sourceKey: "codex:r3",
+    });
+
+    const allModels = store.getTokenUsageByModel(0, 20_000);
+    const unpricedRow = allModels.find((m) => m.model === "mystery-future-model");
+    expect(unpricedRow).toBeDefined();
+    expect(unpricedRow?.estimatedCost).toBeUndefined();
+    expect(unpricedRow?.unpricedTokens).toBe(550_000);
+    expect(unpricedRow?.unpricedRequests).toBe(1);
+
+    // Filter by projectPath
+    const alphaModels = store.getTokenUsageByModel(0, 20_000, { projectPath: "/repo/alpha" });
+    expect(alphaModels.map((m) => m.model).sort()).toEqual(["gemini-4-neon", "mystery-future-model"]);
+
+    // Filter by Antigravity modelPool ("gemini" vs "claude-gpt")
+    const geminiPool = store.getTokenUsageByProject(0, 20_000, {
+      agent: "antigravity",
+      modelPool: "gemini",
+    });
+    expect(geminiPool.map((p) => p.projectName)).toEqual(["alpha"]);
+
+    const claudePool = store.getTokenUsageByProject(0, 20_000, {
+      agent: "antigravity",
+      modelPool: "claude-gpt",
+    });
+    expect(claudePool.map((p) => p.projectName)).toEqual(["beta"]);
+
+    // Rank sessions by cost with agent filter
+    const rankedCost = store.getRankedUsageSessions(0, 20_000, "cost", 0, { agent: "antigravity" });
+    expect(rankedCost.count).toBe(2);
+    expect(rankedCost.rows[0].sessionId).toBe("antigravity:s-claude");
+    expect(rankedCost.rows[0].estimatedCost).toBeGreaterThan(rankedCost.rows[1].estimatedCost ?? 0);
+
+    // Persisted coverage stats
+    const coverage = store.getPersistedCoverageStats();
+    expect(coverage.tokensByAgent.antigravity?.rows).toBe(2);
+    expect(coverage.tokensByAgent.codex?.rows).toBe(1);
+  });
 });

@@ -77,7 +77,10 @@ export function resolveModelPricing(
       .filter((price) => {
         const modelId = normalizedModelText(price.modelId);
         const displayName = normalizedModelText(price.displayName);
-        return candidate.normalized.includes(modelId) || candidate.normalized.includes(displayName);
+        return (
+          isSafeContainedModelMatch(candidate.normalized, modelId) ||
+          isSafeContainedModelMatch(candidate.normalized, displayName)
+        );
       })
       .sort((a, b) => b.modelId.length - a.modelId.length)[0];
     if (containedMatch) {
@@ -160,11 +163,56 @@ function normalizedModelText(value: string): string {
     .replace(/^-|-$/g, "");
 }
 
-function canonicalModelKey(value: string): string | undefined {
+const DISTINCT_VARIANT_TOKENS = new Set([
+  "mini",
+  "nano",
+  "spark",
+  "lite",
+  "pro",
+  "flash",
+  "ultra",
+  "max",
+  "highspeed",
+  "codex",
+  "astra",
+  "sol",
+  "terra",
+  "luna",
+]);
+
+/**
+ * Prevents substring false positives such as matching `claude-opus-5-6` to `claude-opus-5`,
+ * `gpt-5-4` to `gpt-5`, or `gpt-5-3-codex-spark` to `gpt-5-3-codex`.
+ */
+function isSafeContainedModelMatch(candidate: string, needle: string): boolean {
+  if (!needle || needle.length < 3) return false;
+  let from = 0;
+  while (from <= candidate.length - needle.length) {
+    const idx = candidate.indexOf(needle, from);
+    if (idx === -1) return false;
+    const beforeOk = idx === 0 || candidate[idx - 1] === "-";
+    const end = idx + needle.length;
+    const afterChar = candidate[end];
+    if (beforeOk && (afterChar === undefined || afterChar === "-")) {
+      if (afterChar === undefined) return true;
+      const tail = candidate.slice(end + 1);
+      const nextToken = tail.split("-", 1)[0] ?? "";
+      // Reject version continuations (e.g. `-6` after `claude-opus-5`) and distinct tier variants.
+      const isMinorVersion = /^\d{1,2}$/.test(nextToken);
+      if (!isMinorVersion && !DISTINCT_VARIANT_TOKENS.has(nextToken)) {
+        return true;
+      }
+    }
+    from = idx + 1;
+  }
+  return false;
+}
+
+export function canonicalModelKey(value: string): string | undefined {
   const normalized = normalizedModelText(value);
   const fastSuffix = /(?:^|-)fast(?:-|$)/.test(normalized) ? "-fast" : "";
 
-  const claudeFamily = normalized.match(/(?:^|-)(?:claude-)?(opus|sonnet|haiku)-(\d+)(?:-(\d+))?/);
+  const claudeFamily = normalized.match(/(?:^|-)(?:claude-)?(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?/);
   if (claudeFamily) {
     const [, family, major, rawMinor] = claudeFamily;
     const minor = rawMinor && rawMinor.length <= 2 ? `-${rawMinor}` : "";
@@ -175,6 +223,39 @@ function canonicalModelKey(value: string): string | undefined {
   if (claudeLegacy) {
     const [, major, minor, family] = claudeLegacy;
     return `claude-${family}-${major}-${minor}${fastSuffix}`;
+  }
+
+  // Gemini 4 elemental models (e.g. `gemini-4-neon`, `gemini-helium-tiered-xhigh`, `gemini-4-neon-t`, `orchestrator-neon`)
+  const geminiElement = normalized.match(
+    /(?:^|-)(?:gemini-(?:4-)?|orchestrator-)(carbon|argon|neon|hydrogen|helium)(?:-|$)/,
+  );
+  if (geminiElement) {
+    return `gemini-4-${geminiElement[1]}`;
+  }
+
+  // Gemini numbered models (e.g. `gemini-3-8-flash`, `gemini-3-5-flash-lite`, `gemini-3-1-pro-preview`)
+  const geminiVersioned = normalized.match(
+    /(?:^|-)gemini-(\d+)(?:-(\d+))?-(pro|flash)(?:-(lite))?(?:-(preview))?(?:-|$)/,
+  );
+  if (geminiVersioned) {
+    const [, major, minor, tier, lite, preview] = geminiVersioned;
+    return `gemini-${major}${minor ? `-${minor}` : ""}-${tier}${lite ? "-lite" : ""}${preview ? "-preview" : ""}`;
+  }
+
+  // GPT / Codex families with explicit variant token (e.g. `codex/gpt-6.3-astra`, `gpt-5.4-mini`)
+  const gptNamed = normalized.match(
+    /(?:^|-)gpt-(\d+)(?:-(\d+))?-(astra|sol|terra|luna|mini|nano|codex)(?:-(spark))?(?:-|$)/,
+  );
+  if (gptNamed) {
+    const [, major, minor, variant, spark] = gptNamed;
+    return `gpt-${major}${minor ? `-${minor}` : ""}-${variant}${spark ? "-spark" : ""}`;
+  }
+
+  // Grok models (e.g. `cursor/grok-4.7@500k`, `cursor-grok-4.6-xhigh-fast`)
+  const grok = normalized.match(/(?:^|-)grok-(\d+)(?:-(\d+))?(?:-|$)/);
+  if (grok) {
+    const [, major, minor] = grok;
+    return `grok-${major}${minor ? `-${minor}` : ""}`;
   }
 
   return undefined;

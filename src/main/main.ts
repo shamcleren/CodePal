@@ -71,6 +71,7 @@ import {
   queueAcceptedSessionEventWrite,
   registerHistoryIpcHandlers,
 } from "./history/historyRuntime";
+import { summarizePricingCoverage } from "./history/historyStore";
 import { runUsageBackfillAsync } from "./history/usageBackfill";
 import {
   antigravityDataRoots,
@@ -469,42 +470,52 @@ function wireActionResponseIpc(
   ipcMain.handle("codepal:get-usage-overview", () => {
     return usageOverviewForRenderer(currentHistoryStore);
   });
-  ipcMain.handle("codepal:get-token-stats", (_event, startMs: number, endMs: number, agent?: string) => {
-    if (!currentHistoryStore) {
+  ipcMain.handle(
+    "codepal:get-token-stats",
+    (
+      _event,
+      startMs: number,
+      endMs: number,
+      agentOrFilters?: string | import("../shared/usageTypes").TokenStatsFilters,
+    ) => {
+      if (!currentHistoryStore) {
+        return {
+          daily: [],
+          byProject: [],
+          byModel: [],
+          byAgent: [],
+          topSessions: [],
+          importStatus: {
+            completedAt: null,
+            claudeRowsImported: 0,
+            codexRowsImported: 0,
+            antigravityRowsImported: 0,
+            lastError: null,
+          },
+          pricing: [],
+        };
+      }
+      const pricingHistory = currentHistoryStore.getModelPricingHistory();
+      const pricingUpdatedAt = formatPricingUpdatedAt(
+        currentHistoryStore.getPricingManifestUpdatedAt(),
+        pricingHistory,
+      );
+      const byModel = currentHistoryStore.getTokenUsageByModel(startMs, endMs, agentOrFilters);
       return {
-        daily: [],
-        byProject: [],
-        byModel: [],
-        byAgent: [],
-        topSessions: [],
-        importStatus: {
-          completedAt: null,
-          claudeRowsImported: 0,
-          codexRowsImported: 0,
-          antigravityRowsImported: 0,
-          lastError: null,
-        },
-        pricing: [],
+        daily: currentHistoryStore.getTokenUsageDailyStats(startMs, endMs, agentOrFilters),
+        byProject: currentHistoryStore.getTokenUsageByProject(startMs, endMs, agentOrFilters),
+        byModel,
+        byAgent: currentHistoryStore.getTokenUsageByAgent(startMs, endMs, agentOrFilters),
+        topSessions: currentHistoryStore.getTopTokenUsageSessions(startMs, endMs, agentOrFilters, 10),
+        importStatus: currentHistoryStore.getUsageImportStatus(),
+        pricing: currentHistoryStore.getModelPricing(),
+        pricingCoverage: summarizePricingCoverage(byModel),
+        pricingUpdatedAt,
+        pricingHistory,
+        pricingChangeEvents: currentHistoryStore.getPricingChangeEvents(startMs, endMs),
       };
-    }
-    const pricingHistory = currentHistoryStore.getModelPricingHistory();
-    const pricingUpdatedAt = formatPricingUpdatedAt(
-      currentHistoryStore.getPricingManifestUpdatedAt(),
-      pricingHistory,
-    );
-    return {
-      daily: currentHistoryStore.getTokenUsageDailyStats(startMs, endMs, agent),
-      byProject: currentHistoryStore.getTokenUsageByProject(startMs, endMs, agent),
-      byModel: currentHistoryStore.getTokenUsageByModel(startMs, endMs, agent),
-      byAgent: currentHistoryStore.getTokenUsageByAgent(startMs, endMs, agent),
-      topSessions: currentHistoryStore.getTopTokenUsageSessions(startMs, endMs, agent, 10),
-      importStatus: currentHistoryStore.getUsageImportStatus(),
-      pricing: currentHistoryStore.getModelPricing(),
-      pricingUpdatedAt,
-      pricingHistory,
-      pricingChangeEvents: currentHistoryStore.getPricingChangeEvents(startMs, endMs),
-    };
-  });
+    },
+  );
   ipcMain.handle(
     "codepal:get-token-trend",
     (
@@ -536,11 +547,34 @@ function wireActionResponseIpc(
     const liveItems = sessionStore.getSession(id)?.activityItems;
     return currentHistoryStore?.getSessionActivityAnalysis(id, liveItems) ?? analyzeSessionActivity([], liveItems);
   });
-  ipcMain.handle("codepal:get-ranked-usage-sessions", (_event, startMs: number, endMs: number, order: unknown, page: number) => {
-    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !Number.isSafeInteger(page) || page < 0 ||
-        (order !== "tokens" && order !== "requests")) throw new Error("Invalid session ranking query");
-    return currentHistoryStore?.getRankedUsageSessions(startMs, endMs, order, page) ?? { rows: [], count: 0, metricTotal: 0 };
-  });
+  ipcMain.handle(
+    "codepal:get-ranked-usage-sessions",
+    (
+      _event,
+      startMs: number,
+      endMs: number,
+      order: unknown,
+      page: number,
+      filters?: import("../shared/sessionAnalysisTypes").SessionRankFilters,
+    ) => {
+      if (
+        !Number.isFinite(startMs) ||
+        !Number.isFinite(endMs) ||
+        !Number.isSafeInteger(page) ||
+        page < 0 ||
+        (order !== "tokens" && order !== "requests" && order !== "cost")
+      ) {
+        throw new Error("Invalid session ranking query");
+      }
+      return (
+        currentHistoryStore?.getRankedUsageSessions(startMs, endMs, order, page, filters) ?? {
+          rows: [],
+          count: 0,
+          metricTotal: 0,
+        }
+      );
+    },
+  );
   ipcMain.handle("codepal:get-session-token-usage", (_event, sessionId: unknown) => {
     if (typeof sessionId !== "string" || !sessionId) {
       return { persisted: [], pricing: [] };
@@ -569,7 +603,8 @@ function wireActionResponseIpc(
   });
   ipcMain.handle("codepal:get-environment-audit", () => {
     const auditHomeDir = process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home");
-    return auditAgentEnvironment({ homeDir: auditHomeDir });
+    const persisted = currentHistoryStore ? currentHistoryStore.getPersistedCoverageStats() : undefined;
+    return auditAgentEnvironment({ homeDir: auditHomeDir, persisted });
   });
   ipcMain.handle("codepal:get-otlp-status", () => {
     const cfg = settingsService.getSettings().otlpReceiver;
@@ -1004,6 +1039,7 @@ function revealMainWindow(win: BrowserWindow) {
   if (!win.isVisible()) {
     win.show();
   }
+  flushMainWindowPendingSync(win);
   if (process.platform === "darwin" && !silentE2E) {
     app.focus({ steal: true });
   }
@@ -1055,7 +1091,7 @@ function showMainWorkspaceWindow(target?: MainWindowOpenTarget): BrowserWindow {
     trayPopoverWindow.hide();
   }
   const next = getOrCreateMainWindow({ showOnReady: true });
-  if (mainWindowReady || next.isVisible()) {
+  if (mainWindowReady || next.isVisible() || !next.webContents.isLoading()) {
     revealMainWindow(next);
   } else {
     pendingMainWindowShow = !silentE2E;
@@ -1680,6 +1716,15 @@ void runHookCli(process.argv, process.stdin, process.stdout, process.stderr, pro
                 otlpExporter?.notifySessionUpdated(entry.sessionId);
               } catch (error) {
                 console.error("[CodePal] Failed to persist token usage:", (error as Error).message);
+              }
+            }
+          : undefined,
+        writeUsageSessionSummary: historyStore
+          ? (summary) => {
+              try {
+                historyStore!.writeUsageSessionSummary(summary);
+              } catch (error) {
+                console.error("[CodePal] Failed to persist usage session summary:", (error as Error).message);
               }
             }
           : undefined,

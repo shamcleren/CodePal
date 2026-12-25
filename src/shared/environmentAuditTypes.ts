@@ -34,6 +34,29 @@ export type AgentCapabilityMatrixRow = {
   mechanism: string;
 };
 
+export type DataSourceHost = "global" | "orca" | "env" | "magpie" | "otlp" | "custom";
+
+export type DataSourceSyncMode = "hook" | "watcher" | "backfill" | "hybrid" | "otlp";
+
+export type DataSourceCoverageEntry = {
+  id: string;
+  agentId: string;
+  label: string;
+  host: DataSourceHost;
+  hostLabel: string;
+  displayPath: string;
+  exists: boolean;
+  directoryCount: number;
+  conversationFileCount: number;
+  transcriptFileCount: number;
+  syncMode: DataSourceSyncMode;
+  hookStatus: "active" | "overridden" | "missing" | "not_applicable";
+  syncedSessionCount?: number;
+  syncedTokenRows?: number;
+  lastSyncedAt?: number | null;
+  note?: string;
+};
+
 export type EnvironmentAuditReport = {
   generatedAt: number;
   agents: AgentEnvironmentSummary[];
@@ -42,4 +65,5 @@ export type EnvironmentAuditReport = {
   duplicateMcpServers: number;
   highOverheadAgents: string[];
   capabilityMatrix: AgentCapabilityMatrixRow[];
+  dataSources?: DataSourceCoverageEntry[];
 };

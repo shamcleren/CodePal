@@ -156,15 +156,14 @@ test("Mission Control & Observability flows: Command Palette FTS5, Environment A
     await expect(liveRowBtn).toHaveAttribute("aria-expanded", "true");
     if (originalSize) await page.setViewportSize(originalSize);
 
-    // 3. Analytics -> Global Tool & MCP Observability panel
+    // 3. Analytics -> Slim pure-dashboard overview & data-source audit link (no cluttered pricing/global-tool panels)
     const nav = page.getByRole("navigation", { name: /Workspace navigation|工作台导航/ });
     await nav.getByRole("button", { name: /Analytics|分析/ }).click();
-    await expect(page.getByText(/Global Tool & MCP Observability|全局工具与 MCP 可观测/)).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.getByText("mcp__github__list_prs")).toBeVisible();
+    await expect(page.locator(".analytics-overview")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Global Tool & MCP Observability|全局工具与 MCP 可观测/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Audit data sources|查看数据源审计/ })).toBeVisible();
 
-    // 4. Settings -> Integrations -> Read-only Agent Environment & MCP Auditor (no secret leak!)
+    // 4. Settings -> Integrations -> Auto-discovery & Data Source Coverage + Read-only MCP Auditor (no secret leak!)
     await page.getByRole("button", { name: /Open settings|打开设置/i }).click();
     const drawer = page.locator(".app-settings-drawer");
     await expect(drawer).toBeVisible();
@@ -172,6 +171,7 @@ test("Mission Control & Observability flows: Command Palette FTS5, Environment A
     await expect(drawer.getByText(/Agent Environment & MCP Audit|Agent 环境与 MCP 只读审计/)).toBeVisible({
       timeout: 10_000,
     });
+    await expect(drawer.getByText(/Data Sources & Coverage Verification|数据源与覆盖自证/)).toBeVisible();
     await expect(drawer.getByText("github", { exact: true })).toBeVisible();
     const drawerText = await drawer.innerText();
     expect(drawerText).not.toContain("ghp_never_expose_me");

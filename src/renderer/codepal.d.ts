@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { EnvironmentAuditReport } from "../shared/environmentAuditTypes";
-import type { GlobalToolObservability, SessionActivityAnalysis, SessionRankOrder, SessionRankPage } from "../shared/sessionAnalysisTypes";
+import type { GlobalToolObservability, SessionActivityAnalysis, SessionRankFilters, SessionRankOrder, SessionRankPage } from "../shared/sessionAnalysisTypes";
 import type { ProjectDailyGitActivity, ProjectGitStatus } from "../shared/gitContextTypes";
 import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../shared/accountQuotaTypes";
 import type {
@@ -32,7 +32,7 @@ import type { SessionJumpTarget, SessionRecord } from "../shared/sessionTypes";
 import type { TraySessionSnapshot } from "../shared/traySessions";
 import type { SessionActionType, SessionCapabilityManifest } from "../shared/capabilityTypes";
 import type { AppUpdateState } from "../shared/updateTypes";
-import type { UsageOverview, TokenStatsResult, ModelPricing, SessionStatsEntry, SessionTokenUsageResult } from "../shared/usageTypes";
+import type { UsageOverview, TokenStatsFilters, TokenStatsResult, ModelPricing, SessionStatsEntry, SessionTokenUsageResult } from "../shared/usageTypes";
 
 export type CodePalApi = {
   getSessions: () => Promise<SessionRecord[]>;
@@ -58,7 +58,7 @@ export type CodePalApi = {
   openCursorUsageDashboard: () => Promise<void>;
   openAntigravityCliDocs: () => Promise<void>;
   getUsageOverview: () => Promise<UsageOverview>;
-  getTokenStats: (startMs: number, endMs: number, agent?: string) => Promise<TokenStatsResult>;
+  getTokenStats: (startMs: number, endMs: number, agentOrFilters?: string | TokenStatsFilters) => Promise<TokenStatsResult>;
   getTokenTrend: (
     startMs: number,
     endMs: number,
@@ -107,7 +107,13 @@ export type CodePalApi = {
     endMs: number,
     filters?: { agent?: string; projectPath?: string },
   ) => Promise<GlobalToolObservability>;
-  getRankedUsageSessions: (startMs: number, endMs: number, order: SessionRankOrder, page: number) => Promise<SessionRankPage>;
+  getRankedUsageSessions: (
+    startMs: number,
+    endMs: number,
+    order: SessionRankOrder,
+    page: number,
+    filters?: SessionRankFilters,
+  ) => Promise<SessionRankPage>;
   getSessionTokenUsage: (sessionId: string) => Promise<SessionTokenUsageResult>;
   clearHistoryStore: () => Promise<HistoryDiagnostics>;
   searchSessionMemory?: (query: string, limit?: number) => Promise<SessionMemorySearchHit[]>;

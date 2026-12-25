@@ -55,4 +55,8 @@ confirmed the listed Astra prices. The current table features GPT-6.2 Astra and 
 models in the Sol, Terra, Luna, Fable, Opus, Sonnet and Haiku families. Earlier versions
 retain their listed rates for cost estimates.
 
+On 2026-12-25, added verified short-context standard API rates for GPT-6.3 Astra ($8/$40/$0.40/$10),
+Claude Opus 5.6 ($4/$20/$0.20/$5), Gemini 4 Helium ($1.50/$7.50/$0.075/$0), and xAI Grok 4.7 / 4.6
+($2/$6/$0.50/$0, <200k tier).
+
 Displayed costs estimate API-equivalent usage; they are not subscription invoices.

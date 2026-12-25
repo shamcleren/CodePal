@@ -8,6 +8,11 @@ import type {
   EnvironmentAuditReport,
   McpTransport,
 } from "../../shared/environmentAuditTypes";
+import {
+  buildDataSourceCoverage,
+  discoverAntigravityRoots,
+  type PersistedCoverageStats,
+} from "../sources/dataSourceRegistry";
 
 export const HIGH_MCP_OVERHEAD_THRESHOLD = 8;
 
@@ -335,9 +340,14 @@ function collectExistingPaths(paths: string[], homeDir: string): string[] {
 
 export function auditAgentEnvironment(options?: {
   homeDir?: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  persisted?: PersistedCoverageStats;
   now?: () => number;
 }): EnvironmentAuditReport {
   const homeDir = options?.homeDir ?? os.homedir();
+  const env = options?.env ?? process.env;
+  const platform = options?.platform ?? process.platform;
   const now = options?.now ?? (() => Date.now());
 
   const mcpByAgent = new Map<string, RawMcpEntry[]>();
@@ -375,10 +385,12 @@ export function auditAgentEnvironment(options?: {
   }
   mcpByAgent.set("codex", codexMcps);
 
-  // 4. Antigravity
+  // 4. Antigravity (global + Orca isolated roots)
   const antigravityDir = path.join(homeDir, ".gemini", "antigravity");
+  const antigravityCliDir = path.join(homeDir, ".gemini", "antigravity-cli");
   const antigravityMcp = path.join(antigravityDir, "mcp_config.json");
   const antigravityMcps = extractMcpMapFromJson(antigravityMcp, homeDir, ["mcpServers"]);
+  const discoveredAgyRoots = discoverAntigravityRoots({ homeDir, env, platform });
   mcpByAgent.set("antigravity", antigravityMcps);
 
   // 5. CodeBuddy
@@ -445,7 +457,11 @@ export function auditAgentEnvironment(options?: {
     {
       agentId: "antigravity",
       label: "Antigravity",
-      detectPaths: [antigravityDir],
+      detectPaths: [
+        antigravityDir,
+        antigravityCliDir,
+        ...discoveredAgyRoots.filter((r) => r.host !== "global").map((r) => r.path),
+      ],
       instructionPaths: [path.join(homeDir, ".gemini", "GEMINI.md")],
       supportsHooks: false,
     },
@@ -531,6 +547,13 @@ export function auditAgentEnvironment(options?: {
     (a, b) => b.agents.length - a.agents.length || a.name.localeCompare(b.name),
   );
 
+  const dataSources = buildDataSourceCoverage({
+    homeDir,
+    env,
+    platform,
+    persisted: options?.persisted,
+  });
+
   return {
     generatedAt: now(),
     agents,
@@ -541,5 +564,6 @@ export function auditAgentEnvironment(options?: {
       .filter((agent) => agent.highMcpOverhead)
       .map((agent) => agent.agentId),
     capabilityMatrix: [...AGENT_CAPABILITY_MATRIX],
+    dataSources,
   };
 }

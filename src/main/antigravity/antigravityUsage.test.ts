@@ -110,6 +110,9 @@ describe("antigravityUsage", () => {
 
   it("derives a priced model id from the display name when the response model is missing", () => {
     expect(antigravityModelId(undefined, "Gemini 4 Neon (High)")).toBe("gemini-4-neon");
+    expect(antigravityModelId(undefined, "Gemini Neon (High)")).toBe("gemini-4-neon");
+    expect(antigravityModelId(undefined, "Gemini Helium (High)")).toBe("gemini-4-helium");
+    expect(antigravityModelId(undefined, "Orchestrator (Neon)")).toBe("gemini-4-neon");
     expect(antigravityModelId("claude-opus-5-5-high", "Claude Opus 5.5 (Thinking)")).toBe("claude-opus-5-5-high");
     expect(antigravityModelId(undefined, undefined)).toBeUndefined();
   });

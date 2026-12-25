@@ -24,8 +24,10 @@ describe("sessionWatchersBootstrap", () => {
 
     const codexWatcher = createWatcherStub();
     const claudeWatcher = createWatcherStub();
+    const cursorWatcher = createWatcherStub();
     const codeBuddyWatcher = createWatcherStub();
     const jetbrainsWatcher = createWatcherStub();
+    const antigravityWatcher = createWatcherStub();
 
     const codexEvent: SessionEvent = {
       sessionId: "codex-1",
@@ -96,6 +98,8 @@ describe("sessionWatchersBootstrap", () => {
         return jetbrainsWatcher;
       },
     );
+    const antigravityFactory = vi.fn(() => antigravityWatcher);
+    const cursorFactory = vi.fn(() => cursorWatcher);
 
     const { resolveJetBrainsLogRoot, startSessionWatchers } = await import(
       "./sessionWatchersBootstrap"
@@ -118,8 +122,10 @@ describe("sessionWatchersBootstrap", () => {
       onSessionEventAccepted,
       createCodexSessionWatcher: codexFactory,
       createClaudeSessionWatcher: claudeFactory,
+      createCursorSessionWatcher: cursorFactory,
       createCodeBuddySessionWatcher: codeBuddyFactory,
       createJetBrainsSessionWatcher: jetbrainsFactory,
+      createAntigravitySessionWatcher: antigravityFactory,
     });
 
     expect(codexFactory).toHaveBeenCalledWith(
@@ -149,12 +155,16 @@ describe("sessionWatchersBootstrap", () => {
 
     expect(codexWatcher.pollOnce).toHaveBeenCalledTimes(1);
     expect(claudeWatcher.pollOnce).toHaveBeenCalledTimes(1);
+    expect(cursorWatcher.pollOnce).toHaveBeenCalledTimes(1);
     expect(codeBuddyWatcher.pollOnce).toHaveBeenCalledTimes(1);
     expect(jetbrainsWatcher.pollOnce).toHaveBeenCalledTimes(1);
+    expect(antigravityWatcher.pollOnce).toHaveBeenCalledTimes(1);
     expect(codexWatcher.start).toHaveBeenCalledTimes(1);
     expect(claudeWatcher.start).toHaveBeenCalledTimes(1);
+    expect(cursorWatcher.start).toHaveBeenCalledTimes(1);
     expect(codeBuddyWatcher.start).toHaveBeenCalledTimes(1);
     expect(jetbrainsWatcher.start).toHaveBeenCalledTimes(1);
+    expect(antigravityWatcher.start).toHaveBeenCalledTimes(1);
 
     expect(applyEvent).toHaveBeenCalledWith(codexEvent);
     expect(applyEvent).toHaveBeenCalledWith(claudeEvent);
@@ -176,8 +186,10 @@ describe("sessionWatchersBootstrap", () => {
 
     expect(codexWatcher.stop).toHaveBeenCalledTimes(1);
     expect(claudeWatcher.stop).toHaveBeenCalledTimes(1);
+    expect(cursorWatcher.stop).toHaveBeenCalledTimes(1);
     expect(codeBuddyWatcher.stop).toHaveBeenCalledTimes(1);
     expect(jetbrainsWatcher.stop).toHaveBeenCalledTimes(1);
+    expect(antigravityWatcher.stop).toHaveBeenCalledTimes(1);
   });
 
   it("does not start the jetbrains watcher on non-darwin without an explicit override", async () => {
@@ -199,8 +211,10 @@ describe("sessionWatchersBootstrap", () => {
       broadcastUsageOverview: vi.fn(),
       createCodexSessionWatcher: vi.fn(() => codexWatcher),
       createClaudeSessionWatcher: vi.fn(() => claudeWatcher),
+      createCursorSessionWatcher: vi.fn(() => createWatcherStub()),
       createCodeBuddySessionWatcher: vi.fn(() => codeBuddyWatcher),
       createJetBrainsSessionWatcher: jetbrainsFactory,
+      createAntigravitySessionWatcher: vi.fn(() => createWatcherStub()),
     });
 
     expect(jetbrainsFactory).not.toHaveBeenCalled();
@@ -255,8 +269,10 @@ describe("sessionWatchersBootstrap", () => {
       broadcastUsageOverview: vi.fn(),
       createCodexSessionWatcher: vi.fn(() => createWatcherStub()),
       createClaudeSessionWatcher: vi.fn(() => createWatcherStub()),
+      createCursorSessionWatcher: vi.fn(() => createWatcherStub()),
       createCodeBuddySessionWatcher: vi.fn(() => createWatcherStub()),
       createJetBrainsSessionWatcher: jetbrainsFactory,
+      createAntigravitySessionWatcher: vi.fn(() => createWatcherStub()),
     });
 
     expect(jetbrainsFactory).toHaveBeenCalledWith(
@@ -295,8 +311,10 @@ describe("sessionWatchersBootstrap", () => {
       broadcastUsageOverview: vi.fn(),
       createCodexSessionWatcher: vi.fn(() => codexWatcher),
       createClaudeSessionWatcher: vi.fn(() => claudeWatcher),
+      createCursorSessionWatcher: vi.fn(() => createWatcherStub()),
       createCodeBuddySessionWatcher: vi.fn(() => codeBuddyWatcher),
       createJetBrainsSessionWatcher: vi.fn(() => jetbrainsWatcher),
+      createAntigravitySessionWatcher: vi.fn(() => createWatcherStub()),
     });
 
     await Promise.resolve();

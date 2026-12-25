@@ -2836,6 +2836,32 @@ body {
   font-size: 11px;
 }
 
+.analytics-overview__notice--warn {
+  color: var(--waiting);
+  font-weight: 500;
+}
+
+.analytics-page__unpriced {
+  color: var(--analytics-muted-text);
+  font-style: italic;
+}
+
+.analytics-page__coverage-link {
+  margin-inline-start: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.analytics-page__coverage-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
 .analytics-overview__meter {
   height: 6px;
   margin-top: 4px;
