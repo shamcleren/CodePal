@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CodePal for macOS · Your coding agents in one place</title>
-  <meta name="description" content="Track coding sessions, spot failed runs, watch subscription quotas and review Git activity in one local-first macOS app.">
+  <title>CodePal for macOS · Track coding agent spend and progress</title>
+  <meta name="description" content="Track coding agents on your Mac. Compare costs, lead times and decisions across Orca projects. Ask your agent through five read-only MCP tools.">
   <meta name="theme-color" content="#0c1016">
   <meta property="og:title" content="CodePal for macOS">
-  <meta property="og:description" content="See which coding agents need you. Track sessions, quotas and costs from your Mac.">
-  <meta property="og:image" content="https://shamcleren.github.io/CodePal/assets/codepal-demo-frame.png">
+  <meta property="og:description" content="See where coding agents spend time and tokens, what they finish and which decisions need you.">
+  <meta property="og:image" content="https://shamcleren.github.io/CodePal/assets/owner-dashboard.png">
   <link rel="icon" href="./assets/icon.png">
   <link rel="stylesheet" href="./product.css">
   <script src="./product.js" defer></script>
@@ -17,6 +17,7 @@
   <header class="site-header wrap">
     <a class="brand" href="./"><img src="./assets/icon.png" alt="" width="44" height="44">CodePal</a>
     <nav aria-label="CodePal">
+      <a href="#mcp">MCP</a>
       <a href="#privacy" data-zh="隐私">Privacy</a>
       <a href="https://github.com/shamcleren/CodePal" class="github">GitHub <span aria-hidden="true">↗</span></a>
       <a href="?lang=zh" id="language" lang="zh-CN">简体中文</a>
@@ -29,8 +30,8 @@
           <svg viewBox="0 0 24 20" width="24" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M0 10h6l3-8 5 16 3-8h7"/></svg>
           <span data-zh="开源 · 本地优先 · macOS">Open source · Local-first · macOS</span>
         </p>
-        <h1 id="intro"><span data-zh="哪个 Agent">Which agent</span><br><em data-zh="在等你？">needs you?</em></h1>
-        <p class="lead" data-zh="把 Claude Code、Codex、Cursor 等工具的会话放在一个窗口。先看哪里出错、谁在等回复，再回原工具继续。">See Claude Code, Codex, Cursor and more in one window. Spot failed runs and pending requests, then pick up in the original tool.</p>
+        <h1 id="intro"><span data-zh="Agent 在忙，">Agents busy?</span><br><em data-zh="进展如何？">What’s done?</em></h1>
+        <p class="lead" data-zh="在 Mac 上集中查看 Claude Code、Codex 和 Cursor 的会话。用 Orca 派工后，看看各产品花了多少时间和 Token、完成了哪些事项，还有什么等你拍板。">Follow Claude Code, Codex and Cursor sessions on your Mac. With Orca, compare time and tokens across products, see what’s finished and find decisions waiting for you.</p>
         <div class="actions">
           <a class="button primary" href="https://github.com/shamcleren/CodePal/releases/latest">
             <svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" fill="none" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>
@@ -38,34 +39,72 @@
           </a>
           <a class="button" id="watch" href="./assets/codepal-demo.mp4">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 2a1 1 0 0 1 1.5-.9l10 6a1 1 0 0 1 0 1.8l-10 6A1 1 0 0 1 3 14Z"/></svg>
-            <span data-zh="看 18 秒演示">Watch 18s demo</span>
+            <span data-zh="看会话演示">Session demo</span>
           </a>
         </div>
         <p class="requirements">macOS 14+ · Apple Silicon · <a href="https://github.com/shamcleren/CodePal/blob/main/LICENSE" data-zh="MIT 许可">MIT license</a></p>
       </div>
       <figure class="tour">
         <div class="choices" role="group" aria-label="Product preview">
-          <a aria-current="true" href="./assets/session-board.png" data-zh="看板">Board</a>
-          <a href="./assets/session-briefing.png" data-zh="详情">Session</a>
+          <a aria-current="true" href="./assets/owner-dashboard.png" data-zh="驾驶舱">Dashboard</a>
+          <a href="./assets/session-board.png" data-zh="会话">Sessions</a>
           <a href="./assets/quotas-overview.png" data-zh="额度">Quotas</a>
           <a href="./assets/analytics-overview.png" data-zh="分析">Analytics</a>
           <a href="./assets/work-review.png" data-zh="回顾">Review</a>
         </div>
-        <a id="preview" href="./assets/session-board.png" aria-label="Enlarge screenshot">
-          <img width="1120" height="920" fetchpriority="high" id="shot" src="./assets/session-board.png" alt="CodePal board with waiting, running and recently completed sessions">
+        <a id="preview" href="./assets/owner-dashboard.png" aria-label="Enlarge screenshot">
+          <img width="1170" height="981" fetchpriority="high" id="shot" src="./assets/owner-dashboard.png" alt="Seven days of spend, progress and decisions across three products">
           <svg class="expand" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" fill="none" aria-hidden="true"><path d="M2 7V2h5M11 2h5v5m0 4v5h-5m-4 0H2v-5"/></svg>
         </a>
-        <figcaption data-zh="主分支预览 · 使用演示数据，正式版界面可能不同">Main branch preview · Demo data · The latest release may look different.</figcaption>
+        <figcaption data-zh="演示数据 · 点图放大 · 部分界面可能与正式版不同">Demo data · Click to enlarge · Some views may differ from the current release.</figcaption>
       </figure>
     </section>
 
     <section class="workflow wrap" aria-labelledby="workflow-title">
-      <h2 id="workflow-title" data-zh="从一条提醒，回到手头的工作。">From an alert to your next step.</h2>
+      <p class="eyebrow" data-zh="驾驶舱示例 · 最近 7 天">Dashboard example · Last 7 days</p>
+      <h2 id="workflow-title" data-zh="Atlas 用了最多的 Token。下一步呢？">Atlas used the most tokens. What next?</h2>
+      <div class="features findings">
+        <article>
+          <strong>66.4%</strong>
+          <h3 data-zh="先核对投入">Check the totals</h3>
+          <p data-zh="Atlas 占三个产品已采集 Token 的 66.4%，完成了 6 项。点进项目，按耗时或派工次数排序，看看投入集中在哪几项。">Atlas accounts for 66.4% of measured tokens across three products, with six items completed. Open the project and sort by time or dispatches to see where that effort went.</p>
+        </article>
+        <article>
+          <strong data-zh="10 次失败">10 failures</strong>
+          <h3 data-zh="重试前先查报错">Inspect the failed runs</h3>
+          <p data-zh="#81 在修复重复上传时连续失败 10 次。打开事项，对照最近两次执行的错误和退出码，再决定要不要继续。">Item #81 failed ten times in a row while fixing duplicate uploads. Compare the last two runs and their exit codes before trying again.</p>
+        </article>
+        <article>
+          <strong data-zh="1 项待拍板">1 decision</strong>
+          <h3 data-zh="回到 Orca 拍板">Reply in Orca</h3>
+          <p data-zh="#84 正在等你定范围。首版只支持离线阅读，还是等双向同步完成？CodePal 列出待答问题，决定由你在 Orca 里做。">Item #84 needs your answer. Ship offline reading now or wait for two-way sync? CodePal surfaces the question. You reply in Orca.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="mcp" class="wrap" aria-labelledby="mcp-title">
+      <div>
+        <p class="eyebrow" data-zh="MCP · 5 个只读工具">MCP · 5 read-only tools</p>
+        <h2 id="mcp-title" data-zh="直接问你的 Agent。">Ask your agent.</h2>
+        <p data-zh="在「设置 → Agent 接入」连接 Codex、Claude Code、Cursor、Antigravity 或单个 Orca Bot。重新加载 MCP 或新开 Bot 会话后即可提问。">Connect Codex, Claude Code, Cursor, Antigravity or an Orca bot in Settings → Agent Integrations. Reload MCP or open a new bot chat.</p>
+        <a href="./assets/settings-focus.png" data-shot data-zh="查看接入界面">See integrations</a>
+        <a href="https://github.com/shamcleren/CodePal/blob/main/scripts/owner-mcp/README.md" data-zh="查看接入步骤与用法">Setup and examples</a>
+      </div>
+      <div class="prompts">
+        <blockquote data-zh="“对比过去 7 天各产品的投入和进展。哪些事项关闭后还在派工？”">“Compare spending and progress across products this week. Which items got more work after closure?”</blockquote>
+        <blockquote data-zh="“当前项目里，哪些事需要我答复？重试前还缺哪些证据？”">“Which items in this project need my answer? What evidence is missing before we retry?”</blockquote>
+        <p data-zh="日常查询自动识别项目，也可以为 Bot 设定默认项目。全部项目连接可跨产品查询，旧单项目连接保留原范围。">CodePal detects your current project or uses your bot’s default. All-project connections can compare products. Existing single-project connections keep their scope.</p>
+      </div>
+    </section>
+
+    <section class="workflow wrap" aria-labelledby="sessions-title">
+      <h2 id="sessions-title" data-zh="日常开发，从会话到回顾。">From live sessions to a daily review.</h2>
       <div class="features">
         <article>
           <div class="symbol"><kbd>⌘</kbd><kbd>K</kbd></div>
           <h3 data-zh="找回那次对话">Find the conversation</h3>
           <p data-zh="搜索实时会话和本地历史。多个 Agent 同时更新时，向上翻阅记录能保留阅读位置，点「有新动态」回到最新。">Search live sessions and local history. Scroll up to keep your place while agents work. Select New activity to catch up.</p>
+          <a href="./assets/session-briefing.png" data-shot data-zh="查看会话详情">See session details</a>
           <a href="./assets/command-search.png" data-shot data-zh="查看搜索界面">See search</a>
         </article>
         <article>
@@ -84,8 +123,9 @@
     </section>
 
     <section id="privacy" class="wrap">
-      <h2 data-zh="数据留在本机，导出由你决定。">Local by default.</h2>
+      <h2 data-zh="本地优先，按需分享。">Local by default.</h2>
       <div>
+        <p data-zh="驾驶舱在本机统计，无需配置大模型。MCP 接入可选，客户端可能把查询结果发送给模型并产生费用。交接说明摘录默认关闭。">Dashboard calculations run locally without an AI model. MCP is optional. A connected client may send results to a model and incur charges. Handoff excerpts are off by default.</p>
         <p data-zh="会话历史保存在你的 Mac，审批仍在原工具里完成。更新检查、价格同步和额度刷新可能联网。可选的 OTLP 导出默认关闭，开启后会向你指定的服务发送追踪数据，可能包含提示词、回复和工具输入输出。">Session history lives on your Mac. Approvals stay in the original tool. Updates, model pricing and quota checks can use the network. Optional OTLP export is off by default. If enabled, traces sent to your endpoint can include prompts, replies and tool inputs and outputs.</p>
         <a href="https://github.com/shamcleren/CodePal/blob/main/docs/support/privacy-and-data.md" data-doc data-zh="隐私与数据说明">Privacy and data guide</a>
       </div>

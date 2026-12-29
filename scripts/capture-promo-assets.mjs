@@ -884,6 +884,56 @@ notifications:
   return { repos, binDir, settingsPath };
 }
 
+// Synthetic input for the real renderer. Keep the three examples in the
+// product tour in sync with the resulting totals and decision prompts.
+function ownerPreview(zh, now) {
+  const hour = 3600000;
+  const items = [];
+  function add(product, number, title, state, count, hoursAgo, duration, volume, options = {}) {
+    const id = String(number);
+    const created = now - hoursAgo * hour;
+    const changes = [{ state: "planned", at: created }, { state: "working", at: created + 0.2 * hour }];
+    const runs = Array.from({ length: count }, (_, index) => {
+      const start = created + Math.round((0.2 + duration * index / count) * hour);
+      const end = start + Math.round(duration * hour / count * 0.85);
+      if (options.cycles && index > 0) {
+        changes.push({ state: "waiting", at: start - hour * 0.05 }, { state: "working", at: start });
+      }
+      const model = "demo-pro";
+      return {
+        id: id + "-" + index, agent: "codex", model, start, end, effort: "medium",
+        exit: options.failed ? "failed" : "completed", retry: !!options.failed && index > 0,
+        turns: [{ start, end }],
+        usage: [{ at: start + 10000, model, input: volume * 7, output: volume,
+          read: volume * 12, write: 0, cost: volume * 0.000042, unpriced: false }],
+      };
+    });
+    const at = runs.at(options.post ? -2 : -1).end;
+    changes.push({ state, at });
+    items.push({
+      id, number, title, created, project: "/demo/" + product, closed: state === "done" ? at : null,
+      state, changes, runs, dependencies: [], references: [], question: options.question,
+    });
+  }
+  add("Atlas", 84, zh ? "确定离线同步的首发范围" : "Decide which offline sync features ship",
+    "needs_you", 3, 5, 3.15, 15600, {
+      question: zh ? "首版只支持离线阅读，还是等双向同步完成后再发布？" : "Ship read-only access now or wait for two-way sync?",
+    });
+  add("Atlas", 81, zh ? "排查断网重连后重复上传" : "Fix duplicate uploads after reconnect",
+    "waiting", 10, 15, 8, 42250, { cycles: true, failed: true });
+  add("Beacon", 62, zh ? "验证增量导出的重试逻辑" : "Check retry behavior for incremental exports",
+    "waiting", 4, 57, 2.5, 16700, { cycles: true });
+  add("Atlas", 77, zh ? "确认升级后的数据迁移方案" : "Approve the migration plan", "waiting", 2, 39, 2, 10750);
+  for (const [name, number, count, volume] of [["Atlas", 40, 6, 15200], ["Beacon", 18, 9, 8400], ["Studio", 1, 5, 4500]]) {
+    for (let i = 0; i < count; i++) {
+      add(name, number + i, zh ? "验证客户端兼容性" : "Verify client compatibility",
+        "done", 2 + i % 3, 9 + i * 13, 1.3 + i % 3 + volume / 10000, volume + 260 * i,
+        { post: i === 0 && name === "Atlas" });
+    }
+  }
+  return { now, items, warnings: [] };
+}
+
 async function runCapturePass({ locale, captureFullSet }) {
   const mainJs = path.join(repoRoot, "out", "main", "main.js");
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), `codepal-promo-${locale}-`));
@@ -924,7 +974,28 @@ async function runCapturePass({ locale, captureFullSet }) {
     const page = await app.firstWindow();
     await page.setViewportSize(captureViewport);
     await page.waitForLoadState("load");
-    await page.getByRole("heading", { name: "CodePal" }).waitFor({ timeout: 15_000 });
+    await app.evaluate(({ ipcMain }, { snapshot, botName }) => {
+      ipcMain.removeHandler("codepal:get-owner-dashboard");
+      ipcMain.handle("codepal:get-owner-dashboard", () => snapshot);
+      // The temporary profile has no Orca installation. Show a sample bot
+      // without listing, connecting to or changing any real bot.
+      ipcMain.removeHandler("codepal:orca-mcp");
+      ipcMain.handle("codepal:orca-mcp", (_, request) => {
+        if (request.action === "list") return { bots: [{ id: "demo", name: botName, agent: "codex" }] };
+        if (request.action === "status") return { status: "connected", file: "", defaultProject: "", notes: false };
+        throw new Error("The promo fixture is read-only");
+      });
+    }, { snapshot: ownerPreview(zh, now), botName: zh ? "Atlas 产品经理" : "Atlas Product Manager" });
+    await page.reload();
+    await page.setViewportSize({ width: 1170, height: 981 });
+    await page.locator(".owner-ranges").getByText("7d", { exact: true }).click();
+    await page.locator(".owner-products > summary").click();
+    await page.locator(".owner-products tbody").getByText(/66[.,]4%/).waitFor();
+    const suffix = zh ? "-zh" : "";
+    await capturePage(page, `owner-dashboard${suffix}.png`, { copyRemotion: false });
+
+    await page.setViewportSize(captureViewport);
+    await page.locator('[data-view="sessions"]').click();
 
     for (const payload of liveSessionPayloads(now, repos, zh)) {
       await sendStatusChange(payload, { host: "127.0.0.1", port: ipcPort });
@@ -938,7 +1009,6 @@ async function runCapturePass({ locale, captureFullSet }) {
     await page.locator(".session-row__branch").first().waitFor();
     await page.waitForTimeout(1_400);
 
-    const suffix = zh ? "-zh" : "";
     const copyRemotion = !zh;
 
     await capturePage(page, `codepal-dashboard-preview${suffix}.png`, { copyRemotion });
@@ -989,7 +1059,8 @@ async function runCapturePass({ locale, captureFullSet }) {
     await capturePage(page, `analytics-overview${suffix}.png`, { copyRemotion });
 
     // Work Review view
-    await nav.getByRole("button", { name: /Work Review|工作回顾/ }).click();
+    await nav.getByRole("button", { name: /Workbench|工作台/ }).click();
+    await page.locator('[data-view="review"]').click();
     await page.locator(".work-review").waitFor({ timeout: 15_000 });
     await page.waitForTimeout(900);
     if (!zh) {
@@ -998,12 +1069,13 @@ async function runCapturePass({ locale, captureFullSet }) {
     await capturePage(page, `work-review${suffix}.png`, { copyRemotion });
 
     // Settings -> Integrations + Read-Only Agent Environment & MCP Audit
-    await page.setViewportSize({ width: 1120, height: 1140 });
+    await page.setViewportSize({ width: 1120, height: 1230 });
     await page.locator(".app-settings-trigger").click();
     await page.locator(".app-settings-drawer--open").waitFor({ timeout: 15_000 });
     await page.locator(".settings-nav__item", { hasText: /Integrations|接入/ }).click();
     await page.waitForTimeout(800);
     // Capture the full audit without cropping the connection summary.
+    await page.locator('[data-client="orca"] select').waitFor();
     await page.locator(".env-audit").waitFor();
     await page.waitForTimeout(400);
     if (!zh) {

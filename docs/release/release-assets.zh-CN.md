@@ -16,6 +16,7 @@ npm run promo:capture
 
 | `docs/assets/` 下的文件 | 展示内容 |
 | --- | --- |
+| `owner-dashboard.png` | 跨产品投入、完成周期和管理决策（独立的模拟 Orca 数据） |
 | `session-board.png` | 待关注、运行中和刚完成的会话 |
 | `codepal-dashboard-preview.png` | 项目列表、分支、状态筛选和固定额度 |
 | `session-briefing.png` | 最新请求、下一步、原始记录和交接 |

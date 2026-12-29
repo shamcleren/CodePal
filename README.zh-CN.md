@@ -3,22 +3,24 @@
   CodePal
 </h1>
 
-<p align="center"><strong>在 Mac 上用一个窗口查看所有编程 Agent。</strong></p>
+<p align="center"><strong>多个 Agent 同时跑，看清投入、进展和等你拍板的事。</strong></p>
 <p align="center">
   <a href="https://github.com/shamcleren/CodePal/releases/latest"><img src="https://img.shields.io/github/v/release/shamcleren/CodePal?label=macOS&amp;color=48ba9b" alt="最新 macOS 正式版" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-6e9cde" alt="MIT" /></a>
 </p>
 <p align="center">
   <a href="https://github.com/shamcleren/CodePal/releases/latest"><strong>下载最新正式版</strong></a> ·
-  <a href="https://shamcleren.github.io/CodePal/?lang=zh">交互预览与 18 秒演示</a> ·
+  <a href="https://shamcleren.github.io/CodePal/?lang=zh">产品预览与会话演示</a> ·
   <a href="#安装">安装说明</a> · <a href="./README.md">English</a>
 </p>
 
-CodePal 按项目整理 Claude Code、Codex、Cursor 等工具的会话，把等待回复、执行失败和同目录并发提示放到一起。菜单栏可以看额度，审批和回复留在原工具里。
+CodePal 是 Mac 上的本地研发工作台。把 Claude Code、Codex、Cursor 等工具的会话按项目放在一起，随时查看失败、待回复事项和剩余额度。使用 Orca 派工时，还能对比多个产品的运行时长、已采集 Token、预估费用和完成周期。
 
-> **主分支预览** · 截图和视频使用演示数据，界面可能和[最新正式版](https://github.com/shamcleren/CodePal/releases/latest)不同。想体验图中的版本，可以[从源码启动](#快速开始开发)。
+![研发驾驶舱对比三个产品近 7 天的投入与进展，并列出待拍板、连续失败和关闭后派工的事项](docs/assets/owner-dashboard-zh.png)
 
-![会话看板按待关注、运行中和刚完成分栏](docs/assets/session-board-zh.png)
+**先看投入，再看下一步。** 上图使用演示数据。Atlas 占最近 7 天已采集 Token 的 66.4%。「管理决策」显示 #81 已连续失败 10 次，建议先查报错再重试。#84 等你决定首版是否支持双向同步，点开后可回到 Orca 答复。
+
+[看会话看板](docs/assets/session-board-zh.png) · [了解驾驶舱统计口径](docs/architecture/owner-dashboard.md) · [让 Agent 只读查询 CodePal](scripts/owner-mcp/README.md)
 
 ## 日常怎么用
 
@@ -81,7 +83,13 @@ CodePal 按项目整理 Claude Code、Codex、Cursor 等工具的会话，把等
 
 ## Agent 接入与命令行
 
-打开「设置 → Agent 接入」，可一键接入 Codex、Claude Code、Cursor、Antigravity 或单独的 Orca Bot。[只读 MCP 工具](scripts/owner-mcp/README.md)自动识别项目，可给每个 Bot 设置默认项目。用 `codepal_compare` 对比多个产品的已采集投入、完成周期和风险，再按项目查管理建议、派工前检查、事项交接和执行证据。通用客户端的所有工作区均可查询，交接摘录默认关闭。
+在「设置 → Agent 接入」一键接入 Codex、Claude Code、Cursor、Antigravity 或单个 Orca Bot。重新加载 MCP 或新开 Bot 会话后，可以这样问。
+
+> 对比最近 7 天各产品的投入和完成情况。再看当前项目，哪些事项正在等我回答？哪些应该先查失败原因再重试？
+
+[五个只读 MCP 工具](scripts/owner-mcp/README.md)可以对比产品、查管理建议、派工前检查、交接和核对执行证据。日常查询自动识别项目，也可以给 Bot 指定默认项目。`codepal_compare` 默认对比所有可识别产品。旧版单项目连接仍保留原范围。
+
+驾驶舱在本机统计，无需配置大模型。全部项目连接的默认视图只用于筛选。客户端可能把工具结果发送给模型，交接摘录默认关闭。
 
 本分支的 macOS 构建包含 MCP 服务和[伴侣 CLI](scripts/codepal-cli.mjs)。命令行也可从源码运行。
 

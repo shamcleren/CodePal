@@ -16,6 +16,7 @@ The capture runs Electron with a temporary profile, sample repositories and quot
 
 | Asset under `docs/assets/` | Visible content |
 | --- | --- |
+| `owner-dashboard.png` | Product comparison and decisions using a separate synthetic Orca snapshot |
 | `session-board.png` | Attention, active and recently completed sessions |
 | `codepal-dashboard-preview.png` | Project list, branches, status filters and pinned quotas |
 | `session-briefing.png` | Current request, suggested action, raw log and handoff |

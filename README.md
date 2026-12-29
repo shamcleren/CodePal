@@ -3,22 +3,24 @@
   CodePal
 </h1>
 
-<p align="center"><strong>Keep your coding agents in view from one Mac window.</strong></p>
+<p align="center"><strong>Track what your coding agents spend, what they finish and where they need you.</strong></p>
 <p align="center">
   <a href="https://github.com/shamcleren/CodePal/releases/latest"><img src="https://img.shields.io/github/v/release/shamcleren/CodePal?label=macOS&amp;color=48ba9b" alt="Latest macOS release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-6e9cde" alt="MIT" /></a>
 </p>
 <p align="center">
   <a href="https://github.com/shamcleren/CodePal/releases/latest"><strong>Download for Mac</strong></a> ·
-  <a href="https://shamcleren.github.io/CodePal/?lang=en">Interactive tour and 18s demo</a> ·
+  <a href="https://shamcleren.github.io/CodePal/?lang=en">Product tour and session demo</a> ·
   <a href="#install">Install</a> · <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
-CodePal groups live sessions by project, shows which ones need you and tracks subscription quotas from the macOS menu bar. Return to the original tool for approvals and replies.
+CodePal is a local-first workbench for macOS. Group Claude Code, Codex, Cursor and other sessions by project, spot failures and pending replies, and check your quotas. If you dispatch work through Orca, compare active time, measured tokens, estimated costs and lead times across products.
 
-> **Main branch preview** · The screenshots and video use demo data. The [current release](https://github.com/shamcleren/CodePal/releases/latest) may have a different interface. To try this preview, [run the source build](#quick-start-development).
+![The dashboard compares three products over seven days and flags a decision, repeated failures and work after closure](docs/assets/owner-dashboard.png)
 
-![The session board separates attention, running and recent work across projects](docs/assets/session-board.png)
+**Start with spend, then decide what to do.** In this demo, Atlas accounts for 66.4% of measured tokens over seven days. Item #81 failed ten times in a row. Check the errors before retrying. Item #84 needs a decision on two-way sync for the first release. Open it to reply in Orca.
+
+[Session board](docs/assets/session-board.png) · [Dashboard metrics](docs/architecture/owner-dashboard.md) · [Read-only MCP setup](scripts/owner-mcp/README.md)
 
 ## A day with CodePal
 
@@ -81,7 +83,13 @@ A [Homebrew cask definition](packaging/homebrew/codepal.rb) is available for a l
 
 ## Agent integrations and Companion CLI
 
-Open **Settings → Agent Integrations** and connect Codex, Claude Code, Cursor, Antigravity or an individual Orca bot. The [read-only MCP tools](scripts/owner-mcp/README.md) infer project context for decisions, preflight checks, handoffs and evidence. Set a default per bot or specify a project when asking. Use `codepal_compare` to compare observed spend, lead time and risks across products. Client-wide connections apply to all workspaces. Handoff excerpts are opt-in.
+In **Settings → Agent Integrations**, connect Codex, Claude Code, Cursor, Antigravity or an individual Orca bot. Reload MCP or open a new bot chat and try asking the following.
+
+> Compare spend and completed work across products for the last seven days. In my current project, which items need my answer and which failures should I investigate before retrying?
+
+[Five read-only MCP tools](scripts/owner-mcp/README.md) cover product comparisons, decisions, preflight checks, handoffs and evidence. Everyday queries use project context or a default you set for the bot. `codepal_compare` covers all identifiable products by default. Legacy single-project connections keep their existing scope.
+
+Dashboard calculations run locally without a model. On all-project connections, defaults only filter results. Clients may send results to a model. Handoff excerpts are opt-in.
 
 Mac builds from this branch include the MCP server and [Companion CLI](scripts/codepal-cli.mjs). You can also run the CLI from source.
 

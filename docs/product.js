@@ -9,17 +9,19 @@ const media = viewer.querySelector(".media");
 const watch = document.querySelector("#watch");
 const title = document.querySelector("#viewer-title");
 const previews = {
+  "owner-dashboard": ["Spend, progress and decisions across three products", "三个产品的投入、进展和待拍板事项"],
   "session-board": ["Waiting, running and recently completed sessions", "待关注、运行中和刚完成的会话"],
   "session-briefing": ["Session details and handoff controls", "会话详情和交接操作"],
   "quotas-overview": ["Subscription allowances and reset forecasts", "订阅额度和重置时间预测"],
   "analytics-overview": ["Token and cost trends by project", "按项目拆分的用量和费用趋势"],
   "work-review": ["Daily review and Git activity", "工作回顾和 Git 记录"],
+  "settings-focus": ["Agent integrations and the default view for a sample Orca bot", "Agent 接入与示例 Orca Bot 默认视图"],
   "command-search": ["Keyboard search across projects and local history", "用键盘搜索项目和本地历史"],
 };
 
 if (zh) {
   document.documentElement.lang = "zh-CN";
-  document.title = "CodePal for macOS · 在一个窗口查看多个编程 Agent";
+  document.title = "CodePal for macOS · 看清编程 Agent 的投入与进展";
   document.querySelectorAll("[data-zh]").forEach((node) => { node.textContent = node.dataset.zh; });
   document.querySelectorAll("[data-doc]").forEach((link) => { link.href = link.href.replace(".md", ".zh-CN.md"); });
   document.querySelector("#readme").href = "https://github.com/shamcleren/CodePal/blob/main/README.zh-CN.md";
@@ -44,7 +46,7 @@ function select(tab) {
 function show(link) {
   const video = link === watch;
   const element = document.createElement(video ? "video" : "img");
-  title.textContent = video ? (zh ? "主分支演示 · 英文" : "Main branch demo") : describe(link);
+  title.textContent = video ? (zh ? "会话演示 · 18 秒 · 英文" : "Session demo · 18s") : describe(link);
   if (video) {
     element.controls = true;
     element.playsInline = true;
