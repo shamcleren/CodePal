@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
-import { launchCodePal } from "./helpers/launchCodePal";
+import { launchCodePal, openSessions } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
 import { sendStatusChange } from "./helpers/sendStatusChange";
 
@@ -12,6 +12,7 @@ test("filters sessions and keeps navigation usable in a compact window", async (
   try {
     codepal = await launchCodePal({ actionResponseTarget: collector.responseTarget });
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     const integrations = page.getByRole("button", { name: /View agent integrations|查看 Agent 接入/ });
     await integrations.click();
     await expect(page.locator(".settings-nav__item--active")).toContainText(/Integrations|接入/);
@@ -67,7 +68,7 @@ test("filters sessions and keeps navigation usable in a compact window", async (
     await problem.click();
     await expect(problem).toHaveAttribute("aria-expanded", "true");
     await nav.getByRole("button", { name: /^Quotas$|^订阅额度$/ }).click();
-    await nav.getByRole("button", { name: /^Sessions$|^会话总览$/ }).click();
+    await openSessions(page);
     await expect(search).toHaveValue("Build release");
     await expect(attention).toHaveAttribute("aria-pressed", "true");
     await expect(problem).toHaveAttribute("aria-expanded", "true");
@@ -129,7 +130,7 @@ test("filters sessions and keeps navigation usable in a compact window", async (
     await attention.click();
     await expect(board.locator(".session-board__lane--attention .session-board__card")).toHaveCount(4);
     expect(await board.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-    for (const label of [/Analytics|分析/, /Work Review|工作回顾|工作复盘/, /^Quotas$|^订阅额度$/]) {
+    for (const label of [/Analytics|分析/, /^Workbench$|^工作台$/, /^Quotas$|^订阅额度$/]) {
       const link = nav.getByRole("button", { name: label });
       await link.click();
       await expect(link).toHaveAttribute("aria-current", "page");
@@ -141,6 +142,7 @@ test("filters sessions and keeps navigation usable in a compact window", async (
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.evaluate(() => window.codepal.updateAppSettings({ locale: "en", display: { theme: "paper-ops" } }));
     await page.reload();
+    await openSessions(page);
     await expect(page.getByRole("heading", { name: "Session overview" })).toBeVisible();
     await expect(page.locator(".workspace-shell")).toHaveAttribute("data-theme", "paper-ops");
     await expect(page.getByRole("button", { name: /Needs attention 4/ })).toBeInViewport();

@@ -25,10 +25,13 @@ import { CommandPalette } from "./components/CommandPalette";
 import { PinnedQuotaStrip } from "./components/PinnedQuotaStrip";
 import { SessionAnalysisDialog, type AnalysisTarget } from "./components/SessionAnalysisDialog";
 import appIcon from "../../docs/assets/icon.png?no-inline";
-import { groupSessionsByProject } from "./projectGroups";
+import type { OwnerItem, OwnerSnapshot } from "../shared/ownerDashboard";
+import { projectDisplayName, UNKNOWN_PROJECT_PATH } from "../shared/projectAttribution";
+import { groupSessionsByProject, sessionProjectKey } from "./projectGroups";
 import { SessionProjects } from "./components/SessionProjects";
 import { SessionWorkspace } from "./components/SessionWorkspace";
-import { WorkspaceIcon, WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceNavigation";
+import { OwnerDashboard } from "./components/OwnerDashboard";
+import { isWorkbench, WorkbenchBar, WorkspaceIcon, WorkspaceNavigation, type WorkspaceView } from "./components/WorkspaceNavigation";
 import { MainUpdateButton } from "./components/MainUpdateButton";
 import { NotificationPreferencesPanel } from "./components/NotificationPreferencesPanel";
 import { OtlpReceiverPanel } from "./components/OtlpReceiverPanel";
@@ -130,7 +133,7 @@ export function App() {
   const [integrationFeedback, setIntegrationFeedback] = useState<string | null>(null);
   const [integrationError, setIntegrationError] = useState<string | null>(null);
   const [activeView, setActiveView] =
-    useState<WorkspaceView>("sessions");
+    useState<WorkspaceView>("owner");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeSettingsSection, setActiveSettingsSection] =
     useState<SettingsSectionId>("overview");
@@ -155,12 +158,19 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [historyInspectTarget, setHistoryInspectTarget] = useState<AnalysisTarget | null>(null);
   const [projectKey, setProjectKey] = useState("");
+  const [ownerSnapshot, setOwnerSnapshot] = useState<OwnerSnapshot>();
+  const [linkedId, setLinkedId] = useState<string>();
+  const selectProject = useCallback((key: string) => {
+    setLinkedId(undefined);
+    setProjectKey(key);
+  }, []);
   const [sessionFocus, setSessionFocus] = useState<{ id?: string; sequence: number }>({ sequence: 0 });
   const [analyticsDrilldown, setAnalyticsDrilldown] = useState<AnalyticsDrilldownRequest | undefined>(undefined);
   const [overviewAudit, setOverviewAudit] = useState<EnvironmentAuditReport | null>(null);
   const focusSession = useCallback((id: string) => {
     setSettingsOpen(false);
     setActiveView("sessions");
+    setLinkedId(undefined);
     setProjectKey("");
     setCommandPaletteOpen(false);
     setSessionFocus((current) => ({ id, sequence: current.sequence + 1 }));
@@ -169,7 +179,7 @@ export function App() {
   useEffect(() => {
     if (!window.codepal.onNavigateView) return undefined;
     return window.codepal.onNavigateView((view) => {
-      if (view === "sessions" || view === "quotas" || view === "analytics" || view === "review") {
+      if (view === "sessions" || view === "quotas" || view === "analytics" || view === "owner" || view === "review") {
         setSettingsOpen(false);
         setActiveView(view);
       }
@@ -199,14 +209,42 @@ export function App() {
   const unknownProject = i18n.t("tokenStats.unknownProject");
   const projects = useMemo(() => groupSessionsByProject(rows, unknownProject)
     .sort((a, b) => a.name.localeCompare(b.name)), [rows, unknownProject]);
-  const selectedProject = projects.length > 1 ? projects.find((group) => group.key === projectKey) : undefined;
-  useEffect(() => {
-    if (projectKey && !selectedProject) setProjectKey("");
-  }, [projectKey, selectedProject]);
-  const projectFilter = useMemo(
-    () => ({ groups: projects, selected: selectedProject, onChange: setProjectKey }),
-    [projects, selectedProject],
-  );
+  const workbenchProjects = useMemo(() => {
+    const labels = new Map(projects.map(group => [group.key, group.name]));
+    const include = (path?: string) => {
+      const key = sessionProjectKey(path);
+      if (!labels.has(key)) labels.set(key, key === UNKNOWN_PROJECT_PATH ? unknownProject : projectDisplayName(key));
+    };
+    ownerSnapshot?.items.forEach(item => include(item.project));
+    workReviewHistorySessions.forEach(session => include(session.projectPath));
+    if (projectKey) include(projectKey);
+    return new Map([...labels].sort((a,b) => a[1].localeCompare(b[1])));
+  }, [projects, ownerSnapshot, workReviewHistorySessions, projectKey, unknownProject]);
+  const linkedItem = ownerSnapshot?.items.find(item => item.id === linkedId);
+  const projectFilter = useMemo(() => ({
+    groups: projects,
+    selected: projects.find(group => group.key === projectKey),
+    onChange: selectProject,
+  }), [projects, projectKey, selectProject]);
+  const scoped = useMemo(() => {
+    // Native sessions may belong to nested worktrees. An explicit dispatch link wins over path guesses.
+    const linked = linkedItem && new Set(linkedItem.runs.map(run => run.sessionId).filter(Boolean));
+    const matches = (row: { id: string; projectPath?: string }) => linked
+      ? linked.has(row.id) : !projectKey || sessionProjectKey(row.projectPath) === projectKey;
+    return {
+      sessions: linked || projectKey ? rows.filter(matches) : rows,
+      history: workReviewHistorySessions.filter(matches),
+      // Daily project totals would overstate one item's usage.
+      trend: linked ? [] : workReviewTokenTrendPoints.filter(point =>
+        !projectKey || sessionProjectKey(point.projectPath) === projectKey),
+    };
+  }, [linkedItem, projectKey, rows, workReviewHistorySessions, workReviewTokenTrendPoints]);
+  const inspectItem = (item: OwnerItem, view: "sessions" | "review") => {
+    setLinkedId(item.id);
+    setProjectKey(sessionProjectKey(item.project));
+    setSessionFocus(current => ({ sequence: current.sequence + 1 }));
+    setActiveView(view);
+  };
   const resolvedTheme = resolveAppTheme(appSettings.display.theme, systemPrefersLight);
   const supportDiagnosticsReport = useMemo(
     () =>
@@ -720,37 +758,36 @@ export function App() {
           </button>
         </div>
       </aside>
-      <Activity mode={activeView === "sessions" ? "visible" : "hidden"}>
-        <main className="workspace-main workspace-main--sessions" inert={settingsOpen}>
-          <SessionWorkspace rows={selectedProject?.sessions ?? rows} projectFilter={projectFilter} loadState={sessionLoadState}
+      <main className={`workspace-main workspace-main--${activeView}`} inert={settingsOpen}>
+        {isWorkbench(activeView) && <WorkbenchBar view={activeView} onNavigate={navigate}
+          project={projectKey} projects={workbenchProjects} onProject={selectProject}
+          item={linkedItem} onClearItem={() => setLinkedId(undefined)} />}
+        <Activity mode={activeView === "owner" ? "visible" : "hidden"}>
+          <OwnerDashboard snapshot={ownerSnapshot} setSnapshot={setOwnerSnapshot}
+            scope={projectKey} changeProject={selectProject} linkedId={linkedItem?.id}
+            inspect={inspectItem} navigate={navigate} />
+        </Activity>
+        <Activity mode={activeView === "sessions" ? "visible" : "hidden"}>
+          <SessionWorkspace rows={scoped.sessions} projectFilter={projectFilter} loadState={sessionLoadState}
+            scoped={Boolean(projectKey || linkedItem)}
             historyVersion={historyStoreVersion} usageOverview={usageOverview} onRespond={handleRespond}
             focusRequest={sessionFocus} onOpenIntegrations={() => openSettingsSection("integrations")} quotaStrip={quotaStrip} />
-        </main>
-      </Activity>
-      {activeView !== "sessions" && <main className={`workspace-main workspace-main--${activeView}`} inert={settingsOpen}>
-        {activeView === "quotas" ? (
-          <div className="workspace-quota-page">
-            <AccountQuotaDashboard standalone onOpenAnalytics={openAnalyticsDrilldown} />
-          </div>
-        ) : activeView === "analytics" ? (
-          <AnalyticsPage
-            quotaStrip={quotaStrip}
-            onOpenQuotas={openQuotas}
-            onOpenIntegrations={openIntegrationsSettings}
-            drilldownRequest={analyticsDrilldown}
-          />
-        ) : (
-          <WorkReviewPage
-            sessions={rows}
-            historySessions={workReviewHistorySessions}
-            usageOverview={usageOverview}
-            tokenTrendPoints={workReviewTokenTrendPoints}
-            pricing={workReviewPricing}
-            homeDir={homeDir}
-            onFocusSession={focusSession}
-          />
-        )}
-      </main>}
+        </Activity>
+        {activeView === "quotas" && <div className="workspace-quota-page">
+          <AccountQuotaDashboard standalone onOpenAnalytics={openAnalyticsDrilldown} />
+        </div>}
+        {activeView === "analytics" && <AnalyticsPage quotaStrip={quotaStrip} onOpenQuotas={openQuotas}
+          onOpenIntegrations={openIntegrationsSettings} drilldownRequest={analyticsDrilldown} />}
+        {activeView === "review" && <WorkReviewPage
+          key={linkedItem?.id ?? projectKey}
+          sessions={scoped.sessions} historySessions={scoped.history}
+          usageOverview={usageOverview} tokenTrendPoints={scoped.trend}
+          pricing={workReviewPricing} homeDir={homeDir} linked={Boolean(linkedItem)}
+          onFocusSession={id => {
+            setSessionFocus(current => ({ id, sequence: current.sequence + 1 }));
+            setActiveView("sessions");
+          }} />}
+      </main>
       {settingsOpen ? (
         <button
           type="button"

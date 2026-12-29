@@ -4,7 +4,7 @@ import type { MonitorSessionRow } from "../monitorSession";
 import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
 import type { ProjectGitStatus } from "../../shared/gitContextTypes";
 import { isUnknownProjectPath } from "../../shared/projectAttribution";
-import { SessionProjects, type ProjectFilter } from "./SessionProjects";
+import type { ProjectFilter } from "./SessionProjects";
 import type { UsageOverview } from "../../shared/usageTypes";
 import { toolDisplay } from "../agentDisplay";
 import { buildSessionDashboard, reuseSignals, selectSessionResults, type SessionFilter } from "../sessionDashboard";
@@ -24,10 +24,11 @@ function readInitialViewMode(): "list" | "board" {
 }
 
 export function SessionWorkspace({
-  rows, projectFilter, loadState, historyVersion, usageOverview, onRespond, focusRequest, onOpenIntegrations, quotaStrip,
+  rows, projectFilter, scoped, loadState, historyVersion, usageOverview, onRespond, focusRequest, onOpenIntegrations, quotaStrip,
 }: {
   rows: MonitorSessionRow[];
   projectFilter: ProjectFilter;
+  scoped?: boolean;
   loadState: "loading" | "ready" | "error";
   historyVersion: number;
   usageOverview: UsageOverview | null;
@@ -47,7 +48,7 @@ export function SessionWorkspace({
   const focusHandled = useCallback(() => setRequestedFocus(undefined), []);
   const lastFocusSequence = useRef(0);
   useLayoutEffect(() => {
-    if (!focusRequest.id || focusRequest.sequence === lastFocusSequence.current) return;
+    if (focusRequest.sequence === lastFocusSequence.current) return;
     lastFocusSequence.current = focusRequest.sequence;
     setQuery("");
     setSelectedTool(null);
@@ -132,7 +133,7 @@ export function SessionWorkspace({
     };
   }, [projectPathKey, hasRunning]);
   useEffect(() => {
-    if (rows.length > 0 || loadState !== "ready") return;
+    if (scoped || rows.length > 0 || loadState !== "ready") return;
     const api = typeof window !== "undefined" ? window.codepal?.getEnvironmentAudit : undefined;
     if (!api) return;
     let active = true;
@@ -144,7 +145,7 @@ export function SessionWorkspace({
     return () => {
       active = false;
     };
-  }, [rows.length, loadState]);
+  }, [rows.length, loadState, scoped]);
 
   const lastDashboard = useRef<ReturnType<typeof buildSessionDashboard>>(undefined);
   const dashboard = useMemo(() => {
@@ -186,7 +187,7 @@ export function SessionWorkspace({
   let emptyTitle: string;
   if (!rows.length) {
     emptyTitle = t(loadState === "loading" ? "dashboard.loading"
-      : loadState === "error" ? "dashboard.loadError" : "dashboard.noSessions");
+      : loadState === "error" ? "dashboard.loadError" : scoped ? "dashboard.noMatches" : "dashboard.noSessions");
   } else {
     emptyTitle = t(searching || activeTool ? "dashboard.noMatches" : filter === "attention"
       ? "dashboard.noAttention" : "dashboard.noRunning");
@@ -196,12 +197,6 @@ export function SessionWorkspace({
     <>
       <header className="workspace-page-heading session-heading">
         <h2>{t("dashboard.title")}</h2>
-        {projectFilter.selected && (
-          <button type="button" className="session-heading__project" title={t("tokenStats.filterAllProjects")}
-            onClick={() => projectFilter.onChange("")}>
-            <span>{projectFilter.selected.name}</span> ×
-          </button>
-        )}
         {rows.length > 0 && <div className="session-search">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" />
@@ -225,7 +220,6 @@ export function SessionWorkspace({
       {quotaStrip}
       {rows.length > 0 && (
         <div className="session-toolbar">
-          <SessionProjects filter={projectFilter} compact />
           {tools.length > 1 || activeTool ? (
             <>
               <div className="agent-filter-bar" role="group" aria-label={t("session.observe.allAgents")} data-many={tools.length > 5}>
@@ -268,7 +262,9 @@ export function SessionWorkspace({
       {!filtered.length ? (
         <div className="workspace-empty" role="status">
           <strong>{emptyTitle}</strong>
-          {!rows.length && loadState !== "loading" && <>
+          {!rows.length && scoped && <button className="workspace-empty__action"
+            onClick={() => projectFilter.onChange("")}>{t("tokenStats.filterAllProjects")}</button>}
+          {!rows.length && !scoped && loadState !== "loading" && <>
             {loadState === "ready" && <p>{t("dashboard.firstSession")}</p>}
             {loadState === "ready" && onboardingAudit ? (() => {
               const detected = onboardingAudit.agents.filter((a) => a.installed);

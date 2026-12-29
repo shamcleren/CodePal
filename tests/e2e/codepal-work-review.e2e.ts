@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
-import { launchCodePal } from "./helpers/launchCodePal";
+import { launchCodePal, openSessions } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
 import { sendStatusChange } from "./helpers/sendStatusChange";
 
@@ -24,6 +24,7 @@ test("renders Work Review from live sessions and jumps back to the current sessi
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({
@@ -52,7 +53,7 @@ test("renders Work Review from live sessions and jumps back to the current sessi
     await search.evaluate((input) => { input.dataset.workReviewProbe = "retained"; });
     await search.fill("hide the target session");
     await expect(page.locator(".session-list")).toBeHidden();
-    await page.getByRole("navigation").getByRole("button", { name: /Work Review|工作回顾/ }).click();
+    await page.locator(".workbench-tabs").getByRole("button", { name: /^(Review|回顾)$/ }).click();
     await expect(page.getByRole("heading", { name: /Work Review|工作回顾/ })).toBeVisible({
       timeout: 15_000,
     });
@@ -74,7 +75,7 @@ test("renders Work Review from live sessions and jumps back to the current sessi
     await expect(search).toHaveValue("");
     await expect(search).toHaveAttribute("data-work-review-probe", "retained");
 
-    await page.getByRole("navigation").getByRole("button", { name: /Work Review|工作回顾/ }).click();
+    await page.locator(".workbench-tabs").getByRole("button", { name: /^(Review|回顾)$/ }).click();
     await page.getByRole("button", { name: /Open session|查看会话/ }).click();
     await expect(session).toHaveAttribute("aria-expanded", "true");
     await expect(session).toBeFocused();

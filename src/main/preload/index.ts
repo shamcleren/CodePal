@@ -239,6 +239,9 @@ contextBridge.exposeInMainWorld("codepal", {
       SessionMemorySearchHit[]
     >;
   },
+  getOwnerDashboard() {
+    return ipcRenderer.invoke("codepal:get-owner-dashboard") as Promise<import("../../shared/ownerDashboard").OwnerSnapshot>;
+  },
   getSessionActivityAnalysis(sessionId: string) {
     return ipcRenderer.invoke("codepal:get-session-activity-analysis", sessionId) as Promise<SessionActivityAnalysis>;
   },

@@ -1,6 +1,8 @@
 import { BrowserWindow, Tray, app, clipboard, dialog, ipcMain, shell } from "electron";
 import fs from "node:fs";
 import os from "node:os";
+import { Worker } from "node:worker_threads";
+import type { OwnerSnapshot } from "../shared/ownerDashboard";
 import path from "node:path";
 import {
   type AppSettings,
@@ -542,6 +544,27 @@ function wireActionResponseIpc(
       };
     },
   );
+  let pendingOwner: Promise<OwnerSnapshot> | undefined;
+  ipcMain.handle("codepal:get-owner-dashboard", () => {
+    if (pendingOwner) return pendingOwner;
+    const workerData = {
+      dir: path.join(app.getPath("home"), "Library", "Application Support", "Orca"),
+      history: currentHistoryStore ? path.join(app.getPath("userData"), "history.sqlite") : null,
+      pricing: currentHistoryStore?.getModelPricing() ?? [],
+      prices: currentHistoryStore?.getModelPricingHistory() ?? [],
+    };
+    pendingOwner = new Promise<OwnerSnapshot>((resolve, reject) => {
+      const worker = new Worker(new URL("./owner-worker.js", import.meta.url), { workerData });
+      const timeout = setTimeout(() => void worker.terminate(), 15_000);
+      worker.once("message", resolve);
+      worker.once("error", reject);
+      worker.once("exit", () => {
+        clearTimeout(timeout);
+        reject(new Error("Owner snapshot unavailable"));
+      });
+    }).finally(() => { pendingOwner = undefined; });
+    return pendingOwner;
+  });
   ipcMain.handle("codepal:get-session-activity-analysis", (_event, id: unknown) => {
     if (typeof id !== "string" || !id) throw new Error("Missing session ID");
     const liveItems = sessionStore.getSession(id)?.activityItems;

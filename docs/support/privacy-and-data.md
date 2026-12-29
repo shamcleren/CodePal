@@ -8,6 +8,7 @@ This document explains what CodePal reads, what it does not read, and what leave
 
 CodePal reads these local sources when the corresponding integration or feature is enabled:
 
+- **Dashboard**, the default Workbench view, reads local Orca items, changes, wait notes, pending questions, dispatch metadata, turn times and native session identifiers from `bot-items.sqlite`, `orchestration.db` and `agent-session-domain.db` under the Orca Application Support directory when opened or refreshed. It joins those records to local CodePal token usage. Limits and the latest decision per item (ID, choice, time) stay in renderer local storage separately from session history. Clear a choice in the item detail. This feature does not write to Orca, contact an agent or send data over the network.
 - **Local session & transcript logs**:
   - Claude Code: `~/.claude/projects/**/*.jsonl` (plus `statusLine` snapshots when configured)
   - Codex: `~/.codex/sessions/**/*.jsonl` (plus optional `~/.config/magpie/usage.jsonl` gap fill when present)

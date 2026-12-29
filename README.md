@@ -30,6 +30,7 @@ CodePal groups live sessions by project, shows which ones need you and tracks su
 | Find an earlier decision | **⌘F** filters sessions. **⌘K** searches live sessions and indexed local history, or opens a workspace view. |
 | Switch agents | Inspect the latest reply, error and subagent results. Copy a Markdown handoff with the objective, branch and touched files when available. Review it before sharing. |
 | Plan the next run | Pin quotas and compare projected exhaustion with reset times. Check local traces, token usage, estimated costs, tool errors and cache savings in Analytics. |
+| Review Orca work across projects | The **Workbench** opens on **Dashboard**. Check for work after closure, costly stalls and shared blockers. Switch to **Sessions** or **Review** with your project or linked item in scope. Decisions stay local. |
 | Write a daily update | Work Review groups sessions alongside Git commits and diff statistics. Copy the selected time range as Markdown. |
 
 [Project list](docs/assets/codepal-dashboard-preview.png) · [Session details](docs/assets/session-briefing.png) · [Search](docs/assets/command-search.png) · [Work Review](docs/assets/work-review.png) · [Integration audit](docs/assets/settings-focus.png)

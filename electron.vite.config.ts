@@ -11,6 +11,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           main: resolve(projectRoot, "src/main/main.ts"),
+          "owner-worker": resolve(projectRoot, "src/main/owner/ownerWorker.ts"),
           "hook-cli": resolve(projectRoot, "src/main/hook-cli.ts"),
         },
       },

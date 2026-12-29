@@ -5,7 +5,7 @@ import path from "node:path";
 import type { ActivityItem } from "../../src/shared/sessionTypes";
 import { createHistoryStore } from "../../src/main/history/historyStore";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
-import { launchCodePal } from "./helpers/launchCodePal";
+import { launchCodePal, openSessions } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
 
 const title = "定位结账页的首屏延迟";
@@ -101,6 +101,7 @@ test("opens the same session analysis from the timeline and ranking and preserve
     instance = await launchCodePal({ homeDir: home, packagedExecutable: process.env.CODEPAL_TEST_PACKAGED_EXECUTABLE,
       actionResponseTarget: collector.responseTarget, extraEnv: { CODEPAL_DISABLE_USAGE_BACKFILL: "1" } });
     const page = await instance.app.firstWindow();
+    await openSessions(page);
     await page.setViewportSize({ width: 960, height: 760 });
     const row = page.locator(".session-row__summary").filter({ hasText: title });
     await row.click();

@@ -19,6 +19,7 @@ import {
 import { useI18n } from "../i18n";
 
 type WorkReviewPageProps = {
+  linked?: boolean;
   sessions: MonitorSessionRow[];
   historySessions?: SessionHistorySummary[];
   usageOverview?: UsageOverview | null;
@@ -366,6 +367,7 @@ function buildWorkReviewCoverageParts({
 }
 
 export function WorkReviewPage({
+  linked,
   sessions,
   historySessions = [],
   usageOverview,
@@ -404,6 +406,7 @@ export function WorkReviewPage({
   const [selectedKey, setSelectedKey] = useState<string | null>(days[0]?.key ?? null);
   const selected = days.find((day) => day.key === selectedKey) ?? days[0] ?? null;
   const projectPathsKey = useMemo(() => {
+    if (linked) return "";
     const paths = new Set<string>();
     for (const day of days) {
       for (const entry of day.entries) {
@@ -412,7 +415,7 @@ export function WorkReviewPage({
       }
     }
     return [...paths].sort().join("\n");
-  }, [days]);
+  }, [days, linked]);
   useEffect(() => {
     const fetcher = typeof window !== "undefined" ? window.codepal?.getProjectDailyGitActivity : undefined;
     if (!fetcher || !projectPathsKey) {
@@ -523,7 +526,9 @@ export function WorkReviewPage({
             </div>
           </header>
 
-          <div className="work-review__digest">
+          {linked && <small>{zh ? "仅展示关联会话，复用的会话可能包含其他事项。已排除项目级 Git 与用量汇总。" :
+          "Linked sessions may include other work. Project Git and usage totals are excluded."}</small>}
+        <div className="work-review__digest">
             <div className="work-review__digest-head">
               <div className="work-review__digest-title">{t("workReview.todaySummary")}</div>
               <div className="work-review__export-bar">

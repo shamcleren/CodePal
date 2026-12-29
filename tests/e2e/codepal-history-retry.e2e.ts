@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHistoryStore } from "../../src/main/history/historyStore";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
-import { launchCodePal } from "./helpers/launchCodePal";
+import { launchCodePal, openSessions } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
 import { sendStatusChange } from "./helpers/sendStatusChange";
 
@@ -56,6 +56,7 @@ test("retries session history without requiring the row to close", async () => {
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({

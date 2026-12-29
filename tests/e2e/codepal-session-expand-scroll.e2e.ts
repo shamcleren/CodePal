@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHistoryStore } from "../../src/main/history/historyStore";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
-import { launchCodePal } from "./helpers/launchCodePal";
+import { launchCodePal, openSessions } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
 import { sendStatusChange } from "./helpers/sendStatusChange";
 
@@ -35,6 +35,7 @@ test("keeps the session list pinned to the expanded row bottom", async () => {
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({
@@ -171,7 +172,7 @@ test("keeps the session list pinned to the expanded row bottom", async () => {
     });
     const nav = page.getByRole("navigation", { name: "工作台导航" });
     await nav.getByRole("button", { name: "订阅额度" }).click();
-    await nav.getByRole("button", { name: "会话总览", exact: true }).click();
+    await openSessions(page);
     await expect(details).toBeVisible();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     expect(await details.evaluate((node) => node.scrollTop)).toBeCloseTo(readingPosition, 0);

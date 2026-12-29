@@ -101,6 +101,7 @@ export type CodePalApi = {
   getSessionHistorySummaries: (
     input?: SessionHistorySummaryRequest,
   ) => Promise<SessionHistorySummary[]>;
+  getOwnerDashboard: () => Promise<import("../shared/ownerDashboard").OwnerSnapshot>;
   getSessionActivityAnalysis: (sessionId: string) => Promise<SessionActivityAnalysis>;
   getToolObservability?: (
     startMs: number,

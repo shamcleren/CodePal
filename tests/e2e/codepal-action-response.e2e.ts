@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
-import { launchCodePal } from "./helpers/launchCodePal";
+import { launchCodePal, openSessions } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
 import { sendStatusChange } from "./helpers/sendStatusChange";
 
@@ -39,6 +39,7 @@ test("cursor phase1: installs cursor hooks and surfaces degraded unsupported act
 
   try {
     const mainPage = await codepal.app.firstWindow();
+    await openSessions(mainPage);
     await mainPage.waitForLoadState("domcontentloaded");
     await mainPage.waitForLoadState("load");
     await expect(mainPage.getByRole("heading", { name: "CodePal" })).toBeVisible({
@@ -123,6 +124,7 @@ test("keeps single_choice pending actions read-only when native replies are disa
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
 
     await sendStatusChange(
@@ -191,6 +193,7 @@ test("same session: two pending actions stay read-only and do not route action_r
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({
@@ -277,6 +280,7 @@ test("same session: pendingClosed removes only the matching pending card", async
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({
@@ -359,6 +363,7 @@ test("tool artifact interactions: renders compact grouped tool activity", async 
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({
@@ -422,6 +427,7 @@ test("pending card disappears when lifecycle expires without pendingClosed", asy
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({
@@ -479,6 +485,7 @@ test("response attempts do not hide read-only pending cards or write action_resp
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({

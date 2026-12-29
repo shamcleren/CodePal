@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { launchCodePal } from "./helpers/launchCodePal";
+import { launchCodePal, openSessions } from "./helpers/launchCodePal";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
 import { canListen } from "./helpers/probeNetwork";
 import { codePalHookCliJs, resolveElectronExecutable } from "./helpers/startHookCliProcess";
@@ -107,6 +107,7 @@ test("PreToolUse: hook is a no-op against a reachable CodePal — exit 0, no std
 
   try {
     const page = await codepal.app.firstWindow();
+    await openSessions(page);
     await page.waitForLoadState("domcontentloaded");
     await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible({

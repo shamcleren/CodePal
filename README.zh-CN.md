@@ -30,6 +30,7 @@ CodePal 按项目整理 Claude Code、Codex、Cursor 等工具的会话，把等
 | 找回之前的决定 | 用 **⌘F** 筛选会话。用 **⌘K** 搜索实时会话和已索引的本地历史，也能切换页面。 |
 | 换一个 Agent 接着做 | 先看最新回复、报错和子任务结果，再复制 Markdown 交接包。目标、分支、涉及文件等信息按实际记录生成，分享前请检查。 |
 | 安排下一项任务 | 把常用额度固定在菜单栏，对比预计用完时间和重置时间。在用量分析中查看本地调用链、Token、估算费用、工具错误和缓存节省。 |
+| 跨项目复盘 Orca 事项 | 「工作台」默认打开[驾驶舱](docs/architecture/owner-dashboard.md)，优先查看关闭后的投入、高消耗滞留和共同阻塞。切到「会话」和「回顾」可继续查看同一项目或事项的关联会话。决策只保存在本机。 |
 | 写工作回顾 | 按项目对照会话、Git 提交和改动统计，选好时间范围后复制 Markdown。 |
 
 [项目列表](docs/assets/codepal-dashboard-preview-zh.png) · [会话详情](docs/assets/session-briefing-zh.png) · [历史搜索](docs/assets/command-search-zh.png) · [工作回顾](docs/assets/work-review-zh.png) · [接入与环境审计](docs/assets/settings-focus-zh.png)

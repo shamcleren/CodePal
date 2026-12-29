@@ -71,6 +71,7 @@ export function CommandPalette({
       ["sessions", t("nav.sessions"), zh ? "查看运行中和待关注的会话" : "Check running sessions and alerts", "sessions 会话 实时"],
       ["quotas", zh ? "订阅额度" : "Quotas", zh ? "查看余量和重置时间" : "Check allowances and reset times", "quotas 额度 订阅 燃速 claude codex cursor antigravity"],
       ["analytics", t("nav.analytics"), zh ? "查看用量、费用和缓存节省" : "Explore usage, cost and cache savings", "analytics 分析 token cost cache 费用"],
+      ["owner", t("nav.owner"), zh ? "查看事项投入、推进和阻塞" : "Inspect spend, progress and blockers", "workbench owner dashboard 工作台 管理 驾驶舱 事项"],
       ["review", t("nav.workReview"), zh ? "回顾工作，导出日报" : "Review work and export a standup", "review 回顾 日报 周报 standup git"],
       ["settings", t("app.settings"), zh ? "管理接入、通知和外观" : "Manage integrations, alerts and appearance", "settings 设置 集成 通知 主题"],
     ];

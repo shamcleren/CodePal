@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHistoryStore } from "../../src/main/history/historyStore";
 import { startActionResponseCollector } from "./helpers/actionResponseServer";
-import { launchCodePal } from "./helpers/launchCodePal";
+import { launchCodePal, openSessions } from "./helpers/launchCodePal";
 import { canListen } from "./helpers/probeNetwork";
 import { sendStatusChange } from "./helpers/sendStatusChange";
 
@@ -68,6 +68,7 @@ test("keeps a long conversation readable during concurrent agent updates", async
     }
     app = await launchCodePal({ homeDir, actionResponseTarget: collector.responseTarget, extraEnv: { CODEPAL_DISABLE_USAGE_BACKFILL: "1" } });
     const page = await app.app.firstWindow();
+    await openSessions(page);
     await page.setViewportSize({ width: 1100, height: 850 });
     await expect(page.getByRole("heading", { name: "CodePal" })).toBeVisible();
     await expect(page.locator(".app")).toHaveAttribute("data-theme", theme);

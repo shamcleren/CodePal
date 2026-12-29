@@ -177,7 +177,7 @@ export function TrayPopover() {
             <button
               type="button"
               className="tray-popover__open-btn"
-              onClick={() => void window.codepal.openMainWorkspace?.({ view: "sessions" })}
+              onClick={() => void window.codepal.openMainWorkspace?.({ view: "owner" })}
             >
               {zh ? "打开工作台" : "Workspace"}
             </button>

@@ -2,7 +2,7 @@ import { promises as fsp } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import type { ElectronApplication } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { _electron as electron } from "@playwright/test";
 import type { ResponseTarget } from "../../../src/shared/sessionTypes";
 import { getFreePort } from "./getFreePort";
@@ -130,4 +130,13 @@ export async function launchCodePal(
       }
     },
   };
+}
+
+/** Session-focused scenarios exercise the same workbench switch as a user. */
+export async function openSessions(page: Page) {
+  const tabs = page.locator(".workbench-tabs");
+  if (!await tabs.isVisible()) {
+    await page.getByRole("navigation").getByRole("button", { name: /^(Workbench|工作台)$/ }).click();
+  }
+  await tabs.getByRole("button", { name: /^(Sessions|会话)$/ }).click();
 }
