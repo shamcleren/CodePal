@@ -6,18 +6,18 @@ import { parse as parseToml } from "smol-toml";
 import { applyEdits, modify, parseTree, getNodeValue, type ParseError } from "jsonc-parser";
 import { mcpClients, type OwnerMcpRequest, type OwnerMcpState } from "../../shared/ownerMcp";
 
-type Runtime = {home:string; executable:string; script:string; codexHome?:string; claudeHome?:string};
+export type Runtime = {home:string; executable:string; script:string; codexHome?:string; claudeHome?:string};
 const name = "codepal-owner";
 const start = "# CodePal managed MCP begin";
 const end = "# CodePal managed MCP end";
-function entry(runtime:Runtime, project:string, notes:boolean) {
+export function ownerEntry(runtime:Runtime, project:string, notes:boolean) {
   return {
     command:runtime.executable,
-    args:[runtime.script,"--project",project,...(notes ? ["--include-notes"] : [])],
+    args:[runtime.script,...(project ? ["--project",project] : ["--all-projects"]),...(notes ? ["--include-notes"] : [])],
     env:{ELECTRON_RUN_AS_NODE:"1",NODE_NO_WARNINGS:"1"},
   };
 }
-function toml(value:ReturnType<typeof entry>) {
+function toml(value:ReturnType<typeof ownerEntry>) {
   return [start, "[mcp_servers."+name+"]", "command = "+JSON.stringify(value.command),
     "args = "+JSON.stringify(value.args), 'env = { ELECTRON_RUN_AS_NODE = "1", NODE_NO_WARNINGS = "1" }',end,""].join("\n");
 }
@@ -72,14 +72,15 @@ export function configureOwnerMcp(runtime:Runtime, request:OwnerMcpRequest):Owne
   const {client,action,project,notes} = request;
   const codex = client==="codex";
   const file = codex ? path.join(runtime.codexHome || path.join(runtime.home,".codex"),"config.toml")
+    : client==="antigravity" ? path.join(runtime.home,".gemini","config","mcp_config.json")
     : client==="cursor" ? path.join(runtime.home,".cursor","mcp.json") : path.join(runtime.claudeHome || runtime.home,".claude.json");
   const conflict:OwnerMcpState = {file,status:"conflict"};
   try {
     if (action==="connect" || action==="copy") {
-      if (!path.isAbsolute(project) || project!==path.resolve(project) || project==="/" ||
+      if ((project!=="" && (!path.isAbsolute(project) || project!==path.resolve(project) || project==="/")) ||
           project.length>4096 || /[\r\n\0]/.test(project) || !fs.existsSync(runtime.script)) return {file,status:"unavailable"};
     }
-    const next = entry(runtime,project,notes);
+    const next = ownerEntry(runtime,project,notes);
     if (action==="copy") return {file,status:"ready",snippet:JSON.stringify({mcpServers:{[name]:next}},null,2)};
     const raw = readFile(file);
     const old = existing(raw,codex);
@@ -87,9 +88,11 @@ export function configureOwnerMcp(runtime:Runtime, request:OwnerMcpRequest):Owne
     let block = "";
     if (old!==undefined) {
       const args = old?.args;
-      if (!Array.isArray(args) || typeof args[2]!=="string" ||
-        !isDeepStrictEqual(old,entry(runtime,args[2],args.length===4))) return conflict;
-      current = {file,status:"connected",project:args[2],notes:args.length===4};
+      if (!Array.isArray(args)) return conflict;
+      const bound = args[1] === "--all-projects" ? "" : args[2];
+      const included = args.at(-1) === "--include-notes";
+      if (typeof bound !== "string" || !isDeepStrictEqual(old,ownerEntry(runtime,bound,included))) return conflict;
+      current = {file,status:"connected",project:bound,notes:included};
       if (codex) {
         block = toml(old);
         if (!raw.includes(block)) return conflict;

@@ -1,3 +1,4 @@
+import { createOrcaMcp, orcaRunner } from "./integrations/orcaOwnerMcp";
 import { configureOwnerMcp } from "./integrations/ownerMcp";
 import { BrowserWindow, Tray, app, clipboard, dialog, ipcMain, shell } from "electron";
 import fs from "node:fs";
@@ -625,15 +626,23 @@ function wireActionResponseIpc(
     if (!currentHistoryStore) return;
     currentHistoryStore.upsertModelPricing(pricing);
   });
-  ipcMain.handle("codepal:owner-mcp", (event, request) => {
+  const orcaMcp = createOrcaMcp(orcaRunner(app.getPath("home"),!!requestedHomeDir));
+  function mcpRuntime(event:Electron.IpcMainInvokeEvent) {
     if (event.sender !== mainWindow?.webContents) throw new Error("Main window required");
     const root = normalizeAppPath(app.getAppPath()) ?? app.getAppPath();
-    return configureOwnerMcp({
+    return {
       home:app.getPath("home"), executable:process.execPath,
       script:app.isPackaged ? path.join(process.resourcesPath,"owner-mcp.cjs") : path.join(root,"out","tools","owner-mcp.cjs"),
       codexHome:requestedHomeDir ? undefined : process.env.CODEX_HOME,
       claudeHome:requestedHomeDir ? undefined : process.env.CLAUDE_CONFIG_DIR,
-    },request);
+    };
+  }
+  ipcMain.handle("codepal:owner-mcp", (event,request)=>configureOwnerMcp(mcpRuntime(event),request));
+  ipcMain.handle("codepal:orca-mcp", (event,request)=>orcaMcp(mcpRuntime(event),request));
+  ipcMain.handle("codepal:test-owner-mcp", async event=>{
+    const runtime = mcpRuntime(event);
+    const { testOwnerMcp } = await import("./integrations/testOwnerMcp");
+    return testOwnerMcp(runtime);
   });
   ipcMain.handle("codepal:get-environment-audit", () => {
     const auditHomeDir = process.env.CODEPAL_HOME_DIR?.trim() || app.getPath("home");

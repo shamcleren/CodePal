@@ -23,6 +23,17 @@ describe("environmentAuditService", () => {
     }
   });
 
+  it("finds the current Antigravity config and still reads the legacy location",()=>{
+    const home=makeTempHome();
+    for(const folder of ["config","antigravity"]) {
+      const dir=path.join(home,".gemini",folder);
+      mkdirSync(dir,{recursive:true});
+      writeFileSync(path.join(dir,"mcp_config.json"),JSON.stringify({mcpServers:{[folder]:{command:"local-tool"}}}));
+    }
+    const report=auditAgentEnvironment({homeDir:home});
+    expect(report.agents.find(a=>a.agentId==="antigravity")?.mcpServerCount).toBe(2);
+  });
+
   it("discovers agents and MCP servers without leaking secrets, tokens, or env vars", () => {
     const home = makeTempHome();
     mkdirSync(path.join(home, ".claude"), { recursive: true });

@@ -1,4 +1,4 @@
-import type { OwnerMcpRequest, OwnerMcpState } from "../../shared/ownerMcp";
+import type { OwnerMcpRequest, OwnerMcpState, OrcaMcpRequest, OrcaMcpResponse } from "../../shared/ownerMcp";
 import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import type { ProjectDailyGitActivity, ProjectGitStatus } from "../../shared/gitContextTypes";
 import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
@@ -35,6 +35,12 @@ import type { AppUpdateState } from "../../shared/updateTypes";
 import type { UsageOverview, TokenStatsFilters, TokenStatsResult, ModelPricing, SessionStatsEntry } from "../../shared/usageTypes";
 
 contextBridge.exposeInMainWorld("codepal", {
+  orcaMcp(request:OrcaMcpRequest) {
+    return ipcRenderer.invoke("codepal:orca-mcp",request) as Promise<OrcaMcpResponse>;
+  },
+  testOwnerMcp() {
+    return ipcRenderer.invoke("codepal:test-owner-mcp") as Promise<boolean>;
+  },
   ownerMcp(request:OwnerMcpRequest) {
     return ipcRenderer.invoke("codepal:owner-mcp",request) as Promise<OwnerMcpState>;
   },

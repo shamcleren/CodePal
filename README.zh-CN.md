@@ -81,7 +81,7 @@ CodePal 按项目整理 Claude Code、Codex、Cursor 等工具的会话，把等
 
 ## Agent 接入与命令行
 
-打开「设置 → Agent 接入」，选择项目后可一键接入 Codex、Claude Code 或 Cursor。通过[只读 MCP 工具](scripts/owner-mcp/README.md)查询管理建议、派工前检查、事项交接和验收证据。客户端所有工作区都能查询授权项目，交接备注需单独开启。
+打开「设置 → Agent 接入」，可一键接入 Codex、Claude Code、Cursor、Antigravity 或单独的 Orca Bot。通过[只读 MCP 工具](scripts/owner-mcp/README.md)跨项目查询管理建议、派工前检查、事项交接和验收证据，提问时可指定项目。通用客户端的所有工作区均可查询，交接摘录默认关闭。
 
 本分支的 macOS 构建包含 MCP 服务和[伴侣 CLI](scripts/codepal-cli.mjs)。命令行也可从源码运行。
 

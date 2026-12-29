@@ -5415,16 +5415,10 @@ body {
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.owner-mcp select {
-  min-width: 0;
-  max-width: 100%;
-  padding: 7px;
-  color: var(--text);
-  background: var(--surface-card);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font: inherit;
-}
+.owner-mcp-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px; }
+.owner-mcp-heading:not(:first-child), .owner-mcp .owner-mcp-actions { margin-top:6px; }
+.owner-mcp small.owner-mcp-agent { display:inline; margin-left:6px; }
+.owner-mcp-row .integration-card__actions { margin-top:0; }
 .owner-mcp label { display: flex; gap: 6px; align-items: center; }
 .owner-mcp summary { cursor: pointer; }
 .owner-mcp-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding-top: 9px; border-top: 1px solid var(--line-subtle); }

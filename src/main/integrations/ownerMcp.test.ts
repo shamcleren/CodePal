@@ -55,3 +55,18 @@ test("refuses collisions, broken configs, symlinks and arbitrary write targets",
   expect(()=>configureOwnerMcp(ctx,{...request,client:"unknown" as never})).toThrow();
   expect(configureOwnerMcp(ctx,{...request,project:"/"}).status).toBe("unavailable");
 });
+
+test.each(mcpClients)("legacy %s entries only expand on explicit update",client=>{
+  const ctx=runtime();
+  fs.writeFileSync(ctx.script,"");
+  const {file}=configureOwnerMcp(ctx,{...defaults,client,action:"connect"});
+  const status={client,action:"status" as const,project:"",notes:false};
+  expect(configureOwnerMcp(ctx,status).project).toBe(defaults.project);
+  expect(fs.readFileSync(file,"utf8")).not.toContain("--all-projects");
+  expect(configureOwnerMcp(ctx,{...status,action:"connect"}).project).toBe("");
+  expect(configureOwnerMcp(ctx,status)).toMatchObject({status:"connected",project:"",notes:false});
+  expect(fs.readFileSync(file,"utf8")).toContain("--all-projects");
+  if(client==="antigravity") expect(file).toBe(path.join(home,".gemini","config","mcp_config.json"));
+  const snippet=configureOwnerMcp(ctx,{...status,action:"copy",notes:true}).snippet!;
+  expect(JSON.parse(snippet).mcpServers["codepal-owner"].args).toEqual([ctx.script,"--all-projects","--include-notes"]);
+});

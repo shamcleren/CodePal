@@ -25,6 +25,7 @@ export type OwnerItem = {
 };
 export type OwnerSnapshot = {
   now: number; items: OwnerItem[];
+  excludedWithoutUniqueProject?: number;
   warnings: ("items" | "dispatch" | "sessions" | "usage" | "ambiguous")[];
 };
 

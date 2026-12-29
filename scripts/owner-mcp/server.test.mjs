@@ -88,3 +88,59 @@ test("the companion CLI works through a symlinked app path",()=>{
     assert.match(execFileSync(process.execPath,[link,"--help"],{encoding:"utf8"}),/CodePal Companion CLI/);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
+
+test("all-project launch groups decisions and only compares peers in the target project",async()=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),"owner-all-"));
+  const dir=path.join(home,"Library","Application Support","Orca");
+  const client=new Client({name:"test",version:"1"});
+  const change=(file,sql)=>{
+    const db=new DatabaseSync(path.join(dir,file));
+    try {db.exec(sql);} finally {db.close();}
+  };
+  try {
+    seedOwner(dir,Date.now());
+    change("orchestration.db",`UPDATE dispatch_contexts SET completed_at=NULL WHERE id='d4';
+      ALTER TABLE tasks ADD COLUMN result TEXT;
+      UPDATE tasks SET result='{"subject":"verify.sh RC=17"}' WHERE id='t2';`);
+    await client.connect(new StdioClientTransport({
+      command:process.execPath, args:[fileURLToPath(new URL("./server.mjs",import.meta.url)),"--all-projects"],
+      env:{HOME:home},
+    }));
+    const query=async(name,args,error)=>{
+      const result=await client.callTool({name:"codepal_"+name,arguments:args});
+      assert.equal(!!result.isError,!!error);
+      const data=JSON.parse(result.content[0].text);
+      if (error) assert.equal(data.error,error);
+      return data;
+    };
+    change("bot-items.sqlite","INSERT INTO items VALUES ('unknown',99,'Unassigned','needs_you','other-chat',1,NULL,NULL)");
+    const overview=await query("decisions",{range:"all"});
+    assert.equal(overview.excludedWithoutUniqueProject,1);
+    assert.doesNotMatch(JSON.stringify(overview),/Unassigned/);
+    assert.equal(overview.matchedItems,5);
+    assert.equal(overview.projectCount,2);
+    assert.deepEqual(overview.projects.map(p=>p.project).sort(),["Editor","Hourwing"]);
+    assert.ok(overview.items.every(i=>i.project));
+    const single=await query("decisions",{project:"hourwing",range:"all"});
+    assert.equal(single.matchedItems,4);
+    assert.doesNotMatch(JSON.stringify(single),/Editor|\/projects/);
+    assert.equal((await query("preflight",{item:1})).activeInProject,0);
+    assert.equal((await query("handoff",{item:4})).project,"Editor");
+    assert.equal((await query("evidence",{item:1})).runs[0].reported.checks[0].exitCode,17);
+    await query("preflight",{item:4,project:"Hourwing"},"item_unavailable");
+    await query("decisions",{project:"Missing"},"project_unavailable");
+    change("bot-items.sqlite","UPDATE items SET number=1 WHERE uid='item4'");
+    await query("handoff",{item:1},"ambiguous_item");
+    await query("decisions",{item:1},"ambiguous_item");
+    assert.equal((await query("handoff",{item:1,project:"Editor"})).project,"Editor");
+    change("orchestration.db","UPDATE worker_dispatches SET worktree_id='repo::/other/Hourwing' WHERE dispatch_id='d4'");
+    const conflict=await query("preflight",{item:1,project:"Hourwing"},"ambiguous_project");
+    assert.deepEqual(conflict.projects.sort(),["/other/Hourwing","/projects/Hourwing"]);
+    const resolved=await query("handoff",{item:1,project:"/other/Hourwing"});
+    assert.match(resolved.item.title,/Editor/);
+    assert.equal(resolved.notesIncluded,false);
+  } finally {
+    await client.close();
+    fs.rmSync(home,{recursive:true,force:true});
+  }
+});

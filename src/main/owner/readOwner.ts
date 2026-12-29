@@ -8,6 +8,7 @@ import { hour, rangeStart, ranges, sumTokens, type Interval, type Execution, typ
 
 export type OwnerInput = {
   project?: string;
+  allProjects?: boolean;
   skipUsage?: boolean;
   dir: string; history: string | null; pricing: ModelPricing[]; prices: ModelPricingHistoryEntry[];
 };
@@ -187,9 +188,10 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
   try { data = read(path.join(input.dir, "bot-items.sqlite"), loadItems); }
   catch { return { now, items: [], warnings: ["items"] }; }
   const { items, links, chats } = data;
+  const forMcp = !!input.project || input.allProjects === true;
   let dispatches: Dispatch[];
-  try { dispatches = read(path.join(input.dir, "orchestration.db"), db => loadDispatches(db,!!input.project)); }
-  catch { return { now, items: input.project ? [] : [...items.values()], warnings: ["dispatch"] }; }
+  try { dispatches = read(path.join(input.dir, "orchestration.db"), db => loadDispatches(db,forMcp)); }
+  catch { return { now, items: forMcp ? [] : [...items.values()], warnings: ["dispatch"] }; }
 
   let sessions = new Map<string, string>();
   let turns = new Map<string, Interval[]>();
@@ -199,7 +201,7 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
   } catch { warnings.push("sessions"); }
 
   const lastTaskRun = new Map<string,string>();
-  if (input.project) for (const d of dispatches) lastTaskRun.set(d.task,d.id);
+  if (forMcp) for (const d of dispatches) lastTaskRun.set(d.task,d.id);
   const mixed = new Set<string>();
   const projects = new Map<string, Set<string>>();
   const owners = new Map<string, OwnerItem>();
@@ -224,7 +226,7 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
     if (!item) continue;
     owners.set(d.task, item);
     item.runs.push(run);
-    if (input.project && end !== null && lastTaskRun.get(d.task) === run.id && typeof d.report === "string") run.report = d.report;
+    if (forMcp && end !== null && lastTaskRun.get(d.task) === run.id && typeof d.report === "string") run.report = d.report;
     if (item.closed !== null) closures.set(run.id, item.closed);
     const project = d.project?.split("::").at(-1);
     if (project?.startsWith("/")) {
@@ -252,10 +254,13 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
       }
     } catch { /* An unsupported dependency must not hide the dispatch. */ }
   }
-  if (input.project) {
+  const originalSize = items.size;
+  if (forMcp) {
     // Do not expose mixed-project items. Keep all attempts for overlap detection.
     for (const item of items.values()) {
-      if (!item.project || path.resolve(item.project) !== input.project || mixed.has(item.id)) items.delete(item.id);
+      if (!item.project || mixed.has(item.id) || (input.project && path.resolve(item.project) !== input.project)) {
+        items.delete(item.id);
+      } else item.project = path.resolve(item.project);
     }
     const inScope = new Set([...items.values()].flatMap(item => item.runs));
     for (const [session,runs] of attempts) {
@@ -279,5 +284,7 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
       if (read(input.history, db => attributeUsage(db, attempts, input, now, closures))) warnings.push("ambiguous");
     } catch { warnings.push("usage"); }
   }
-  return { now, warnings, items: [...items.values()] };
+  return { now, warnings, items: [...items.values()],
+    ...(input.allProjects && !input.project ? {excludedWithoutUniqueProject:originalSize-items.size} : {}),
+  };
 }

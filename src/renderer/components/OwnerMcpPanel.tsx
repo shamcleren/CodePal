@@ -1,89 +1,150 @@
 import { useEffect, useState } from "react";
-import { mcpClients, type McpClient, type OwnerMcpState } from "../../shared/ownerMcp";
+import { mcpClients, type McpClient, type OrcaBot, type OwnerMcpState } from "../../shared/ownerMcp";
 import { useI18n } from "../i18n";
 
-const names = {codex:"Codex",claude:"Claude Code",cursor:"Cursor"};
-export function OwnerMcpPanel({projects,selected,onChange}:{
-  projects:Map<string,string>; selected:string; onChange:()=>void;
-}) {
+const names = {codex:"Codex",claude:"Claude Code",cursor:"Cursor",antigravity:"Antigravity"};
+const primary = "integration-panel__refresh";
+const secondary = primary+" integration-panel__refresh--secondary";
+const unavailable:OwnerMcpState = {status:"unavailable",file:""};
+type Target = McpClient | OrcaBot;
+
+export function OwnerMcpPanel({onChange}:{onChange:()=>void}) {
   const {locale} = useI18n();
   const l = (zh:string,en:string) => locale==="zh-CN" ? zh : en;
-  const [project,setProject] = useState(selected && projects.has(selected) ? selected : "");
   const [notes,setNotes] = useState(false);
-  const [states,setStates] = useState<Partial<Record<McpClient,OwnerMcpState>>>({});
+  const [states,setStates] = useState<Record<string,OwnerMcpState>>({});
+  const [bots,setBots] = useState<OrcaBot[] | null>();
+  const [revision,refresh] = useState(0);
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState("");
+  const [alert,setAlert] = useState("");
+  const error = l("操作失败，请刷新并检查应用路径和配置权限。","Refresh and check the app path and config permissions.");
+  function status(key:string,state:OwnerMcpState) {
+    setStates(s=>({...s,[key]:state}));
+  }
+
   useEffect(()=>{
     let active = true;
-    for (const client of mcpClients) {
-      void window.codepal.ownerMcp({action:"status",client,project:"",notes:false})
-        .then(value=>{if (active) setStates(s=>({...s,[client]:value}));})
-        .catch(()=>{if (active) setStates(s=>({...s,[client]:{status:"unavailable",file:""}}));});
+    async function load() {
+      const clients = mcpClients.map(async client=>{
+        const value = await window.codepal.ownerMcp({action:"status",client,project:"",notes:false}).catch(()=>unavailable);
+        if (active) status(client,value);
+      });
+      await Promise.all(clients);
+      if (!active) return;
+      const result = await window.codepal.orcaMcp({action:"list"});
+      if (!active || !("bots" in result)) return;
+      setBots(result.bots);
+      const queue = [...result.bots];
+      async function inspect() {
+        while (active && queue.length) {
+          const bot = queue.shift()!;
+          const value = await window.codepal.orcaMcp({action:"status",botId:bot.id,notes:false}).catch(()=>unavailable);
+          if (active) status(bot.id,"status" in value ? value : unavailable);
+        }
+      }
+      await Promise.all([inspect(),inspect(),inspect()]);
     }
+    void load().catch(()=>{if (active) setBots(null);});
     return ()=>{active=false;};
-  },[]);
-  const error = l("请检查配置文件、权限及应用路径。","Check the config, permissions and app path.");
-  async function apply(client:McpClient,action:"connect"|"disconnect"|"copy") {
-    setBusy(true); setMessage("");
-    try {
-      const result = await window.codepal.ownerMcp({client,action,project,notes});
-      if (action==="copy") {
-        if (!result.snippet) throw new Error();
-        await window.codepal.writeClipboardText(result.snippet);
-        setMessage(l("已复制 stdio JSON 配置，请在客户端中添加。","Copied stdio JSON for manual setup."));
-        return;
-      }
-      setStates(s=>({...s,[client]:result}));
-      if (result.status==="connected" || result.status==="ready") {
-        onChange();
-        setMessage(names[client]+l(" 配置已更新。请重启客户端或重新加载 MCP，已运行的服务需重启后才会应用更改。",
-          " config updated. Restart the client or reload MCP to apply changes to running servers."));
-      }
-    } catch { setMessage(error); }
+  },[revision]);
+
+  function reload() {
+    setBots(undefined); setStates({}); setMessage(""); setAlert(""); refresh(n=>n+1);
+  }
+  async function run(operation:()=>Promise<void>) {
+    setBusy(true); setMessage(""); setAlert("");
+    try { await operation(); }
+    catch { setAlert(error); }
     finally { setBusy(false); }
   }
-  const options = [...projects].filter(([key])=>key.startsWith("/") && key!=="/");
+  function apply(target:Target,action:"connect"|"disconnect") {
+    void run(async()=>{
+      const result = typeof target==="string"
+        ? await window.codepal.ownerMcp({client:target,action,project:"",notes})
+        : await window.codepal.orcaMcp({botId:target.id,action,notes});
+      if (!("status" in result)) throw new Error();
+      const client = typeof target==="string";
+      status(client ? target : target.id,result);
+      if (result.status==="unavailable" || result.status==="conflict" || result.problem) return;
+      if (client) {
+        onChange();
+        // A user-level change may also change what a bot inherits.
+        setBots(undefined);
+        refresh(n=>n+1);
+      }
+      const label = client ? names[target] : target.name;
+      setMessage(label+l(" 配置已更新。"," configuration updated. ")+(client
+        ? l("请重新加载 MCP 或重启客户端。","Reload MCP or restart the client.")
+        : l("请新开 Bot 会话，检查工具列表。","Open a new bot chat to check its tools.")));
+    });
+  }
+  function row(target:Target) {
+    const client = typeof target==="string";
+    const key = client ? target : target.id;
+    const state = states[key];
+    const connected = state?.status==="connected";
+    const update = client && connected && (state.project || state.notes!==notes);
+    return <div key={key} className="owner-mcp-row" data-client={client?target:"orca"}>
+      <div>
+        <b>{client ? names[target] : target.name}</b>
+        {!client && <small className="owner-mcp-agent">{target.agent}</small>}
+        {connected && <span> · {l("已配置","Configured")}</span>}
+        {!state && <small>{l("正在检查…","Checking…")}</small>}
+        {state?.status==="inherited" && <small>{l("已从客户端继承，请在客户端管理。","Inherited. Manage in the client.")}</small>}
+        {connected && <small>{state.project || l("全部项目","All projects")} · {state.notes ? l("含说明","With notes") : l("不含说明","No notes")}</small>}
+        {client && state?.file && <small title={state.file}>{state.file.replace(/^.*\/(\.cursor\/mcp\.json|\.claude\.json|\.codex\/config\.toml|\.gemini\/config\/mcp_config\.json)$/, "~/$1")}</small>}
+        {state?.status==="conflict" && <small role="alert">{l("已有同名或自定义配置，已保留。","Existing or edited entry preserved.")}</small>}
+        {(state?.status==="unavailable" || state?.problem) && <small role="alert">{client ? error :
+          l("请在 Orca 中检查 Bot 工具和权限，再刷新。","Check bot tools and permissions in Orca, then refresh.")}</small>}
+      </div>
+      <div className="integration-card__actions">
+        {connected && <button className={secondary} disabled={busy}
+          onClick={()=>apply(target,"disconnect")}>{l("断开","Disconnect")}</button>}
+        {(state?.status==="ready" || update) && <button className={primary} disabled={busy}
+          onClick={()=>apply(target,"connect")}>{state.project ? l("改为全部项目","Allow all projects")
+            : connected ? l("更新配置","Update") : l("一键接入","Connect")}</button>}
+      </div>
+    </div>;
+  }
+
   return <section className="display-panel__subsection-block owner-mcp">
-    <div className="display-panel__title">{l("让 Agent 查询 CodePal","Connect agents to CodePal")} · MCP</div>
-    <div className="display-panel__subtitle">{l("只读查询管理建议、派工前检查、事项交接和验收证据。不会替你派工或审批。",
-      "Read-only decisions, preflight checks, handoffs and evidence. No dispatch or approvals.")}</div>
-    <select aria-label={l("授权项目","Project to share")} disabled={busy} value={project}
-      onChange={e=>{setProject(e.target.value);setMessage("");setNotes(false);}}>
-      <option value="">{options.length ? l("选择一个项目","Choose one project") : l("暂无项目，请先刷新驾驶舱","No projects. Refresh Dashboard first.")}</option>
-      {options.map(([key,label])=><option key={key} value={key}>{label} · {key}</option>)}
-    </select>
-    <label><input type="checkbox" checked={notes} disabled={busy} onChange={e=>{setNotes(e.target.checked);setMessage("");}}/>
-      {l("交接时附上最近事项更新和等待说明摘录","Include recent item and wait note excerpts in handoffs")}</label>
-    <div className="display-panel__subtitle">{l("写入客户端用户配置。该客户端所有工作区都能查询上面选定项目的 Orca 事项，标题与结果可能传给模型。每个客户端只绑定一个项目。",
-      "User-level config. All workspaces in that client can query the selected project’s Orca items. Titles and results may reach a model. One project per client.")}</div>
-    {mcpClients.map(client=>{
-      const state = states[client];
-      const connected = state?.status==="connected";
-      const same = connected && state.project===project && state.notes===notes;
-      const blocked = state?.status==="unavailable" || state?.status==="conflict";
-      return <div key={client} className="owner-mcp-row" data-client={client}>
-        <div><b>{names[client]}</b>
-          {connected && <span> · {l("已配置","Configured")}</span>}
-          <small title={state?.file}>{state?.file.replace(/^.*\/(\.cursor\/mcp\.json|\.claude\.json|\.codex\/config\.toml)$/, "~/$1")}</small>
-          {connected && <small>{state.project} · {state.notes ? l("含说明","With notes") : l("不含说明","No notes")}</small>}
-          {blocked && <small role="alert">{state.status==="conflict" ? l("已有同名或修改过的配置，已保留。","Existing or edited entry preserved.") : error}</small>}
-        </div>
-        <div className="integration-card__actions">
-          {connected && <button className="integration-panel__refresh integration-panel__refresh--secondary" disabled={busy}
-            onClick={()=>void apply(client,"disconnect")}>{l("断开","Disconnect")}</button>}
-          {!same && !blocked && <button className="integration-panel__refresh" disabled={!project || !state || busy}
-            onClick={()=>void apply(client,"connect")}>{connected ? l("更新绑定","Update") : l("一键接入","Connect")}</button>}
-        </div>
-      </div>;
-    })}
-    <div className="integration-card__actions">
-      <button className="integration-panel__refresh integration-panel__refresh--secondary" disabled={!project || busy}
-        onClick={()=>void apply("codex","copy")}>{l("复制其他客户端配置","Copy config for other clients")}</button>
+    <div className="owner-mcp-heading">
+      <div className="display-panel__title">{l("让 Agent 查询 CodePal","Connect agents to CodePal")} · MCP</div>
+      <button className={secondary} disabled={busy} onClick={reload}>{l("刷新","Refresh")}</button>
+    </div>
+    <div className="display-panel__subtitle">{l(
+      "一次接入，可只读查询全部项目。可问「哪些事需要我拍板？」或指定项目名。标题和结果可能发送给模型。",
+      "Connect once for read-only access to all projects. Ask “What needs my decision?” or specify a project. Titles and results may reach the model.")}</div>
+    <label><input type="checkbox" checked={notes} disabled={busy} onChange={e=>setNotes(e.target.checked)}/>
+      {l("接入时附上交接说明摘录","Include handoff excerpts when connecting")}</label>
+    <div className="owner-mcp-heading"><b>{l("通用客户端","Clients")}</b>
+      <small>{l("该客户端的所有工作区可用","Available to every workspace in the client")}</small></div>
+    {mcpClients.map(row)}
+    <div className="owner-mcp-heading"><b>Orca Bot</b>
+      <small>{l("仅添加给所选 Bot","Added only to the selected bot")}</small></div>
+    {bots===undefined ? <small>{l("正在查找本机 Bot…","Looking for local bots…")}</small>
+      : bots===null ? <small>{l("未能连接 Orca，请启动或更新 Orca 后刷新。","Start or update Orca, then refresh.")}</small>
+      : bots.length ? bots.map(row) : <small>{l("未找到本机 Bot。","No local bots found.")}</small>}
+    <div className="integration-card__actions owner-mcp-actions">
+      <button className={secondary} disabled={busy} onClick={()=>void run(async()=>{
+        const ok = await window.codepal.testOwnerMcp();
+        if (!ok) throw new Error();
+        setMessage(l("本机服务正常，已发现 4 个只读工具。请在客户端确认是否已加载。",
+          "Local server ready with 4 read-only tools. Check that the client has loaded them."));
+      })}>{l("测试本机服务","Test local server")}</button>
+      <button className={secondary} disabled={busy} onClick={()=>void run(async()=>{
+        const result=await window.codepal.ownerMcp({action:"copy",client:"codex",project:"",notes});
+        if (!result.snippet) throw new Error();
+        await window.codepal.writeClipboardText(result.snippet);
+        setMessage(l("已复制全部项目的 stdio JSON 配置。","Copied stdio JSON for all projects."));
+      })}>{l("复制其他客户端配置","Copy config for other clients")}</button>
     </div>
     {message && <small role="status">{message}</small>}
+    {alert && <small role="alert">{alert}</small>}
     <details><summary>{l("接入后怎么用？","How do I use it?")}</summary>
-      {l("可以问 Agent「用 codepal_decisions 找出优先事项，派工前用 codepal_preflight 查重，接手时用 codepal_handoff 查上轮进展，再用 codepal_evidence 核对退出码。没证据就标为未知。」",
-        "Ask your agent to prioritize with codepal_decisions, check for duplicates with codepal_preflight, resume work with codepal_handoff and inspect exit codes with codepal_evidence. Mark missing evidence as unknown.")}
+      {l("重新加载 MCP 或新开会话。请 Agent 用 codepal_decisions 查待决事项，codepal_preflight 查重，codepal_handoff 看进展，codepal_evidence 核对证据。修改 Bot 的摘录权限需断开后重新接入。",
+        "Reload MCP or open a new chat. Ask for codepal_decisions to prioritize work, codepal_preflight before dispatch, codepal_handoff for progress and codepal_evidence for checks. Reconnect a bot to change note access.")}
     </details>
   </section>;
 }

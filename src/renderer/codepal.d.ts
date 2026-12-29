@@ -34,9 +34,11 @@ import type { SessionActionType, SessionCapabilityManifest } from "../shared/cap
 import type { AppUpdateState } from "../shared/updateTypes";
 import type { UsageOverview, TokenStatsFilters, TokenStatsResult, ModelPricing, SessionStatsEntry, SessionTokenUsageResult } from "../shared/usageTypes";
 
-import type { OwnerMcpRequest, OwnerMcpState } from "../shared/ownerMcp";
+import type { OwnerMcpRequest, OwnerMcpState, OrcaMcpRequest, OrcaMcpResponse } from "../shared/ownerMcp";
 
 export type CodePalApi = {
+  orcaMcp: (request: OrcaMcpRequest) => Promise<OrcaMcpResponse>;
+  testOwnerMcp: () => Promise<boolean>;
   ownerMcp: (request: OwnerMcpRequest) => Promise<OwnerMcpState>;
   getSessions: () => Promise<SessionRecord[]>;
   clearSessionHistory: () => Promise<SessionRecord[]>;

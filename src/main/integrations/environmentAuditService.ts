@@ -388,8 +388,11 @@ export function auditAgentEnvironment(options?: {
   // 4. Antigravity (global + Orca isolated roots)
   const antigravityDir = path.join(homeDir, ".gemini", "antigravity");
   const antigravityCliDir = path.join(homeDir, ".gemini", "antigravity-cli");
-  const antigravityMcp = path.join(antigravityDir, "mcp_config.json");
-  const antigravityMcps = extractMcpMapFromJson(antigravityMcp, homeDir, ["mcpServers"]);
+  const antigravityMcp = path.join(homeDir, ".gemini", "config", "mcp_config.json");
+  const antigravityMcps = [
+    ...extractMcpMapFromJson(antigravityMcp, homeDir, ["mcpServers"]),
+    ...extractMcpMapFromJson(path.join(antigravityDir, "mcp_config.json"), homeDir, ["mcpServers"]),
+  ];
   const discoveredAgyRoots = discoverAntigravityRoots({ homeDir, env, platform });
   mcpByAgent.set("antigravity", antigravityMcps);
 
@@ -458,6 +461,7 @@ export function auditAgentEnvironment(options?: {
       agentId: "antigravity",
       label: "Antigravity",
       detectPaths: [
+        antigravityMcp,
         antigravityDir,
         antigravityCliDir,
         ...discoveredAgyRoots.filter((r) => r.host !== "global").map((r) => r.path),
