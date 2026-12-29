@@ -67,6 +67,18 @@ test("owner dashboard uses local dispatch evidence and persists local decisions"
       await expect(rows.nth(1)).toContainText(/未采集|Missing/);
       expect(await page.locator(".owner-page").evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
       if (shots) await page.screenshot({path:path.join(shots,locale+".png")});
+      const comparison=page.locator(".owner-products");
+      await comparison.locator("summary").first().click();
+      await expect(comparison.locator("tbody tr")).toHaveCount(2);
+      await expect(comparison.locator("tbody tr").first()).toContainText(amount);
+      await expect(comparison.locator("tbody tr").first()).toContainText("100.0%");
+      expect(await comparison.locator(".owner-product-table").evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+      await comparison.locator(".owner-line button").nth(1).click();
+      await expect(comparison.locator("tbody tr").first()).toContainText("Editor");
+      if (shots) await page.screenshot({path:path.join(shots,locale+"-compare.png")});
+      await comparison.getByRole("button",{name:"Hourwing"}).click();
+      await expect(page.locator(".workbench-bar select")).toHaveValue("/projects/Hourwing");
+      await page.locator(".workbench-bar select").selectOption("");
       await page.locator(".owner-chain summary").click();
       await expect(page.locator(".owner-chain")).toContainText("#3");
       await page.locator(".owner-chain summary").click();

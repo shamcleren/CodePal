@@ -30,17 +30,19 @@ function utc(value: string) {
   return Date.parse(value.includes("T") ? value : value.replace(" ", "T") + "Z");
 }
 
-function loadItems(db: DatabaseSync) {
+function loadItems(db: DatabaseSync, forMcp: boolean) {
   const items = new Map<string, OwnerItem>();
   const links = new Map<string, string>();
   const chats = new Map<string, string>();
-  for (const row of db.prepare(`SELECT uid, number, title, status, chat_id, created_at, closed_at
+  const hasBot = forMcp && db.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name='owner_bot_id'").get();
+  for (const row of db.prepare(`SELECT uid, number, title, status, chat_id, created_at, closed_at,
+    ${hasBot ? "owner_bot_id" : "NULL"} bot
     FROM items ORDER BY number DESC`).iterate()) {
     const id = String(row.uid);
-    items.set(id, { id, number: Number(row.number), title: String(row.title), state: String(row.status),
+    items.set(id, { id, ...(row.bot ? {ownerBotId:String(row.bot)} : {}), number: Number(row.number), title: String(row.title), state: String(row.status),
       project: "", created: Number(row.created_at), closed: row.closed_at ? Number(row.closed_at) : null,
       changes: [], runs: [], dependencies: [], references: [] });
-    chats.set(id, String(row.chat_id));
+    if (row.chat_id) chats.set(id, String(row.chat_id));
   }
   for (const row of db.prepare(`SELECT item_uid, kind, created_at, coalesce(json_extract(data,'$.to'),
       json_extract(data,'$.status')) state, substr(CASE kind WHEN 'commented' THEN json_extract(data,'$.text')
@@ -137,6 +139,25 @@ function attributeUsage(db: DatabaseSync, runs: Map<string, Execution[]>, input:
   const query = db.prepare(`SELECT timestamp AS at, coalesce(model,'') model, input_tokens input,
       output_tokens output, cache_read_tokens AS read, cache_creation_tokens AS write
       FROM token_usage WHERE session_id=? AND timestamp>=? AND timestamp<?`);
+  // Standalone MCP uses the same local price history as the desktop dashboard.
+  if ((input.allProjects || input.project) && !input.pricing.length && !input.prices.length) {
+    const columns = `model_id modelId, display_name displayName, input_per_million inputPerMillion,
+      output_per_million outputPerMillion, cache_read_per_million cacheReadPerMillion,
+      cache_creation_per_million cacheCreationPerMillion`;
+    const price = (row:Record<string,unknown>):ModelPricing => ({
+      modelId:String(row.modelId), displayName:String(row.displayName),
+      inputPerMillion:String(row.inputPerMillion), outputPerMillion:String(row.outputPerMillion),
+      cacheReadPerMillion:String(row.cacheReadPerMillion), cacheCreationPerMillion:String(row.cacheCreationPerMillion),
+    });
+    try { input = {...input, pricing:db.prepare(`SELECT ${columns} FROM model_pricing`).all().map(price)}; }
+    catch { /* Missing prices must not erase measured tokens. */ }
+    try {
+      const prices = db.prepare(`SELECT ${columns}, effective_from effectiveFrom FROM model_pricing_history`).all()
+        .map(row=>({...price(row),effectiveFrom:Number(row.effectiveFrom)}));
+      input = {...input,prices};
+    }
+    catch { /* Older stores can still have current prices. */ }
+  }
   const index = buildPricingHistoryIndex(input.prices);
   const ids = new Map<string, string>();
   const boundaries = [...ranges.map(range => rangeStart(range, now)), now - hour, now - 2*hour].sort((a,b) => b-a);
@@ -182,13 +203,21 @@ function attributeUsage(db: DatabaseSync, runs: Map<string, Execution[]>, input:
   return ambiguous;
 }
 
+function markOverlap(runs:Execution[],now:number) {
+  let longest:Execution | undefined;
+  for (const run of runs) {
+    if (longest && (longest.end ?? now) > run.start) longest.ambiguous = run.ambiguous = true;
+    if (!longest || (longest.end ?? now) < (run.end ?? now)) longest = run;
+  }
+}
+
 export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
   const warnings: OwnerSnapshot["warnings"] = [];
+  const forMcp = !!input.project || input.allProjects === true;
   let data: ReturnType<typeof loadItems>;
-  try { data = read(path.join(input.dir, "bot-items.sqlite"), loadItems); }
+  try { data = read(path.join(input.dir, "bot-items.sqlite"), db=>loadItems(db,forMcp)); }
   catch { return { now, items: [], warnings: ["items"] }; }
   const { items, links, chats } = data;
-  const forMcp = !!input.project || input.allProjects === true;
   let dispatches: Dispatch[];
   try { dispatches = read(path.join(input.dir, "orchestration.db"), db => loadDispatches(db,forMcp)); }
   catch { return { now, items: forMcp ? [] : [...items.values()], warnings: ["dispatch"] }; }
@@ -204,6 +233,8 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
   if (forMcp) for (const d of dispatches) lastTaskRun.set(d.task,d.id);
   const mixed = new Set<string>();
   const projects = new Map<string, Set<string>>();
+  const repositories = new Map<string, Set<string>>();
+  const orcaAttempts = new Map<string, Execution[]>();
   const owners = new Map<string, OwnerItem>();
   const attempts = new Map<string, Execution[]>();
   const closures = new Map<string, number>();
@@ -214,6 +245,12 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
     const active = (turns.get(d.session) ?? []).filter(t => t.end > start && t.start < (end ?? now));
     const run: Execution = { turns: active, id: d.id, start, end, model: d.model || "", effort: d.effort || "",
       agent: d.agent || "", exit: d.exit, taskTitle: d.title || undefined, retry: Boolean(d.retry), note: d.note || undefined, usage: [] };
+    if (forMcp && d.session) {
+      run.orcaSessionId = d.session;
+      const list = orcaAttempts.get(d.session) ?? [];
+      list.push(run);
+      orcaAttempts.set(d.session,list);
+    }
     const session = sessions.get(d.session);
     if (session) {
       run.sessionId = session;
@@ -229,18 +266,29 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
     if (forMcp && end !== null && lastTaskRun.get(d.task) === run.id && typeof d.report === "string") run.report = d.report;
     if (item.closed !== null) closures.set(run.id, item.closed);
     const project = d.project?.split("::").at(-1);
+    const repo = d.project?.split("::")[0];
+    if (project?.startsWith("/") && repo && /^[a-f0-9-]{36}$/i.test(repo)) {
+      const keys = repositories.get(path.resolve(project)) ?? new Set<string>();
+      keys.add(repo);
+      repositories.set(path.resolve(project),keys);
+    }
     if (project?.startsWith("/")) {
       if (item.project && path.resolve(item.project) !== path.resolve(project)) mixed.add(item.id);
       item.project ||= project;
-      const chat = chats.get(item.id)!;
+      const chat = chats.get(item.id);
+      if (!chat) continue;
       const set = projects.get(chat) ?? new Set<string>();
       set.add(project);
       projects.set(chat, set);
     }
   }
   for (const item of items.values()) {
-    const options = projects.get(chats.get(item.id)!);
+    const chat = chats.get(item.id);
+    const options = chat ? projects.get(chat) : undefined;
     if (!item.project && options?.size === 1) item.project = [...options][0];
+    if (mixed.has(item.id)) item.mixedProject = true;
+    const keys = item.project && repositories.get(path.resolve(item.project));
+    if (keys && keys.size === 1) item.productKey = [...keys][0];
   }
   for (const d of dispatches) {
     const owner = owners.get(d.task);
@@ -255,14 +303,19 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
     } catch { /* An unsupported dependency must not hide the dispatch. */ }
   }
   const originalSize = items.size;
+  const excluded = {noDispatch:0,unknownWorkspace:0,mixed:0};
   if (forMcp) {
     // Do not expose mixed-project items. Keep all attempts for overlap detection.
     for (const item of items.values()) {
       if (!item.project || mixed.has(item.id) || (input.project && path.resolve(item.project) !== input.project)) {
+        if (mixed.has(item.id)) excluded.mixed++;
+        else if (item.runs.length) excluded.unknownWorkspace++;
+        else excluded.noDispatch++;
         items.delete(item.id);
       } else item.project = path.resolve(item.project);
     }
     const inScope = new Set([...items.values()].flatMap(item => item.runs));
+    for (const runs of orcaAttempts.values()) markOverlap(runs,now);
     for (const [session,runs] of attempts) {
       if (!runs.some(run => inScope.has(run))) {
         attempts.delete(session);
@@ -270,11 +323,7 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
       }
       // Dispatch rows are ordered by start time. Keep overlapping cross-scope claims
       // for disambiguation, but never return their results or task metadata.
-      let longest:Execution | undefined;
-      for (const run of runs) {
-        if (longest && (longest.end ?? now) > run.start) longest.ambiguous = run.ambiguous = true;
-        if (!longest || (longest.end ?? now) < (run.end ?? now)) longest = run;
-      }
+      markOverlap(runs,now);
     }
     if (input.skipUsage) return {now,warnings,items:[...items.values()]};
   }
@@ -285,6 +334,6 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
     } catch { warnings.push("usage"); }
   }
   return { now, warnings, items: [...items.values()],
-    ...(input.allProjects && !input.project ? {excludedWithoutUniqueProject:originalSize-items.size} : {}),
+    ...(input.allProjects && !input.project ? {excludedWithoutUniqueProject:originalSize-items.size,excluded} : {}),
   };
 }

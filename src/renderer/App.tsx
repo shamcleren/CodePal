@@ -222,6 +222,8 @@ export function App() {
     if (projectKey) include(projectKey);
     return new Map([...labels].sort((a,b) => a[1].localeCompare(b[1])));
   }, [projects, ownerSnapshot, workReviewHistorySessions, projectKey, unknownProject]);
+  const mcpProjects = useMemo(()=>[...new Set(ownerSnapshot?.items
+    .filter(i=>!i.mixedProject && i.project.startsWith("/")).map(i=>i.project))].sort(),[ownerSnapshot]);
   const linkedItem = ownerSnapshot?.items.find(item => item.id === linkedId);
   const projectFilter = useMemo(() => ({
     groups: projects,
@@ -876,7 +878,7 @@ export function App() {
               ) : null}
               {activeSettingsSection === "integrations" ? (
                 <div className="settings-stack">
-                  <OwnerMcpPanel onChange={()=>setMcpRevision(n=>n+1)} />
+                  <OwnerMcpPanel projects={mcpProjects} onChange={()=>setMcpRevision(n=>n+1)} />
                   <EnvironmentAuditPanel key={mcpRevision} />
                   <IntegrationPanel
                     showHeader={false}

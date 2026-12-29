@@ -13,10 +13,12 @@ export type OwnerMcpState = {
   notes?: boolean;
   snippet?: string;
   problem?: boolean;
+  defaultProject?: string;
 };
 export type OrcaBot = { id:string; name:string; agent:string };
 export type OrcaMcpRequest = {action:"list"} | {
-  action:"status"|"connect"|"disconnect";
+  action:"status"|"connect"|"disconnect"|"preference";
+  defaultProject?: string;
   botId:string;
   notes:boolean;
 };

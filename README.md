@@ -81,7 +81,7 @@ A [Homebrew cask definition](packaging/homebrew/codepal.rb) is available for a l
 
 ## Agent integrations and Companion CLI
 
-Open **Settings → Agent Integrations** and connect Codex, Claude Code, Cursor, Antigravity or an individual Orca bot. The [read-only MCP tools](scripts/owner-mcp/README.md) provide decisions, preflight checks, handoffs and evidence across projects. Filter by project when asking. Client-wide connections apply to all workspaces. Handoff excerpts are opt-in.
+Open **Settings → Agent Integrations** and connect Codex, Claude Code, Cursor, Antigravity or an individual Orca bot. The [read-only MCP tools](scripts/owner-mcp/README.md) infer project context for decisions, preflight checks, handoffs and evidence. Set a default per bot or specify a project when asking. Use `codepal_compare` to compare observed spend, lead time and risks across products. Client-wide connections apply to all workspaces. Handoff excerpts are opt-in.
 
 Mac builds from this branch include the MCP server and [Companion CLI](scripts/codepal-cli.mjs). You can also run the CLI from source.
 

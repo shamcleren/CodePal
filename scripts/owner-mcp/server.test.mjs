@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { seedOwner } from "../../src/testSupport/ownerFixture.ts";
@@ -73,6 +74,7 @@ test("stdio tool is read-only, bounded, project-specific and omits private conte
     assert.doesNotMatch(body,/Ready to freeze|Waiting on|thread|Editor|\/projects|Approve the version/);
     assert.equal((await call({limit:31})).isError,true);
     assert.equal((await call({project:"/projects/Editor"})).isError,true);
+    assert.equal((await call({project:"*"})).isError,true);
     assert.equal(JSON.parse((await call({item:4})).content[0].text).total,0);
   } finally {
     await client.close();
@@ -116,6 +118,7 @@ test("all-project launch groups decisions and only compares peers in the target 
     change("bot-items.sqlite","INSERT INTO items VALUES ('unknown',99,'Unassigned','needs_you','other-chat',1,NULL,NULL)");
     const overview=await query("decisions",{range:"all"});
     assert.equal(overview.excludedWithoutUniqueProject,1);
+    assert.deepEqual(overview.excluded,{noDispatch:1,unknownWorkspace:0,mixed:0});
     assert.doesNotMatch(JSON.stringify(overview),/Unassigned/);
     assert.equal(overview.matchedItems,5);
     assert.equal(overview.projectCount,2);
@@ -143,4 +146,60 @@ test("all-project launch groups decisions and only compares peers in the target 
     await client.close();
     fs.rmSync(home,{recursive:true,force:true});
   }
+});
+
+test("bot defaults, explicit overrides and product comparison are independent",async()=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),"owner-context-"));
+  const support=path.join(home,"Library","Application Support");
+  const client=new Client({name:"test",version:"1"},{capabilities:{roots:{}}});
+  let roots=[];
+  client.setRequestHandler(ListRootsRequestSchema,()=>({roots}));
+  try {
+    const now=Date.now();
+    const dir=path.join(support,"Orca");
+    seedOwner(dir,now);
+    const db=new DatabaseSync(path.join(dir,"bot-items.sqlite"));
+    db.exec("ALTER TABLE items ADD COLUMN owner_bot_id; UPDATE items SET owner_bot_id='pm' WHERE number<>4");
+    db.close();
+    const pref=path.join(support,"CodePal","mcp-defaults");
+    fs.mkdirSync(pref,{recursive:true});
+    const history=new DatabaseSync(path.join(support,"CodePal","history.sqlite"));
+    history.exec(`CREATE TABLE token_usage(session_id,timestamp,model,input_tokens,output_tokens,cache_read_tokens,cache_creation_tokens);
+      INSERT INTO token_usage VALUES ('thread',${now-2.5*3600000},'demo',1000000,0,0,0);
+      CREATE TABLE model_pricing_history(model_id,display_name,input_per_million,output_per_million,
+        cache_read_per_million,cache_creation_per_million,effective_from);
+      INSERT INTO model_pricing_history VALUES('demo','Demo','2','4','1','2',0),('demo','Demo','20','40','10','20',${now});`);
+    history.close();
+    await client.connect(new StdioClientTransport({command:process.execPath,cwd:home,env:{HOME:home},
+      args:[fileURLToPath(new URL("./server.mjs",import.meta.url)),"--all-projects","--bot-id","pm"]}));
+    const query=async(name,args={})=>{
+      const reply=await client.callTool({name:"codepal_"+name,arguments:args});
+      assert.ok(!reply.isError);
+      return JSON.parse(reply.content[0].text);
+    };
+    const auto=await query("decisions");
+    assert.deepEqual(auto.scope,{source:"bot_dispatches",projects:["Hourwing"],projectCount:1});
+    assert.equal(auto.items[0].window.tokens,1000000);
+    assert.equal(auto.items[0].window.estimatedCost,14.4);
+    assert.equal((await query("decisions",{project:"*"})).projectCount,2);
+    assert.equal((await query("handoff",{project:"Editor",item:4})).project,"Editor");
+    const global=await query("compare",{locale:"en"});
+    assert.equal(global.productCount,2);
+    assert.equal(global.products[0].investment.currency,"USD");
+    assert.equal(global.products[0].investment.estimatedCost,2);
+    assert.equal(global.products[0].measuredTokenShare,1);
+    assert.equal(global.products[1].investment.tokens,null);
+    assert.equal(global.products[1].investment.estimatedCost,null);
+    assert.equal(global.products[1].progress.completed,1);
+    const selected=await query("compare",{products:["Editor","Nonexistent"]});
+    assert.equal(selected.productCount,1);
+    assert.deepEqual(selected.unavailable,["Nonexistent"]);
+    roots=[{uri:"file:///projects/Editor/src"}];
+    assert.equal((await query("handoff",{item:4})).scope.source,"workspace_root");
+    roots=[{uri:"file:///projects/Hourwing/"}];
+    fs.writeFileSync(path.join(pref,"pm.json"),JSON.stringify({project:"/projects/Editor"}));
+    assert.equal((await query("handoff",{item:4})).scope.source,"bot_preference");
+    assert.equal((await query("decisions",{project:"Hourwing"})).scope.source,"explicit");
+    assert.equal((await client.callTool({name:"codepal_preflight",arguments:{item:1}})).isError,true);
+  } finally {await client.close();fs.rmSync(home,{recursive:true,force:true});}
 });

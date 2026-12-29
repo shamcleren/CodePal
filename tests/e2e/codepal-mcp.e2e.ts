@@ -30,7 +30,7 @@ test("connects all-project MCP from Settings, calls the shipped executable and d
         if(request.botId==="b2") return {file:"",status:"inherited"};
         if(request.action==="connect") connected=true;
         if(request.action==="disconnect") connected=false;
-        return {file:"",status:connected?"connected":"ready",notes:request.notes};
+        return {file:"",defaultProject:request.defaultProject,status:connected?"connected":"ready",notes:request.notes};
       });
     });
     for (const locale of ["zh-CN","en"] as const) {
@@ -42,14 +42,18 @@ test("connects all-project MCP from Settings, calls the shipped executable and d
       await page.locator(".app-settings-trigger").click();
       await page.locator(".settings-nav").getByRole("button",{name:/Agent Integrations|Agent 接入/}).click();
       const panel = page.locator(".owner-mcp");
-      await expect(panel.locator("select")).toHaveCount(0);
+      await expect(panel.locator('[data-client="codex"] select')).toHaveCount(0);
       const bot = panel.locator('[data-client="orca"]').filter({hasText:"Hourwing PM"});
       await expect(bot.getByRole("button")).toBeEnabled();
       await expect(panel.locator('[data-client="orca"]').last()).toContainText(/继承|Inherited/);
       await panel.getByRole("button",{name:/测试本机服务|Test local server/}).click();
-      await expect(panel.getByRole("status")).toContainText("4");
+      await expect(panel.getByRole("status")).toContainText("5");
       await bot.getByRole("button").click();
       await expect(bot).toContainText(/全部项目|All projects/);
+      await bot.locator("select").selectOption("/projects/Hourwing");
+      await expect(bot.locator("select")).toHaveValue("/projects/Hourwing");
+      await bot.locator("select").selectOption("");
+      await expect(bot.locator("select")).toHaveValue("");
       await bot.getByRole("button",{name:/断开|Disconnect/}).click();
       await expect(bot.getByRole("button",{name:/一键接入|Connect/})).toBeEnabled();
       await panel.scrollIntoViewIfNeeded();
@@ -73,7 +77,7 @@ test("connects all-project MCP from Settings, calls the shipped executable and d
       const mcp=new Client({name:"e2e",version:"1"});
       try {
         await mcp.connect(new StdioClientTransport({...cursor,cwd:homeDir,env:{...cursor.env,HOME:homeDir}}));
-        expect((await mcp.listTools()).tools).toHaveLength(4);
+        expect((await mcp.listTools()).tools).toHaveLength(5);
         const reply=await mcp.callTool({name:"codepal_handoff",arguments:{item:2}});
         expect(reply.isError).toBeFalsy();
         const result=JSON.parse((reply.content as {text:string}[])[0].text);

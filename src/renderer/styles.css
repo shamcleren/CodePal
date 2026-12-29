@@ -5426,3 +5426,8 @@ body {
 .owner-mcp small { display: block; color: var(--text-muted); font-size: 11px; }
 .owner-mcp [role=status], .owner-mcp-row span { color: var(--running); }
 .owner-mcp [role=alert] { color: var(--waiting); }
+.owner-mcp-default { margin-top: 5px; flex-wrap: wrap; color: var(--text-muted); }
+.owner-mcp-default select {
+  flex: 1 1 128px; max-width: 270px; min-width: 0; font: inherit; color: var(--text);
+  background: var(--surface-card); border: 1px solid var(--line-subtle); border-radius: 6px; padding: 4px;
+}

@@ -3,6 +3,7 @@ import {
   activeTime, blockers, byModel, inOwnerWindow, defaults, evaluateItem, hour, investment, ranges, rangeStart, sumTokens,
   type Investment, type Limits, type OwnerItem, type OwnerRange, type OwnerSnapshot, type Signal, type SortKey,
 } from "../../shared/ownerDashboard";
+import { productGroups, productSummary } from "../../shared/ownerProducts";
 import { ownerAdvice, uniqueAdvice, type Advice, type AdviceGroup } from "../../shared/ownerAdvice";
 import { displayCurrencyForLocale, formatMoney, USD_TO_CNY_RATE } from "../../shared/currency";
 import { sessionProjectKey } from "../projectGroups";
@@ -68,6 +69,61 @@ function useLabels() {
 
 function duration(ms: number) {
   return ms >= hour ? (ms / hour).toFixed(1) + "h" : ms >= 60_000 ? Math.floor(ms / 60_000) + "m" : Math.max(0, Math.floor(ms / 1000)) + "s";
+}
+
+function ProductComparison({items,from,now,limits,open}:{
+  items:OwnerItem[]; from:number; now:number; limits:Limits; open:(key:string)=>void;
+}) {
+  const {l,tokens,runtime,money,missing,project,currency} = useLabels();
+  const [sort,setSort] = useState<"tokens"|"completed"|"needsYou">("tokens");
+  const [expanded,setExpanded] = useState(false);
+  const groups = useMemo(()=>productGroups(items),[items]);
+  const products = useMemo(()=>!expanded ? [] : groups.map(group=>({
+    ...group,...productSummary(group.items,from,now,limits),
+  })),[groups,expanded,from,now,limits]);
+  if (!groups.length) return null;
+  const value = (p:typeof products[number])=> sort==="tokens" ? p.metrics.tokens :
+    sort==="completed" ? p.progress.completed : p.risk.needsYou;
+  const ordered = [...products].sort((a,b)=>value(b)-value(a) || b.metrics.tokens-a.metrics.tokens);
+  const excluded = items.length-groups.reduce((n,p)=>n+p.items.length,0);
+  const measured = products.reduce((n,p)=>n+p.metrics.tokens,0);
+  const headings = [l("产品 / 工作区","Product / workspace"),"Token / "+currency,l("运行 / 派工","Active / sent"),
+    l("推进 / 完成","Advanced / done"),l("完成周期中位数","Median lead time"),l("待拍板 / 滞留","Needs you / stalled"),
+    l("震荡 / 关闭后投入","Oscillating / post-close")];
+  return <details className="owner-products" onToggle={event=>setExpanded(event.currentTarget.open)}>
+    <summary>{l("跨产品对比","Compare products")} · {groups.length}
+      <small>{l("投入、交付周期与风险","Spend, lead time and risk")}</small>
+    </summary>
+    <div className="owner-line">
+      <span>{l("排序","Sort")}</span>
+      {(["tokens","completed","needsYou"] as const).map((field,index)=>
+        <button key={field} aria-pressed={sort===field} onClick={()=>setSort(field)}>
+          {["Token",l("已完成","Completed"),l("待拍板","Needs you")][index]} ↓
+        </button>)}
+    </div>
+    <div className="owner-product-table">
+      <table>
+        <thead><tr>{headings.map(label=><th key={label}>{label}</th>)}</tr></thead>
+        <tbody>{ordered.map(({key,name,paths,metrics:m,progress,risk})=>
+          <tr key={key}>
+            <td data-label={headings[0]}>{paths.length===1 ? <button title={paths[0]} onClick={()=>open(paths[0])}>{name}</button>
+              : <details><summary>{name} · {paths.length}</summary>{paths.map(p=>
+                <button title={p} key={p} onClick={()=>open(p)}>{project(p)}</button>)}</details>}</td>
+            <td data-label={headings[1]}>{m.covered ? tokens(m.tokens)+(m.covered<m.executions?"*":"") : m.executions ? missing : "—"}
+              {measured>0 && m.covered>0 && <small>{l("占已采集","Measured share")} {(100*m.tokens/measured).toFixed(1)}%</small>}
+              <small>{m.unpriced && !m.cost ? missing : money(m.cost)}{m.covered && (m.unpriced || m.covered<m.executions) ? "*" : ""}</small></td>
+            <td data-label={headings[2]}>{runtime(m)}<small>{m.dispatches}</small></td>
+            <td data-label={headings[3]}>{progress.advanced} / {progress.completed}</td>
+            <td data-label={headings[4]}>{progress.medianLeadMs===null ? "—" : duration(progress.medianLeadMs)}</td>
+            <td data-label={headings[5]} className={risk.needsYou ? "owner-warning" : ""}>{risk.needsYou} / {risk.stalled}</td>
+            <td data-label={headings[6]}>{risk.oscillating} / {risk.afterClosure}</td>
+          </tr>)}</tbody>
+      </table>
+    </div>
+    <small>{l("同一 Orca 仓库下的工作区合并统计。完成周期按所选时段内完成的事项从创建到关闭计算。风险按事项数统计，待拍板与滞留取当前状态。* 表示数据不全。",
+      "Workspaces in one Orca repository are grouped. Lead time runs from creation to closure for items completed in range. Risks count items. Decisions and stalls use current status. * Partial data.")}
+      {excluded>0 && l(` 未计入 ${excluded} 项归属不明的事项。`,` ${excluded} items without a unique workspace excluded.`)}</small>
+  </details>;
 }
 
 function ModelTable({ metrics }: { metrics: Investment }) {
@@ -336,6 +392,8 @@ export function OwnerDashboard({ snapshot, setSnapshot, scope, changeProject, li
     </form>}
     {snapshot?.warnings.map(w => <p key={w} className="owner-warning">{warnings[w]}</p>)}
     {snapshot && items.length > 0 && <>
+      {!scope && !linkedId && <ProductComparison items={items} from={from} now={now} limits={limits}
+        open={key=>{setFilter("all");setSearch("");switchScope(key);}} />}
       <DecisionPanel key={JSON.stringify([scope,linkedId,range,limits])} advice={advice} open={(item,group) => {setFocusGroup(group); setSelected(item);}} choices={choices} />
       <div className="owner-stats">{filters.map(f => <button key={f} data-filter={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
         {labels[f]}<strong>{rows.filter(r => matches(r,f)).length}</strong>

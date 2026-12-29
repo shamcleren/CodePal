@@ -10,7 +10,7 @@ export async function testOwnerMcp(runtime:Runtime) {
   try {
     await client.connect(transport,{timeout:5000});
     const {tools} = await client.listTools(undefined,{timeout:5000});
-    return ["codepal_decisions","codepal_evidence","codepal_handoff","codepal_preflight"]
+    return ["codepal_compare","codepal_decisions","codepal_evidence","codepal_handoff","codepal_preflight"]
       .every(name=>tools.some(t=>t.name===name && t.annotations?.readOnlyHint));
   } catch { return false; }
   finally { await client.close().catch(()=>{}); }

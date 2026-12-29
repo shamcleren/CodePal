@@ -13,11 +13,13 @@ export type Usage = {
 };
 export type Interval = { start: number; end: number };
 export type Execution = {
+  orcaSessionId?: string;
   turns: Interval[]; sessionId?: string; taskTitle?: string; report?: string;
   id: string; agent: string; model: string; effort: string; start: number; end: number | null;
   exit: string; retry: boolean; note?: string; usage: Usage[]; ambiguous?: boolean;
 };
 export type OwnerItem = {
+  ownerBotId?: string; productKey?: string; mixedProject?: boolean;
   id: string; number: number; title: string; project: string; state: string;
   created: number; closed: number | null; changes: Change[]; runs: Execution[];
   latestNote?: { at: number; text: string };
@@ -26,6 +28,7 @@ export type OwnerItem = {
 export type OwnerSnapshot = {
   now: number; items: OwnerItem[];
   excludedWithoutUniqueProject?: number;
+  excluded?: {noDispatch:number;unknownWorkspace:number;mixed:number};
   warnings: ("items" | "dispatch" | "sessions" | "usage" | "ambiguous")[];
 };
 

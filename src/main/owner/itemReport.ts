@@ -1,3 +1,4 @@
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { closed, defaults, evaluateItem, hour, type Execution, type OwnerItem } from "../../shared/ownerDashboard";
 
@@ -10,31 +11,68 @@ function reported(run: Execution) {
   if (!run.report) return undefined;
   const checks = Array.from(run.report.matchAll(/(?:\b([\w.-]+\.sh|cargo test|npm test|pytest)\s+)?\b(?:rc|exit(?:[ _-]?code)?)\s*[:=]?\s*(-?\d{1,5})\b/gi),
     m => ({command:m[1],exitCode:Number(m[2])})).slice(0,6);
-  const commits = run.report.match(/\b[0-9a-f]{7,40}\b/gi)?.slice(0,4) ?? [];
+  const commits = run.report.match(/\b[0-9a-f]{7,40}\b/gi)?.filter(id=>/[a-f]/i.test(id)).slice(0,4) ?? [];
   return {source:"tasks.result.subject", checks, commits};
 }
 
-function observed(db: DatabaseSync | undefined, run: Execution, now: number) {
-  if (!run.sessionId) return {coverage:"no_session"};
+type ResultRow = {timestamp:number; tone:string; code:number|null; excerpt?:string};
+
+function results(rows:ResultRow[], source:"codepal"|"orca_journal") {
+  const sample = rows.slice(0,100);
+  const checks = sample.flatMap(row => {
+    const marker = row.excerpt?.match(/^(?:process exited with code|exit code|exit_code)\s*[:=]?\s*(-?\d{1,5})\b/i);
+    const code = typeof row.code === "number" && Number.isInteger(row.code) ? row.code : marker ? Number(marker[1]) : undefined;
+    return code === undefined ? [] : [{at:time(row.timestamp),exitCode:code,
+      source:source==="orca_journal" ? "orca.tool-call.exitCode" : typeof row.code === "number" ? "tool_result.metadata" : "tool_result.marker"}];
+  });
+  return {coverage:"recorded",source, truncated:rows.length>100 || checks.length>10,
+    toolResults:sample.length, errors:sample.filter(row=>row.tone==="error").length,
+    withExitCode:checks.length, nonzero:checks.filter(c=>c.exitCode!==0).length, checks:checks.slice(0,10)};
+}
+
+function observed(db: DatabaseSync | undefined, journal:DatabaseSync | undefined, run: Execution, now: number) {
   if (run.ambiguous) return {coverage:"overlap"};
-  if (!db) return {coverage:"unavailable"};
-  try {
-    const rows = db.prepare(`SELECT timestamp, tone,
-      CASE WHEN json_valid(meta_json) THEN coalesce(json_extract(meta_json,'$.exitCode'),
-        json_extract(meta_json,'$.exit_code')) END code, substr(body,1,200) excerpt
-      FROM session_activity_items WHERE session_id=? AND timestamp>=? AND timestamp<?
-        AND kind='tool' AND tool_phase='result' ORDER BY timestamp DESC LIMIT 101`)
-      .all(run.sessionId, run.start, run.end ?? now+1);
-    const checks = rows.slice(0,100).flatMap(row => {
-      const marker = String(row.excerpt).match(/^(?:process exited with code|exit code|exit_code)\s*[:=]?\s*(-?\d{1,5})\b/i);
-      const code = typeof row.code === "number" && Number.isInteger(row.code) ? row.code : marker ? Number(marker[1]) : undefined;
-      return code === undefined ? [] : [{at:time(Number(row.timestamp)),exitCode:code,
-        source:typeof row.code === "number" ? "tool_result.metadata" : "tool_result.marker"}];
-    });
-    return {coverage:rows.length ? "recorded" : "missing", truncated:rows.length>100 || checks.length>10,
-      toolResults:Math.min(100,rows.length), errors:rows.slice(0,100).filter(row=>row.tone==="error").length,
-      nonzero:checks.filter(c=>c.exitCode!==0).length, checks:checks.slice(0,10)};
-  } catch { return {coverage:"unavailable"}; }
+  const end = Math.min(run.end ?? now+1,now+1);
+  let rows:ResultRow[] | undefined;
+  if (db && run.sessionId) {
+    try {
+      rows = db.prepare(`SELECT timestamp, tone,
+        CASE WHEN json_valid(meta_json) THEN coalesce(json_extract(meta_json,'$.exitCode'),
+          json_extract(meta_json,'$.exit_code')) END code, substr(body,1,200) excerpt
+        FROM session_activity_items WHERE session_id=? AND timestamp>=? AND timestamp<?
+          AND kind='tool' AND tool_phase='result' ORDER BY timestamp DESC LIMIT 101`)
+        .all(run.sessionId, run.start, end) as ResultRow[];
+    } catch { /* Try the dispatch's exact Orca session below. */ }
+  }
+  const primary = rows?.length ? results(rows,"codepal") : undefined;
+  if (primary?.withExitCode) return primary;
+  let fallback:ResultRow[] | undefined;
+  if (journal && run.orcaSessionId) {
+    try {
+      // A resumed chat can span many dispatches. Never read command text, output
+      // or hidden entries, and never add two counts for the same tools.
+      fallback = journal.prepare(`SELECT json_extract(payload_json,'$.observedAt') timestamp,
+        CASE json_extract(payload_json,'$.body.state') WHEN 'failed' THEN 'error' ELSE '' END tone,
+        json_extract(payload_json,'$.body.exitCode') code
+        FROM journal_items WHERE session_id=? AND hidden=0 AND kind='tool-call' AND json_valid(payload_json)
+        AND json_extract(payload_json,'$.body.state') IN ('completed','failed')
+        AND json_type(payload_json,'$.observedAt')='integer'
+        AND json_extract(payload_json,'$.observedAt')>=? AND json_extract(payload_json,'$.observedAt')<?
+        ORDER BY timestamp DESC LIMIT 101`).all(run.orcaSessionId,run.start,end) as ResultRow[];
+    } catch { /* Older journals may not have structured tool calls. */ }
+  }
+  if (fallback?.length) {
+    const secondary = results(fallback,"orca_journal");
+    if (!primary) return secondary;
+    if (secondary.withExitCode) return {...secondary,codepalActivity:primary};
+  }
+  return primary ?? {coverage:!run.sessionId && !run.orcaSessionId ? "no_session" :
+    rows || fallback ? "missing" : "unavailable"};
+}
+
+function openHistory(file:string) {
+  try { return new DatabaseSync(file,{readOnly:true,allowExtension:false}); }
+  catch { return undefined; }
 }
 
 export function itemReport(tool: ReportTool, item: OwnerItem, scoped: OwnerItem[], now: number, history: string,
@@ -46,13 +84,17 @@ export function itemReport(tool: ReportTool, item: OwnerItem, scoped: OwnerItem[
     task:run.taskTitle?.slice(0,180), retry:run.retry, reported:reported(run),
   });
   if (tool === "codepal_evidence") {
-    let db: DatabaseSync | undefined;
+    const db = openHistory(history);
+    const journal = openHistory(path.resolve(path.dirname(history),"../Orca/agent-session-domain.db"));
     try {
-      try { db = new DatabaseSync(history,{readOnly:true,allowExtension:false}); }
-      catch { /* Individual dispatch records remain useful without local tool history. */ }
+      const runs = recent.map(r=>({...describe(r),observed:observed(db,journal,r,now)}));
       return {...base, acceptance:"unverified", newestFirst:true,
-        runs:recent.map(r => ({...describe(r),observed:observed(db,r,now)}))};
-    } finally {db?.close();}
+        interpretation:"Tool exits are observations, not proof of test coverage, a commit or release acceptance. Missing evidence is unknown.",
+        sample:{runs:runs.length,recorded:runs.filter(r=>r.observed.coverage==="recorded").length,
+          missing:runs.filter(r=>r.observed.coverage==="missing").length,
+          withExitCode:runs.filter(r=>"withExitCode" in r.observed && r.observed.withExitCode).length},
+        runs};
+    } finally {db?.close();journal?.close();}
   }
 
   const confirmed = scoped.filter(i=>item.dependencies.includes(i.number));

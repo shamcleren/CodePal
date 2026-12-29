@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { OrcaBot, OrcaMcpRequest, OrcaMcpResponse, OwnerMcpState } from "../../shared/ownerMcp";
+import { readPreference, setPreference } from "../owner/ownerContext";
 import { ownerEntry, type Runtime } from "./ownerMcp";
 
 type Run = (args:string[]) => Promise<unknown>;
@@ -28,9 +29,10 @@ export function orcaRunner(home:string, isolated:boolean):Run {
   };
 }
 
-function toolSpec(runtime:Runtime, id:string, notes:boolean) {
+function toolSpec(runtime:Runtime, id:string, notes:boolean,legacy=false) {
   // Orca takes one command string. Never interpolate bot names or renderer input.
   const entry = ownerEntry(runtime,"",notes);
+  if (!legacy) entry.args.splice(2,0,"--bot-id",id);
   const tokens = [entry.command,...entry.args].map(arg=>{
     if (/[\r\n\0$\x60"\\]/.test(arg)) throw new Error("Unsupported app path");
     return /^[a-zA-Z0-9_./-]+$/.test(arg) ? arg : JSON.stringify(arg);
@@ -68,21 +70,23 @@ export function createOrcaMcp(run:Run) {
       || !info.own.every(isTool) || !info.inherited.every(isTool)) return unavailable;
     const isCodePal = (t:Tool)=>/^codepal-owner(?:-|$)/i.test(t.name);
     const own = info.own.filter(isCodePal);
+    const defaultProject = readPreference(runtime.home,id);
     if (own.length) {
       for (const notes of [false,true]) {
-        const spec = toolSpec(runtime,id,notes);
-        if (own.length===1 && own[0].name===spec.name) {
-          return {file:spec.name,status:"connected",notes,problem:!!info.problems?.[spec.name]};
+        // v1.10 entries rely on the bot working directory, keep managing them in place.
+        const match = [false,true].map(legacy=>toolSpec(runtime,id,notes,legacy)).find(s=>s.name===own[0].name);
+        if (own.length===1 && match) {
+          return {file:match.name,status:"connected",notes,defaultProject,problem:!!info.problems?.[match.name]};
         }
       }
       return {file:"",status:"conflict"};
     }
-    return info.inherited.some(isCodePal) ? {file:"",status:"inherited"} : {file:"",status:"ready"};
+    return info.inherited.some(isCodePal) ? {file:"",status:"inherited",defaultProject} : {file:"",status:"ready"};
   }
 
   return async (runtime:Runtime,request:OrcaMcpRequest):Promise<OrcaMcpResponse> => {
     if (request?.action==="list") return {bots:await list()};
-    if (!request || !["status","connect","disconnect"].includes(request.action)
+    if (!request || !["status","connect","disconnect","preference"].includes(request.action)
       || !ids.has(request.botId) || typeof request.notes!=="boolean") return unavailable;
     const {botId,action,notes} = request;
     if (busy.has(botId)) return unavailable;
@@ -90,6 +94,11 @@ export function createOrcaMcp(run:Run) {
     try {
       const current = await inspect(runtime,botId);
       if (action==="status") return current;
+      if (action==="preference") {
+        if (!["connected","inherited"].includes(current.status) || typeof request.defaultProject!=="string") return unavailable;
+        setPreference(runtime.home,botId,request.defaultProject);
+        return {...current,defaultProject:request.defaultProject};
+      }
       if (action==="connect") {
         if (current.status!=="ready") return current;
         if (!fs.existsSync(runtime.script)) return unavailable;

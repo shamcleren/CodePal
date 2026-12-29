@@ -8,7 +8,7 @@ const secondary = primary+" integration-panel__refresh--secondary";
 const unavailable:OwnerMcpState = {status:"unavailable",file:""};
 type Target = McpClient | OrcaBot;
 
-export function OwnerMcpPanel({onChange}:{onChange:()=>void}) {
+export function OwnerMcpPanel({onChange,projects}:{onChange:()=>void;projects:string[]}) {
   const {locale} = useI18n();
   const l = (zh:string,en:string) => locale==="zh-CN" ? zh : en;
   const [notes,setNotes] = useState(false);
@@ -93,6 +93,25 @@ export function OwnerMcpPanel({onChange}:{onChange:()=>void}) {
         {!state && <small>{l("正在检查…","Checking…")}</small>}
         {state?.status==="inherited" && <small>{l("已从客户端继承，请在客户端管理。","Inherited. Manage in the client.")}</small>}
         {connected && <small>{state.project || l("全部项目","All projects")} · {state.notes ? l("含说明","With notes") : l("不含说明","No notes")}</small>}
+        {!client && (connected || state?.status==="inherited") && <label className="owner-mcp-default">
+          {l("默认查看","Default view")}
+          <select value={state.defaultProject ?? ""} disabled={busy}
+            aria-label={target.name+l(" 默认项目"," default project")}
+            onChange={event=>{
+              const defaultProject = event.currentTarget.value;
+              void run(async()=>{
+                const result=await window.codepal.orcaMcp({action:"preference",botId:target.id,notes:false,defaultProject});
+                if (!("status" in result) || result.defaultProject!==defaultProject) throw new Error();
+                status(key,result);
+                setMessage(l("已保存默认视图。下次查询生效，仍可指定其他项目。","Default saved for the next query. You can still ask about other projects."));
+              });
+            }}>
+            <option value="">{l("自动识别","Automatic")}</option>
+            <option value="*">{l("全部项目","All projects")}</option>
+            {[...new Set([...projects,...(state.defaultProject?.startsWith("/")?[state.defaultProject]:[])])].map(p=>
+              <option key={p} value={p}>{p.split("/").at(-1)} · {p}</option>)}
+          </select>
+        </label>}
         {client && state?.file && <small title={state.file}>{state.file.replace(/^.*\/(\.cursor\/mcp\.json|\.claude\.json|\.codex\/config\.toml|\.gemini\/config\/mcp_config\.json)$/, "~/$1")}</small>}
         {state?.status==="conflict" && <small role="alert">{l("已有同名或自定义配置，已保留。","Existing or edited entry preserved.")}</small>}
         {(state?.status==="unavailable" || state?.problem) && <small role="alert">{client ? error :
@@ -114,8 +133,8 @@ export function OwnerMcpPanel({onChange}:{onChange:()=>void}) {
       <button className={secondary} disabled={busy} onClick={reload}>{l("刷新","Refresh")}</button>
     </div>
     <div className="display-panel__subtitle">{l(
-      "一次接入，可只读查询全部项目。可问「哪些事需要我拍板？」或指定项目名。标题和结果可能发送给模型。",
-      "Connect once for read-only access to all projects. Ask “What needs my decision?” or specify a project. Titles and results may reach the model.")}</div>
+      "默认识别当前项目，也可指定项目或问「对比各产品近 7 天投入和进展」。所有项目均可只读查询。标题和结果可能发送给模型。",
+      "Detect the current project automatically or compare products over 7 days. All projects are readable. Titles and results may reach the model.")}</div>
     <label><input type="checkbox" checked={notes} disabled={busy} onChange={e=>setNotes(e.target.checked)}/>
       {l("接入时附上交接说明摘录","Include handoff excerpts when connecting")}</label>
     <div className="owner-mcp-heading"><b>{l("通用客户端","Clients")}</b>
@@ -130,8 +149,8 @@ export function OwnerMcpPanel({onChange}:{onChange:()=>void}) {
       <button className={secondary} disabled={busy} onClick={()=>void run(async()=>{
         const ok = await window.codepal.testOwnerMcp();
         if (!ok) throw new Error();
-        setMessage(l("本机服务正常，已发现 4 个只读工具。请在客户端确认是否已加载。",
-          "Local server ready with 4 read-only tools. Check that the client has loaded them."));
+        setMessage(l("本机服务正常，已发现 5 个只读工具。请在客户端确认是否已加载。",
+          "Local server ready with 5 read-only tools. Check that the client has loaded them."));
       })}>{l("测试本机服务","Test local server")}</button>
       <button className={secondary} disabled={busy} onClick={()=>void run(async()=>{
         const result=await window.codepal.ownerMcp({action:"copy",client:"codex",project:"",notes});
@@ -143,8 +162,8 @@ export function OwnerMcpPanel({onChange}:{onChange:()=>void}) {
     {message && <small role="status">{message}</small>}
     {alert && <small role="alert">{alert}</small>}
     <details><summary>{l("接入后怎么用？","How do I use it?")}</summary>
-      {l("重新加载 MCP 或新开会话。请 Agent 用 codepal_decisions 查待决事项，codepal_preflight 查重，codepal_handoff 看进展，codepal_evidence 核对证据。修改 Bot 的摘录权限需断开后重新接入。",
-        "Reload MCP or open a new chat. Ask for codepal_decisions to prioritize work, codepal_preflight before dispatch, codepal_handoff for progress and codepal_evidence for checks. Reconnect a bot to change note access.")}
+      {l("重新加载 MCP 或新开会话。请 Agent 用 codepal_compare 对比产品，codepal_decisions 查待决事项，codepal_preflight 查重，codepal_handoff 看进展，codepal_evidence 核对证据。修改 Bot 的摘录权限需断开后重新接入。",
+        "Reload MCP or open a new chat. Ask for codepal_compare to compare products, codepal_decisions to prioritize work, codepal_preflight before dispatch, codepal_handoff for progress and codepal_evidence for checks. Reconnect a bot to change note access.")}
     </details>
   </section>;
 }
