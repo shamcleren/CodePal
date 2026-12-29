@@ -1,3 +1,4 @@
+import type { OwnerMcpRequest, OwnerMcpState } from "../../shared/ownerMcp";
 import type { AccountQuotaHistory, AccountQuotaMenuItem, AccountQuotaOverview, AccountQuotaProvider, AccountQuotaReading, QuotaMenuDisplay } from "../../shared/accountQuotaTypes";
 import type { ProjectDailyGitActivity, ProjectGitStatus } from "../../shared/gitContextTypes";
 import type { EnvironmentAuditReport } from "../../shared/environmentAuditTypes";
@@ -34,6 +35,9 @@ import type { AppUpdateState } from "../../shared/updateTypes";
 import type { UsageOverview, TokenStatsFilters, TokenStatsResult, ModelPricing, SessionStatsEntry } from "../../shared/usageTypes";
 
 contextBridge.exposeInMainWorld("codepal", {
+  ownerMcp(request:OwnerMcpRequest) {
+    return ipcRenderer.invoke("codepal:owner-mcp",request) as Promise<OwnerMcpState>;
+  },
   getSessions() {
     return ipcRenderer.invoke("codepal:get-sessions") as Promise<SessionRecord[]>;
   },

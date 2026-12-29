@@ -79,11 +79,15 @@ CodePal 按项目整理 Claude Code、Codex、Cursor 等工具的会话，把等
 
 仓库提供 [Homebrew Cask 定义](packaging/homebrew/codepal.rb)，可用于本地安装或自定义 Tap。
 
-## 伴侣 CLI
+## Agent 接入与命令行
 
-CodePal 附带零依赖 Node 命令行工具（[`scripts/codepal-cli.mjs`](scripts/codepal-cli.mjs)），可直接只读查询本机 `history.sqlite`（当前需从仓库本地运行，尚未打进 `.dmg` 安装包）：
+打开「设置 → Agent 接入」，选择项目后可一键接入 Codex、Claude Code 或 Cursor。通过[只读 MCP 工具](scripts/owner-mcp/README.md)查询管理建议、派工前检查、事项交接和验收证据。客户端所有工作区都能查询授权项目，交接备注需单独开启。
+
+本分支的 macOS 构建包含 MCP 服务和[伴侣 CLI](scripts/codepal-cli.mjs)。命令行也可从源码运行。
 
 ```bash
+ELECTRON_RUN_AS_NODE=1 /Applications/CodePal.app/Contents/MacOS/CodePal /Applications/CodePal.app/Contents/Resources/codepal-cli.mjs status
+
 # 直接从仓库运行
 node scripts/codepal-cli.mjs status [--limit 15] [--json]
 node scripts/codepal-cli.mjs quota [--json]

@@ -323,7 +323,8 @@ export function runCodepalCli(argv, options = {}) {
 }
 
 const isDirectExecution =
-  process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+  process.argv[1] && fs.existsSync(process.argv[1]) &&
+  import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href;
 
 if (isDirectExecution) {
   const res = runCodepalCli(process.argv.slice(2));

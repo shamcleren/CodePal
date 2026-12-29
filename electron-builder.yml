@@ -4,8 +4,14 @@ directories:
   output: release
 files:
   - out/**/*
+  - "!out/tools/**"
   - package.json
   - config/settings.template.yaml
+extraResources:
+  - from: out/tools/owner-mcp.cjs
+    to: owner-mcp.cjs
+  - from: scripts/codepal-cli.mjs
+    to: codepal-cli.mjs
 asar: true
 npmRebuild: false
 afterAllArtifactBuild: scripts/afterAllArtifactBuild.cjs

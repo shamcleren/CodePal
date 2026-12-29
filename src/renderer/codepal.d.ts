@@ -34,7 +34,10 @@ import type { SessionActionType, SessionCapabilityManifest } from "../shared/cap
 import type { AppUpdateState } from "../shared/updateTypes";
 import type { UsageOverview, TokenStatsFilters, TokenStatsResult, ModelPricing, SessionStatsEntry, SessionTokenUsageResult } from "../shared/usageTypes";
 
+import type { OwnerMcpRequest, OwnerMcpState } from "../shared/ownerMcp";
+
 export type CodePalApi = {
+  ownerMcp: (request: OwnerMcpRequest) => Promise<OwnerMcpState>;
   getSessions: () => Promise<SessionRecord[]>;
   clearSessionHistory: () => Promise<SessionRecord[]>;
   getProjectGitStatuses?: (projectPaths: string[]) => Promise<Record<string, ProjectGitStatus>>;

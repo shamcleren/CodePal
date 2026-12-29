@@ -161,3 +161,15 @@ test("shows item comments as quotes only, and keeps wait reasons separate from c
   expect(advice.action).toContain("先核实是否在等 #1");
   expect(advice.fact).not.toContain("#9");
 });
+
+test("an MCP project scope excludes mixed items, unrelated sessions and unreadable dispatch metadata", () => {
+  const scoped = {...input,project:"/projects/Hourwing",skipUsage:true};
+  const db = new DatabaseSync(path.join(input.dir,"orchestration.db"));
+  db.exec("UPDATE worker_dispatches SET worktree_id='repo::/projects/Editor' WHERE dispatch_id='d2'");
+  const snapshot = readOwner(scoped,now);
+  expect(snapshot.items.map(i=>i.number)).not.toContain(1);
+  expect(snapshot.items.every(i=>i.project===scoped.project)).toBe(true);
+  db.exec("DROP TABLE dispatch_contexts");
+  db.close();
+  expect(readOwner(scoped,now)).toMatchObject({items:[], warnings:["dispatch"]});
+});

@@ -16,6 +16,7 @@ import type {
 import type { AppUpdateState } from "../shared/updateTypes";
 import type { ModelPricing, UsageOverview } from "../shared/usageTypes";
 import { DisplayPreferencesPanel } from "./components/DisplayPreferencesPanel";
+import { OwnerMcpPanel } from "./components/OwnerMcpPanel";
 import { EnvironmentAuditPanel } from "./components/EnvironmentAuditPanel";
 import { HistorySettingsPanel } from "./components/HistorySettingsPanel";
 import { IntegrationPanel, needsIntegrationRepair } from "./components/IntegrationPanel";
@@ -158,6 +159,7 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [historyInspectTarget, setHistoryInspectTarget] = useState<AnalysisTarget | null>(null);
   const [projectKey, setProjectKey] = useState("");
+  const [mcpRevision,setMcpRevision] = useState(0);
   const [ownerSnapshot, setOwnerSnapshot] = useState<OwnerSnapshot>();
   const [linkedId, setLinkedId] = useState<string>();
   const selectProject = useCallback((key: string) => {
@@ -220,6 +222,10 @@ export function App() {
     if (projectKey) include(projectKey);
     return new Map([...labels].sort((a,b) => a[1].localeCompare(b[1])));
   }, [projects, ownerSnapshot, workReviewHistorySessions, projectKey, unknownProject]);
+  const mcpProjects = useMemo(() => {
+    const paths = new Set(ownerSnapshot?.items.map(item=>sessionProjectKey(item.project)));
+    return new Map([...workbenchProjects].filter(([key])=>key.startsWith("/") && paths.has(key)));
+  },[workbenchProjects,ownerSnapshot]);
   const linkedItem = ownerSnapshot?.items.find(item => item.id === linkedId);
   const projectFilter = useMemo(() => ({
     groups: projects,
@@ -874,7 +880,8 @@ export function App() {
               ) : null}
               {activeSettingsSection === "integrations" ? (
                 <div className="settings-stack">
-                  <EnvironmentAuditPanel />
+                  <OwnerMcpPanel projects={mcpProjects} selected={projectKey || ""} onChange={()=>setMcpRevision(n=>n+1)} />
+                  <EnvironmentAuditPanel key={mcpRevision} />
                   <IntegrationPanel
                     showHeader={false}
                     diagnostics={integrationDiagnostics}

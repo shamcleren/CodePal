@@ -79,11 +79,15 @@ Use **macOS 14 or later on Apple Silicon**. Download the signed, notarized arm64
 
 A [Homebrew cask definition](packaging/homebrew/codepal.rb) is available for a local or custom tap.
 
-## Companion CLI
+## Agent integrations and Companion CLI
 
-CodePal includes a zero-dependency Node CLI ([`scripts/codepal-cli.mjs`](scripts/codepal-cli.mjs)) that reads your local `history.sqlite` in read-only mode (available from a local clone of this repository; not yet bundled inside the `.dmg`):
+Open **Settings → Agent Integrations**, select a project and connect Codex, Claude Code or Cursor. The [read-only MCP tools](scripts/owner-mcp/README.md) provide decision guidance, preflight checks, handoffs and evidence. All workspaces in the selected client can query that project. Note excerpts are opt-in.
+
+Mac builds from this branch include the MCP server and [Companion CLI](scripts/codepal-cli.mjs). You can also run the CLI from source.
 
 ```bash
+ELECTRON_RUN_AS_NODE=1 /Applications/CodePal.app/Contents/MacOS/CodePal /Applications/CodePal.app/Contents/Resources/codepal-cli.mjs status
+
 # Run directly from the repository
 node scripts/codepal-cli.mjs status [--limit 15] [--json]
 node scripts/codepal-cli.mjs quota [--json]

@@ -7,12 +7,14 @@ import type { ModelPricing } from "../../shared/usageTypes";
 import { hour, rangeStart, ranges, sumTokens, type Interval, type Execution, type OwnerItem, type OwnerSnapshot, type Usage } from "../../shared/ownerDashboard";
 
 export type OwnerInput = {
+  project?: string;
+  skipUsage?: boolean;
   dir: string; history: string | null; pricing: ModelPricing[]; prices: ModelPricingHistoryEntry[];
 };
 type Dispatch = {
   id: string; task: string; origin: string | null; session: string; start: string; end: string | null;
   agent: string; model: string; effort: string; project: string; exit: string; retry: string | null;
-  note: string | null; deps: string; title: string | null;
+  note: string | null; deps: string; title: string | null; report: string | null;
 };
 
 function read<T>(file: string, query: (db: DatabaseSync) => T): T {
@@ -78,7 +80,8 @@ function loadItems(db: DatabaseSync) {
   return { items, links, chats };
 }
 
-function loadDispatches(db: DatabaseSync) {
+function loadDispatches(db: DatabaseSync, reports: boolean) {
+  const hasReport = reports && db.prepare("SELECT 1 FROM pragma_table_info('tasks') WHERE name='result'").get();
   const hasTitle = db.prepare("SELECT 1 FROM pragma_table_info('tasks') WHERE name='task_title'").get();
   return db.prepare(`SELECT c.id, c.task_id task, c.origin_ref origin, c.assignee_orca_session_id session,
       c.dispatched_at start, c.completed_at end, c.retry_of_dispatch_id retry, substr(c.last_failure,1,300) note,
@@ -86,6 +89,7 @@ function loadDispatches(db: DatabaseSync) {
       coalesce(json_extract(w.start_options,'$.launch.effective.agent'),json_extract(w.start_options,'$.agent')) agent,
       coalesce(json_extract(w.start_options,'$.launch.effective.model'),d.model) model,
       json_extract(w.start_options,'$.launch.effective.effort') effort, t.deps,
+      ${hasReport ? "CASE WHEN json_valid(t.result) THEN substr(json_extract(t.result,'$.subject'),1,512) END" : "NULL"} report,
       ${hasTitle ? "substr(t.task_title,1,240)" : "NULL"} title
     FROM dispatch_contexts c LEFT JOIN worker_dispatches w ON w.dispatch_id=c.id
     LEFT JOIN worker_dock_facts d ON d.dispatch_id=c.id LEFT JOIN tasks t ON t.id=c.task_id
@@ -184,8 +188,8 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
   catch { return { now, items: [], warnings: ["items"] }; }
   const { items, links, chats } = data;
   let dispatches: Dispatch[];
-  try { dispatches = read(path.join(input.dir, "orchestration.db"), loadDispatches); }
-  catch { return { now, items: [...items.values()], warnings: ["dispatch"] }; }
+  try { dispatches = read(path.join(input.dir, "orchestration.db"), db => loadDispatches(db,!!input.project)); }
+  catch { return { now, items: input.project ? [] : [...items.values()], warnings: ["dispatch"] }; }
 
   let sessions = new Map<string, string>();
   let turns = new Map<string, Interval[]>();
@@ -194,6 +198,9 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
       db => nativeSessions(db, new Set(dispatches.map(d => d.session).filter(Boolean)), now)));
   } catch { warnings.push("sessions"); }
 
+  const lastTaskRun = new Map<string,string>();
+  if (input.project) for (const d of dispatches) lastTaskRun.set(d.task,d.id);
+  const mixed = new Set<string>();
   const projects = new Map<string, Set<string>>();
   const owners = new Map<string, OwnerItem>();
   const attempts = new Map<string, Execution[]>();
@@ -217,9 +224,11 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
     if (!item) continue;
     owners.set(d.task, item);
     item.runs.push(run);
+    if (input.project && end !== null && lastTaskRun.get(d.task) === run.id && typeof d.report === "string") run.report = d.report;
     if (item.closed !== null) closures.set(run.id, item.closed);
     const project = d.project?.split("::").at(-1);
     if (project?.startsWith("/")) {
+      if (item.project && path.resolve(item.project) !== path.resolve(project)) mixed.add(item.id);
       item.project ||= project;
       const chat = chats.get(item.id)!;
       const set = projects.get(chat) ?? new Set<string>();
@@ -242,6 +251,27 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
         }
       }
     } catch { /* An unsupported dependency must not hide the dispatch. */ }
+  }
+  if (input.project) {
+    // Do not expose mixed-project items. Keep all attempts for overlap detection.
+    for (const item of items.values()) {
+      if (!item.project || path.resolve(item.project) !== input.project || mixed.has(item.id)) items.delete(item.id);
+    }
+    const inScope = new Set([...items.values()].flatMap(item => item.runs));
+    for (const [session,runs] of attempts) {
+      if (!runs.some(run => inScope.has(run))) {
+        attempts.delete(session);
+        continue;
+      }
+      // Dispatch rows are ordered by start time. Keep overlapping cross-scope claims
+      // for disambiguation, but never return their results or task metadata.
+      let longest:Execution | undefined;
+      for (const run of runs) {
+        if (longest && (longest.end ?? now) > run.start) longest.ambiguous = run.ambiguous = true;
+        if (!longest || (longest.end ?? now) < (run.end ?? now)) longest = run;
+      }
+    }
+    if (input.skipUsage) return {now,warnings,items:[...items.values()]};
   }
   if (!input.history) warnings.push("usage");
   else {

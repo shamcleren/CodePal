@@ -13,7 +13,7 @@ export type Usage = {
 };
 export type Interval = { start: number; end: number };
 export type Execution = {
-  turns: Interval[]; sessionId?: string; taskTitle?: string;
+  turns: Interval[]; sessionId?: string; taskTitle?: string; report?: string;
   id: string; agent: string; model: string; effort: string; start: number; end: number | null;
   exit: string; retry: boolean; note?: string; usage: Usage[]; ambiguous?: boolean;
 };

@@ -84,6 +84,7 @@ function main() {
   runStep("ESLint", "npm", ["run", "lint"]);
   runStep("Model pricing manifest check", "npm", ["run", "pricing:check"]);
   runStep("Companion CLI smoke check", "node", ["scripts/codepal-cli.mjs", "--help"]);
+  runStep("Owner MCP stdio", "npm", ["test", "--prefix", "scripts/owner-mcp"]);
   runStep("Unit & integration tests", "npm", ["test"]);
   runStep("Production build", "npm", ["run", "build"]);
 
