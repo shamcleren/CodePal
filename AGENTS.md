@@ -1,36 +1,17 @@
 # CodePal Agent Guide
 
-This repository relies on the local superpowers workflow and strict local-first, non-intrusive product guardrails.
+CodePal is a local-first, non-intrusive macOS companion for developers using multiple agents. It connects live sessions, quotas, diagnostics and work review. Keep native agents in control.
 
-## Start Every Session
+## Start with the task
 
-1. Read `README.md`.
-2. Read `docs/architecture/design-overview.md`.
-3. Read `docs/context/current-status.md`.
-4. Read `docs/planning/roadmap-next.md` for active priorities and scope boundaries.
-5. For larger changes, check `docs/README.md` before editing code.
-
-## Project Goal
-
-CodePal is a **local-first Mission Control and Agent Observability layer** for heavy multi-agent developers on macOS.
-It unites four local surfaces without acting as a proxy, approval interceptor, or replacement IDE:
-
-1. **Live Mission Control (`Sessions` + Menu Bar Popover)**: unified multi-agent session status, attention queue, live anomaly diagnostics, Git worktree/collision context, and click-to-jump back to the native tool.
-2. **Subscription Quota & Burn-Rate Guard (`Quotas` + Native Menu Bar Pins)**: official CLI/status-derived remaining allowances, 24h/7d/30d quota trend curves, burn-rate pacing (time-to-exhaustion vs reset), and low/reset alerts.
-3. **Local Agent Observability (`Analytics` + Session Trace Analysis)**: Langfuse-inspired per-turn trace timelines (latency, TTFT, tokens, cost, tool P50/P95 & error rates), prompt cache savings ROI, model pricing history, and offline HTML reports.
-4. **Engineering Work Memory (`Work Review` + Full-Text Memory Search)**: project-attributed daily work review paired with local Git outcomes, SQLite FTS5 memory search (`⌘K`), and deterministic standup/handoff Markdown export.
-
-## Current Baseline
-
-- Shipped release baseline: **v1.4.0** (`origin/main`)
-- Desktop stack: Electron + React 19 + TypeScript + electron-vite + Vitest + Tailwind CSS
-- Supported agents: Claude Code (including Agent Teams folding plus Qoder / Qwen / Factory hook-compatible forks), Cursor, Codex, Antigravity (Gemini), CodeBuddy, GoLand / PyCharm (shared CodeBuddy JetBrains path), OpenCode, and Gemini CLI
-- Request proxy / Provider Gateway and remote LLM report generation have been **retired**; startup only attempts safe restoration of legacy routes if still selected
-- Native sessions remain observe-only for approvals and prompt execution; CodePal never blocks or intercepts native agent loops
+- Check the checkout and existing changes before editing. Use the affected code, nearby tests and the nearest `package.json` for current behavior, version and commands. A checkout version alone does not prove a release shipped.
+- For product scope, use `README.md`. For trust boundaries and cross-process changes, read the relevant section of `docs/architecture/design-overview.md`. For a handoff, look up the feature in `docs/context/current-status.md`. Consult `docs/planning/roadmap-next.md` for planning and `docs/README.md` for navigation. Check historical claims against the current branch.
+- Run focused tests in the package that owns the change. The root uses `npm test -- <affected-test-path>`. Check a nested prototype against its own scripts before relying on the desktop suite. For UI work exercise the changed flow with synthetic sessions in the running app. Check the relevant languages, themes and window sizes. Inspect a recording for transitions or timing issues when available. State which interactions were actually verified.
+- Keep release and regression gates below. Use the current release procedure only when the user requests a release. Do not infer permission to tag, push or publish from a verification request.
 
 ## Commands
 
-Run these from the repository root:
+Choose the relevant root commands. Use `npm ci` only when a clean dependency install is required.
 
 ```bash
 npm ci
@@ -41,7 +22,6 @@ npm run lint
 npm run build
 npm run pricing:check
 npm run verify:gate
-npm run release:cut -- 1.4.0 --commit --push
 ```
 
 ### Zero-Regression Automated Release Pipeline
@@ -62,8 +42,3 @@ npm run release:cut -- 1.4.0 --commit --push
 - **Model pricing manifest**: keep model pricing remotely manageable through `https://shamcleren.github.io/CodePal/model-pricing.json`; if pricing changes, follow `docs/model-pricing-maintenance.md`, update `docs/model-pricing.json`, run `npm run pricing:check`, and keep `DEFAULT_MODEL_PRICING_REMOTE_URL` plus `config/settings.template.yaml` aligned.
 - **No bossware**: measure workflow health, quota pacing, cache efficiency, and tool friction for the individual developer — never team rankings or developer productivity scoring.
 - Do not vendor external skill libraries into this repo; keep only project-local guidance here.
-
-## Active Priorities
-
-- **Shipped in `v1.4.0` (Waves 0–3)**: unified Claude Code + Codex + Cursor + Antigravity quotas & burn-rate pacing; live session diagnostics + Prompt Cache Savings ROI + 1-click Handoff Pack; macOS menu bar live status + Popover; lock-free Git context & collision alerts; Git-grounded Work Review + standup export + SQLite FTS5 `⌘K` Command Palette; Global Tool/MCP observability; read-only Agent Environment & MCP Auditor; OpenCode + Gemini CLI + Claude Agent Teams folding; opt-in local OTLP receiver (`127.0.0.1:43180`); and `codepal` Companion CLI + Homebrew Cask template.
-- **Post-`v1.4.0` Focus**: deeper multi-agent real-session calibration & trace fidelity (OpenCode, Gemini CLI, Antigravity, Agent Teams), bundling the `codepal` CLI into macOS releases + publishing an official Homebrew Cask tap, cross-session trace comparison & configurable diagnostic thresholds, and keeping `verify:gate` green before evaluating opt-in ACP handoff sessions.

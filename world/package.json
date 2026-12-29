@@ -1,0 +1,24 @@
+{
+  "name": "codepal-world",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "mac": "npm run build && bash mac/build.sh",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "smoke": "node tests/smoke.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "standalone": "tsc --noEmit && node scripts/build.mjs --standalone",
+    "review": "npm run build && node scripts/build.mjs --review && npm run smoke && node review/export.mjs"
+  },
+  "dependencies": {
+    "lucide": "1.91.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.2"
+  }
+}

@@ -15,6 +15,8 @@ Use this directory by purpose rather than trying to read everything in one pass.
 
 ## Planning
 
+- `docs/architecture/codepal-world-r03.md`
+  CodePal 2.0 R03 Assembly-Line Foundry design: CodeAgent workbenches with dedicated power towers, 4-axis diegetic worker morphology (Vendor color × Model tier armor × Reasoning effort headgear × Live status), elevated conveyor bus to per-project product docks (each with its own Bulletin Board & Overview), and 4 buildable personal civic facilities on native Swift/WebKit + local daemon.
 - `docs/planning/roadmap-next.md`
   Shipped `v1.4.0` milestones and post-`v1.4.0` product roadmap (English).
 - `docs/planning/roadmap-next.zh-CN.md`

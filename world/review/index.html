@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>CodePal 2.0 · 钢铁港装配城邦｜体验评审 R03</title>
+<style>
+*{box-sizing:border-box}body{--base:#071523;--bright:#ecf6ff;--muted:#afc4d3;--sea:#79f2dc;--line:#294052;--gold:#ffbd79;margin:0;padding:0 16px 56px;color:var(--bright);background:#020c16;font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+main,nav{max-width:1280px;margin:auto}
+nav{display:flex;gap:20px;align-items:center;min-height:68px;flex-wrap:wrap;padding:12px 0}
+nav b{margin-right:auto}a,button{color:var(--sea);cursor:pointer;font:inherit;font-weight:550;text-decoration:none}button{border:0}nav a{font-size:14px}
+.action{display:inline-block;padding:10px 21px;border-radius:12px;color:var(--base);background:var(--sea)}
+a:hover,button:hover{filter:brightness(1.16);text-decoration:underline;text-underline-offset:4px}
+.page{container-type:inline-size;position:relative;isolation:isolate;aspect-ratio:16/10;overflow:hidden;margin-bottom:22px;background:var(--base);border-radius:18px}
+.page:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 100% 0,#16445a76,transparent 58%)}
+.inner{position:absolute;inset:0;padding:3.3cqw 4.4cqw;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
+header,footer{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:1.1cqw;letter-spacing:.07em;gap:12px}
+header{margin-bottom:2.1cqw}header b{display:flex;gap:.9cqw;align-items:center;font-weight:620;color:var(--sea)}
+header b:before{content:"";display:block;width:1.3cqw;height:1.18cqw;background:var(--sea);clip-path:polygon(50% 0,100% 25%,100% 40%,50% 65%,12% 45%,12% 62%,50% 82%,100% 56%,100% 73%,50% 100%,0 73%,0 25%)}
+footer{position:absolute;left:4.4cqw;right:4.4cqw;bottom:2.5cqw;font-size:1.02cqw;letter-spacing:.025em}
+h1,h2,h3,p,figure{margin:0}h1{font-size:6.5cqw;line-height:1.1;letter-spacing:-.045em}h2{font-size:3.15cqw;letter-spacing:-.03em;line-height:1.22;font-weight:640}h3{font-size:1.56cqw;line-height:1.38;font-weight:610}
+p{color:var(--muted);font-size:1.34cqw}
+.lead{margin-top:.85cqw;max-width:88cqw;font-size:1.44cqw}
+.mint{color:var(--sea)}.gold{color:var(--gold)}
+.cover .inner{justify-content:center;background:linear-gradient(90deg,#071523 1%,#071523f2 28%,#07152375 54%,transparent 72%),linear-gradient(0deg,#071523b5,transparent 24%)}
+.cover header{position:absolute;top:3.3cqw;left:4.4cqw;right:4.4cqw}
+.cover h1{margin:.9cqw 0 1.2cqw}
+.cover h3{font-size:1.96cqw;font-weight:550}
+.cover p{margin:1.5cqw 0 2.2cqw;max-width:36cqw}
+.cover img{position:absolute;height:124%;width:auto;left:4%;top:-12%;z-index:-1}
+.cover .action,.links a{font-size:1.32cqw;padding:1cqw 1.85cqw}
+.kicker{font:550 1.2cqw/1.4 ui-monospace,"SF Mono",monospace;letter-spacing:.15em;color:var(--sea)}
+.split{display:grid;align-items:start;grid-template-columns:1.88fr 1fr;gap:2.4cqw;margin-top:2.1cqw}
+.split figure img,.pair img{width:100%;display:block;border-radius:1cqw;box-shadow:0 0 0 1px var(--line)}
+figcaption{margin-top:.72cqw;color:var(--muted);font-size:1.08cqw}
+.notes{display:grid;gap:1.2cqw}
+.notes div{padding-top:.96cqw;border-top:1px solid var(--line)}
+.notes p{margin-top:.42cqw;font-size:1.26cqw}
+.rows{margin-top:2cqw}
+.row{display:grid;grid-template-columns:6.6cqw 24cqw 1fr;gap:1.8cqw;align-items:baseline;padding:1.38cqw 0;border-top:1px solid var(--line)}
+.row .num{font:500 1.4cqw ui-monospace,monospace;color:var(--sea)}
+.row p{font-size:1.38cqw}
+.tip{color:var(--gold);font-size:1.24cqw}
+.links{margin-top:1.1cqw;display:flex;gap:1.3cqw;align-items:center}
+.links p{font-size:1.2cqw}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:1.7cqw;margin:1.9cqw 0 1.25cqw}
+.pair img{aspect-ratio:1.6;object-fit:cover}
+.pair figcaption{font-size:1.24cqw;line-height:1.54}
+.pipeline+.rows .row{padding:1.14cqw 0}
+.pipeline{display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1fr;gap:1.05cqw;margin-top:1.8cqw;align-items:center;color:var(--sea)}
+.pipeline span{border:1px solid var(--line);background:#13293b;border-radius:1cqw;padding:1.4cqw;font-size:1.38cqw}
+.pipeline small{display:block;font-size:1.06cqw;color:var(--muted);margin-top:.22cqw}
+.form{background:var(--base);padding:clamp(24px,4vw,55px);border-radius:18px}
+.form h2{font-size:26px}.form p,label{font-size:15px}.form p{margin:10px 0 22px}
+label{display:block;margin:17px 0}textarea{width:100%;display:block;resize:vertical;font:inherit;background:#0e2436;border:1px solid var(--line);color:var(--bright);padding:11px 13px;border-radius:10px;margin-top:8px}
+input:focus-visible,textarea:focus-visible{outline:2px solid var(--sea)}
+#result{font-size:13px;color:var(--muted);padding-left:10px}
+@media screen and (max-width:760px){body{padding:0 8px 22px}nav{gap:10px}nav b{display:none}nav a{font-size:12px}.page:not(.cover){aspect-ratio:auto}.page:not(.cover) .inner{position:relative;padding:24px}.page:not(.cover) h2{font-size:24px}.page:not(.cover) h3{font-size:17px}.page:not(.cover) p,.page:not(.cover) figcaption,.tip,.links a,.pipeline span{font-size:14px}.page:not(.cover) header,.page:not(.cover) footer,.pipeline small{font-size:11px}.page:not(.cover) footer{position:static;margin-top:22px}.row{grid-template-columns:26px 1fr;padding:13px 0}.row p{grid-column:2}.row .num{font-size:14px}.split,.pair{display:block}.notes,.pair figure{margin-top:18px}.notes div{padding-top:10px}.pipeline{grid-template-columns:1fr 1fr}.pipeline i{display:none}.page .links{flex-wrap:wrap}.cover .action{font-size:12px}.cover p{display:none}.cover h3{margin-bottom:3cqw}}
+@page{size:1280px 800px;margin:0}
+@media print{body{padding:0;margin:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}nav,.form,.action,.web{display:none!important}.page{border-radius:0;margin:0;break-inside:avoid;break-after:page;width:1280px;height:800px}.page:last-of-type{break-after:auto}a{pointer-events:none}}
+</style></head>
+<body>
+<nav><b>CodePal 2.0　/　设计评审 R03</b><a href="#trial">试玩任务</a><a href="#morphology">视觉形态</a><a href="#products">产品线与公告牌</a><a href="#civic">研发基建</a><a href="#arch">原生架构</a><a href="#feedback">留反馈</a><a class="action" href="play.html" target="_blank" rel="noopener">打开原型 ↗</a></nav>
+<main>
+<section class="page cover"><img src="images/overview.png" alt="CodePal 2.0 R03 三段式生产装配流水线港口全景">
+<div class="inner">
+<header><b>CodePal 2.0　·　钢铁港装配城邦</b><span>R03　 /　2026.12.14</span></header>
+<div class="kicker">CODEPAL 2.0　/　ASSEMBLY FOUNDRY R03</div>
+<h1>钢铁港</h1>
+<h3>Agent 是车间，Session 是工人，项目是产品流水线</h3>
+<p>用机甲豪华度看模型强弱，用头顶光环看 Effort，用涂装色看产商，用传送带看产线瓶颈。<br>每个产品自带独立公告牌、总览与 Git 交付货船。</p>
+<div><a class="action" href="play.html" target="_blank" rel="noopener">进入装配港　↗</a></div>
+<footer><span>R03 交互原型　·　形态与动作优先于文字</span><span>01　/　10</span></footer>
+</div></section>
+
+<section id="trial" class="page"><div class="inner">
+<header><b>01　/　五分钟视觉自解释试玩</b><span>TRY FIRST</span></header>
+<h2>先不看文字图例，直接凭视觉完成四件事</h2>
+<p class="lead">R03 尽量用 3D 形态、光效与传送带动作表达状态。右上角「图例」可随时核对你的第一直觉。</p>
+<div class="rows">
+<div class="row"><span class="num">01</span><h3>靠形态认出重炮工人</h3><p>一眼找出戴着双层炽橙光环、穿金边重甲的旗舰工人（Opus·XHigh），再看看 Cursor 车间里分别穿着绿甲和蓝甲的两位工人。</p></div>
+<div class="row"><span class="num">02</span><h3>顺着流水线看产品总览</h3><p>点进下游 CodePal 产品总装码头，先看「产品总览」（3 个车间供货 + 今日 5 个交付集装箱），再切到它的「专属公告牌」发布并跨车间取回。</p></div>
+<div class="row"><span class="num">03</span><h3>建造后排研发基建</h3><p>进入「研发基建」，在后排空地建造「技能塔」或「记忆馆」，挂载给下游产品线，并把产品公告一键沉淀入馆或提炼成 Skill。</p></div>
+<div class="row"><span class="num">04</span><h3>看车间电源与切白昼</h3><p>点开 Claude 车间背后的低电量灯柱（18%），直接对照在岗的两位旗舰高 Effort 工人；切到极地站白昼主题核对全厂可读性。</p></div>
+</div>
+<div class="links"><a class="action" href="play.html" target="_blank" rel="noopener">开始试玩　↗</a><p>双击 play.html 即可离线体验，支持 WebGL 2，刷新重置。</p></div>
+<footer><span>支持 ⌘K 检索工人 / 模型 / Effort / 产品 / Skill　·　数字 0 回到全厂</span><span>02　/　10</span></footer>
+</div></section>
+
+<section class="page" id="morphology"><div class="inner">
+<header><b>02　/　工人四维正交视觉编码</b><span>SHOW, DON'T SPELL</span></header>
+<h2>位置看工具、色相看产商、体型看强弱、头饰看 Effort</h2>
+<p class="lead">四个维度彼此完全正交，不用堆砌满屏文字也能从一米外看清每一个 Session 的算力档位与运行态。</p>
+<div class="split"><figure><img src="images/worker.png" alt="Claude 车间里的 Cleo 穿金边重甲、戴双层炽橙超频光环，右侧抽屉展示 Opus 4.6、XHigh、上下文 86% 与 Jump"><figcaption>Cleo（Claude 车间）：Anthropic 绿涂装 + 旗舰金边双肩甲 + XHigh 双层超频光环；点开直达等待原因、活动流与原生宿主 Jump。</figcaption></figure>
+<div class="notes">
+<div><h3 class="gold">跨厂路由一眼看穿</h3><p>Cursor 车间内同时站着 Anthropic 绿（Sonnet 4.6）与 OpenAI 蓝（GPT-5.4）工人，不再混淆“宿主工具”和“底层模型”。</p></div>
+<div><h3>诚实对待未知档位</h3><p>只有上游真实暴露 Effort 时才佩戴天线/光环；未上报的会话保持干净平顶安全帽，抽屉如实标「默认」。</p></div>
+<div><h3>动作即工况</h3><p>运行中打字出箱、等待时转身举手 + 传送带落琥珀闸门、报错时闪红灯 + 传送带堵料。</p></div>
+</div></div>
+<footer><span>点击右上角「图例」随时查看完整视觉对照卡</span><span>03　/　10</span></footer>
+</div></section>
+
+<section class="page" id="products"><div class="inner">
+<header><b>03　/　下游产品总览与专属公告牌</b><span>PER-PRODUCT SCOPE</span></header>
+<h2>每个产品都有自己的总装码头、公告牌和交付货船</h2>
+<p class="lead">按项目严格隔离公告牌范围：CodePal、Atlas、Helix、Orbit 各自拥有实体小公告牌、总览抽屉与 Git 集装箱货船。</p>
+<div class="pair">
+<figure><img src="images/product.png" alt="CodePal 产品总览：展示 fix/scroll-anchor 分支、今日 5 commits、三条跨车间供货流水线与挂载基建"><figcaption><strong class="mint">产品总览 + 交付货船</strong><br>选中 CodePal 后只点亮为它供货的三条流水线，船上堆叠的彩色集装箱块直观表达今日 Git Commit 产出。</figcaption></figure>
+<figure><img src="images/handoff.png" alt="CodePal 专属公告牌：金色弧线连接 Claude 车间与 Codex 车间，青色弧线从产品公告牌沉淀入后排图书馆"><figcaption><strong class="gold">跨车间取回 + 一键入馆</strong><br>金色弧线代表 Codex 车间 Pip 模拟取回 Claude 车间 Cleo 的约定；青色弧线将其沉淀入后排图书馆。</figcaption></figure>
+</div>
+<div class="tip">严格隔离：CodePal 公告牌只对给 CodePal 供货的车间开放，Atlas / Helix / Orbit 各自独立互不串味。</div>
+<footer><span>评审问题　 /　 每产品独立公告牌 + 总览是否比全局单一公告牌更顺手？</span><span>04　/　10</span></footer>
+</div></section>
+
+<section class="page" id="civic"><div class="inner">
+<header><b>04　/　后排可建造研发与工艺基建</b><span>R&amp;D INFRASTRUCTURE</span></header>
+<h2>把知识库、记忆、Skill 与 MCP 建成全厂共享的研发中枢</h2>
+<p class="lead">后排 4 块研发地块用于建造图书馆、记忆馆、技能塔与 MCP 工坊，通过光学脉络线挂载到下游各条产品装配线。</p>
+<div class="pair">
+<figure><img src="images/build.png" alt="研发基建建造模式：后排空地亮起发光框与四大基建选择器"><figcaption><strong class="gold">后排选址建造</strong><br>初始预建左翼图书馆与右翼 MCP 工坊（高开销机架亮琥珀警示灯），居中两块空地供建造技能塔与记忆馆。</figcaption></figure>
+<figure><img src="images/civic.png" alt="建成技能塔后，紫色光学脉络线连向下游产品总装码头，抽屉展示跨工具 Skill 规则"><figcaption><strong class="mint">产线挂载与实时连线</strong><br>点开技能塔即可勾选挂载给哪些下游产品线，旋转发射环转速随启用 Skill 数律动，并承接公告牌「提炼 Skill」。</figcaption></figure>
+</div>
+<div class="tip">建好后所有产品公告牌都能把验证过的经验一键沉淀入图书馆或技能塔，形成跨项目的长期复利。</div>
+<footer><span>评审问题　 /　 研发基建放在后排作为全厂供应中枢，空间层级是否清楚？</span><span>05　/　10</span></footer>
+</div></section>
+
+<section class="page"><div class="inner">
+<header><b>05　/　车间独立电源与极地站白昼主题</b><span>ZERO-AMBIGUITY POWER</span></header>
+<h2>电源柱直接长在车间背后，一眼看懂谁在烧额度</h2>
+<p class="lead">把独立订阅电源柱直接集成到每座 CodeAgent 车间后方，彻底消除跨区电网线的归属歧义，同时聚焦打磨暗/亮双主题。</p>
+<div class="pair">
+<figure><img src="images/power.png" alt="Claude 车间电源视图：后方 10 格灯柱仅剩 2 格亮琥珀预警，抽屉直接列出 2 名旗舰高 Effort 工人"><figcaption><strong class="gold">电源与高档位直接归因</strong><br>Claude 5h 剩 18%（预计 90m 耗尽 / 152m 重置），点开车间立刻看到正在运转的两位旗舰 Opus 高 Effort 工人。</figcaption></figure>
+<figure><img src="images/polar.png" alt="极地站白昼主题全景：后排四大基建、中排五座 Agent 车间、分层传送带与前排四座产品码头一览无余"><figcaption><strong class="mint">极地站 · 白昼全厂</strong><br>四座研发基建全部落成后的极地站视图：深浅双主题共享同一套 4 维形态与三段流水线语义，无文字堆砌。</figcaption></figure>
+</div>
+<div class="tip">未接入订阅接口的 CLI 工具（如 Gemini CLI 车间）使用无电表雷达天线，不混入订阅额度槽位。</div>
+<footer><span>支持 12 FPS 节能模式与后台窗口自动停帧</span><span>06　/　10</span></footer>
+</div></section>
+
+<section class="page"><div class="inner">
+<header><b>06　/　双轨信任边界与软介入闭环</b><span>TRUST BOUNDARY</span></header>
+<h2>运行循环零侵入，个人资产显式主权治理</h2>
+<p class="lead">CodePal 2.0 守住「原生宿主掌控执行」的底线，同时把跨项目复利的知识、记忆、Skill 与公告治理主权交给开发者。</p>
+<div class="pipeline"><span>非阻塞观察<small>日志 / 只读 Git / 额度</small></span><i>→</i><span>按产品私有草稿<small>节选脱敏 · 保留来源</small></span><i>→</i><span>产品专属公告牌<small>本产品供货车间按需查</small></span><i>→</i><span>后排基建复利<small>入馆 / 记忆 / Skill / MCP</small></span></div>
+<div class="rows">
+<div class="row"><span class="num">01</span><h3>轨道 A · 原生只读</h3><p>绝不代理模型推理，不接管原生审批，不向运行中会话注入提示词；采集异常或关闭城邦窗口永不阻塞任何 Agent。</p></div>
+<div class="row"><span class="num">02</span><h3>轨道 B · 资产主权</h3><p>图书馆文档、SQLite 长期记忆、跨工具 SKILL.md 与 MCP 审计均落盘本机明确目录，所有写入显式确认、可回滚。</p></div>
+<div class="row"><span class="num">03</span><h3>最小范围查阅</h3><p>终端优先走只读 CLI（如 board read --project CodePal），可选轻 Skill 说明查询时机，受限客户端复用同套只读 MCP。</p></div>
+<div class="row"><span class="num">04</span><h3>诚实表达证据</h3><p>取回只代表接口返回，不假装模型已采用；跨工具共享前明确提示资料进入目标工具后将发往其模型服务商。</p></div>
+</div>
+<footer><span>完整设计总览见 docs/architecture/codepal-world-r03.md</span><span>07　/　10</span></footer>
+</div></section>
+
+<section class="page" id="arch"><div class="inner">
+<header><b>07　/　原生 Swift/WebKit 壳 + 本机守护进程</b><span>NATIVE ARCHITECTURE</span></header>
+<h2>前端迁出 Electron，工程目录按领域 / 场景 / 界面分层</h2>
+<p class="lead">为满足副屏全天候常驻的低功耗目标，前端由原生 AppKit + WKWebView 承载，采集与持久化抽离为无头本机守护进程。</p>
+<div class="pipeline"><span>8 类 Agent 采集<small>日志 / Hook / 额度 / Git</small></span><i>→</i><span>codepald 守护进程<small>SQLite + 产品公告 + 基建</small></span><i>→</i><span>CLI &amp; 只读 MCP<small>关窗也可跨车间查询</small></span><i>→</i><span>Swift / WKWebView<small>菜单栏 · Jump · Three.js</small></span></div>
+<div class="rows">
+<div class="row"><span class="num">A</span><h3>目录结构规范化</h3><p>原型源码已按 src/domain（纯领域模型）、src/scene（纯 Three.js 渲染）、src/ui（HUD 与抽屉）、scripts/、review/ 与 mac/ 彻底解耦。</p></div>
+<div class="row"><span class="num">B</span><h3>原生容器控功耗</h3><p>AppKit 窗口遮挡或最小化即向 WebGL 发停帧信号；受限 Bridge 仅传最小脱敏快照，页面不可提交任意 SQL 或文件系统路径。</p></div>
+<div class="row"><span class="num">C</span><h3>是否独立新品牌</h3><p>当产品边界从“代码会话监控”扩展为覆盖知识、记忆、Skill 与多 Agent 产线的个人工程/工作操作系统，可在 Phase 2 评估是否独立新品牌与新仓库。</p></div>
+</div>
+<footer><span>现有 Swift/AppKit 原型容器位于 world/mac/，构建产物统一输出至 world/dist/</span><span>08　/　10</span></footer>
+</div></section>
+
+<section class="page"><div class="inner">
+<header><b>08　/　R03 范围与实测验收清单</b><span>SCOPE &amp; VALIDATION</span></header>
+<h2>视觉范式先定型，再用真实并发事件实测对照</h2>
+<div class="rows">
+<div class="row"><span class="num">01</span><h3>本包已可体验</h3><p>5 座 CodeAgent 车间与集成式独立电源柱、4 维正交工人形态、分层正交装配流水线、4 座产品总装码头（含专属公告牌/总览/交付货船）与后排四大可建造研发基建。</p></div>
+<div class="row"><span class="num">02</span><h3>尚未接入真实写盘</h3><p>当前评审包全离线模拟运行。真实守护进程 codepald、按产品隔离的 CLI/MCP 公告服务、真实窗口 Jump 与跨工具 Skill 同步留待 Phase 2 接入。</p></div>
+<div class="row"><span class="num">03</span><h3>规模化扩展边界</h3><p>每车间超 3 会话队列折叠、超 4 活跃产品的港口翻页/置顶产线、以及 Claude Agent Teams 子代理编队呈现，将在真实数据接入阶段校准。</p></div>
+<div class="row"><span class="num">04</span><h3>核心对照验收</h3><p>用同一批并发事件对照 R03 流水线工厂与旧版列表：高耗能档位误用发现速度、异常定位耗时、跨工具重复解释次数与 7 日副屏留存率。</p></div>
+</div>
+<div class="tip">本包已通过离线零外网请求、无本机路径泄露、单元测试与浏览器全链路冒烟校验。</div>
+<footer><span>从源码重建：cd world &amp;&amp; npm ci &amp;&amp; npm test &amp;&amp; npm run review</span><span>09　/　10</span></footer>
+</div></section>
+
+<section class="page"><div class="inner">
+<header><b>09　/　请给出你的直接判断</b><span>FEEDBACK</span></header>
+<h2>这套流水线工厂与视觉语言，哪处成立、哪处要砍？</h2>
+<p class="lead">结合刚试玩的具体动作留下反馈。尤其是“不看图例第一眼有没有看懂”和“是否值得另起新品牌/新仓库”。</p>
+<div class="rows">
+<div class="row"><span class="num">01</span><h3>视觉自解释</h3><p>不看图例时，体型豪华度（模型强弱）、头顶光环（Effort）、涂装色（产商）与传送带停带/堵料，哪项最直观？哪项容易看混？</p></div>
+<div class="row"><span class="num">02</span><h3>工厂反转</h3><p>工作台=Agent 车间、工人=Session、产品=项目（各自独立公告牌与总览），对比 R02 的项目岛，体验提升有多大？</p></div>
+<div class="row"><span class="num">03</span><h3>品牌与仓库</h3><p>你认为这套形态应该叫 CodePal 2.0 延续开源用户，还是以新名字（如 WorkPal）开新仓库从头构建？</p></div>
+<div class="row"><span class="num">04</span><h3>先落哪两项</h3><p>Phase 2 如果只先做两项真实能力（产品公告牌 CLI / 车间电源 / 图书馆 / 记忆馆 / 技能塔 / MCP 工坊），你的前两名是什么？</p></div>
+</div>
+<div class="links"><a class="action" href="#feedback">填写反馈　↓</a><p>下方可直接导出 R03 Markdown 反馈，或编辑压缩包里的 feedback.md。</p></div>
+<footer><span>CodePal 2.0　·　钢铁港装配城邦　 /　 R03</span><span>10　/　10</span></footer>
+</div></section>
+
+<div class="form" id="feedback">
+<h2>R03 评审记录</h2><p>只在当前页面填写。离开前请下载并自行发给邀请人。页面不会提交数据。</p>
+<label>设备、常用工具与并行 Agent 数量（选填）<textarea rows="1"></textarea></label>
+<label>01　不看图例时的第一眼辨识度（体型 / 光环 / 颜色 / 流水线）<textarea rows="2"></textarea></label>
+<label>02　每产品独立公告牌 + 总览 + 跨车间取回与入馆体验<textarea rows="3"></textarea></label>
+<label>03　产品定位与是否另起新品牌（如 WorkPal）/ 新仓库的看法<textarea rows="3"></textarea></label>
+<label>04　最想保留与最想砍掉的功能各是什么？<textarea rows="2"></textarea></label>
+<button class="action" id="download">下载 R03 反馈 .md</button><span id="result" role="status"></span>
+</div>
+</main>
+<script>
+document.getElementById("download").onclick=()=>{
+ const rows=Array.from(document.querySelectorAll("label"),el=>"## "+el.firstChild.textContent+"\n\n"+el.querySelector("textarea").value.trim()+"\n");
+ const text="# CodePal 2.0 钢铁港装配城邦 · R03 评审记录\n\n"+rows.join("\n");
+ const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([text],{type:"text/markdown;charset=utf-8"}));
+ link.download="CodePal-R03-feedback.md";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+ document.getElementById("result").textContent="已请求保存。请检查下载目录。";
+};
+</script></body></html>
