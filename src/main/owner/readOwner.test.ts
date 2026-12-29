@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { readOwner, type OwnerInput } from "./readOwner";
 import { blockers, decisionQueues, defaults, evaluateItem, hour, investment, rangeStart } from "../../shared/ownerDashboard";
+import { ownerAdvice, uniqueAdvice } from "../../shared/ownerAdvice";
 import { seedOwner } from "../../testSupport/ownerFixture";
 
 const now = Date.parse("2026-12-29T05:00:00Z");
@@ -113,4 +114,50 @@ test("requires both high investment and a lack of progress or repeated cycles", 
   expect(queues.shared.map(g=>g.upstream.number)).toEqual([1]);
   expect(decisionQueues(rows.filter(r=>r.item.number!==3),items).shared).toHaveLength(0);
   expect(evaluateItem(queues.pending[0].item,0,now,defaults).stuck).toBe(false);
+});
+
+test("prioritizes pending questions and consecutive failures without calling mentions confirmed", () => {
+  const {items} = readOwner(input,now);
+  const rows = items.map(i => evaluateItem(i,0,now,defaults));
+  const all = ownerAdvice(rows,items,now,"zh-CN");
+  expect(all.map(a => a.group)).toEqual(["pending","stuck","shared"]);
+  expect(uniqueAdvice(all).map(a => a.group)).toEqual(["pending"]);
+  expect(all[1].fact).toContain("连续失败");
+  expect(all[2].priority).toBe("check");
+  expect(all[2].fact).toBe("1 项确认依赖 · 1 项仅提及，未确认");
+  items.forEach(i => { i.dependencies = []; });
+  const hints = ownerAdvice(rows,items,now,"en").find(a => a.group === "shared")!;
+  expect(hints.priority).toBe("info");
+  expect(hints.blocked).toHaveLength(0);
+  expect(hints.fact).toBe("2 unverified mentions");
+});
+
+test("distinguishes a run crossing closure from a new dispatch and shows optional task names", () => {
+  const db = new DatabaseSync(path.join(input.dir,"orchestration.db"));
+  db.exec("ALTER TABLE tasks ADD COLUMN task_title TEXT; UPDATE tasks SET task_title='Publish follow-up' WHERE id='t2'");
+  db.close();
+  const {items} = readOwner(input,now);
+  const item = {...items.find(i => i.number===1)!,state:"done",closed:now-4.5*hour};
+  expect(item.runs[1].taskTitle).toBe("Publish follow-up");
+  const advice = () => ownerAdvice([evaluateItem(item,0,now,defaults)],items,now,"en")[0];
+  expect(advice().action).toContain("follow-up");
+  item.runs.pop();
+  expect(advice().priority).toBe("info");
+  expect(advice().fact).not.toContain("dispatches");
+});
+
+test("shows item comments as quotes only, and keeps wait reasons separate from confirmed dependencies", () => {
+  const db = new DatabaseSync(path.join(input.dir,"bot-items.sqlite"));
+  db.prepare("INSERT INTO item_events VALUES(NULL,'item2',?,'commented',?)")
+    .run(now,JSON.stringify({text:"Paused. Do not run #9.",to:"done"}));
+  db.close();
+  const {items} = readOwner(input,now);
+  const item = items.find(i => i.number===2)!;
+  expect(item.changes.at(-1)?.state).toBe("waiting");
+  expect(item.latestNote?.text).toContain("Do not run #9");
+  expect(item.references).toEqual([1]);
+  const row = evaluateItem(item,0,now,{...defaults,stagnant:1,dispatches:1});
+  const advice = ownerAdvice([row],items,now,"zh-CN")[0];
+  expect(advice.action).toContain("先核实是否在等 #1");
+  expect(advice.fact).not.toContain("#9");
 });

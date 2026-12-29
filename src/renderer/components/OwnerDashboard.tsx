@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  activeTime, blockers, byModel, decisionQueues, defaults, evaluateItem, hour, investment, ranges, rangeStart, sumTokens,
-  type Investment, type ItemRow, type Limits, type OwnerItem, type OwnerRange, type OwnerSnapshot, type Signal, type SortKey,
+  activeTime, blockers, byModel, inOwnerWindow, defaults, evaluateItem, hour, investment, ranges, rangeStart, sumTokens,
+  type Investment, type Limits, type OwnerItem, type OwnerRange, type OwnerSnapshot, type Signal, type SortKey,
 } from "../../shared/ownerDashboard";
+import { ownerAdvice, uniqueAdvice, type Advice, type AdviceGroup } from "../../shared/ownerAdvice";
 import { displayCurrencyForLocale, formatMoney, USD_TO_CNY_RATE } from "../../shared/currency";
 import { sessionProjectKey } from "../projectGroups";
 import { useI18n } from "../i18n";
@@ -85,54 +86,85 @@ function ModelTable({ metrics }: { metrics: Investment }) {
   </div>;
 }
 
-function DecisionPanel({ rows, all, open, choices }: {
-  rows: ItemRow[]; all: OwnerItem[]; open: (item: OwnerItem) => void; choices: Record<string, Decision>;
+function DecisionPanel({ advice, open, choices }: {
+  advice: Advice[]; open: (item: OwnerItem, group?: AdviceGroup) => void; choices: Record<string, Decision>;
 }) {
-  const { l, tokens, actions } = useLabels();
-  const queues = useMemo(() => decisionQueues(rows, all), [rows, all]);
-  const [expanded, setExpanded] = useState<string>();
-  const groups: { key: string; title: string; entries: {
-    item: OwnerItem; evidence: string; downstream?: OwnerItem[];
-  }[] }[] = [
-    { key: "pending", title: l("待拍板", "Needs you"), entries: queues.pending.map(r => ({
-      item: r.item, evidence: r.item.question || r.item.changes.at(-1)?.note || l("等待人工答复", "Waiting for a response"),
-    })) },
-    { key: "continued", title: l("关闭后仍有投入", "After closure"), entries: queues.continued.map(r => ({
-      item: r.item, evidence: closureLabel(r.afterClose!, l, tokens),
-    })) },
-    { key: "stuck", title: l("高投入无推进", "High spend, stalled"), entries: queues.stuck.map(r => ({
-      item: r.item, evidence: [r.lifetime.tokens ? tokens(r.lifetime.tokens) + " Token" : l("用量未采集", "Usage missing"),
-        r.lifetime.dispatches + l(" 次派工", " dispatches"), r.oscillating ? r.cycles + l(" 次往返", " cycles") : l("长期无推进", "No progress")].join(" · "),
-    })) },
-    { key: "shared", title: l("共同阻塞与线索", "Shared blockers & hints"), entries: queues.shared.map(g => ({
-      item: g.upstream, evidence: [g.blocked.length && (g.blocked.length + l(" 项确认依赖", " confirmed")),
-        g.hints.length && (g.hints.length + l(" 项提及，待核实", " unverified mentions"))].filter(Boolean).join(" · "),
-      downstream: [...g.blocked, ...g.hints],
-    })) },
-  ];
-  const active = groups.find(g => g.key === expanded);
+  const { l, actions, project } = useLabels();
+  const [group, setGroup] = useState<AdviceGroup>();
+  const [more, setMore] = useState(false);
+  const groups: Record<AdviceGroup, string> = {
+    pending:l("待拍板","Needs you"), stuck:l("复盘投入","Review effort"),
+    shared:l("协调依赖","Dependencies"), continued:l("关闭后投入","After closure"),
+  };
+  const priority = {now:l("先处理","Act first"),check:l("建议核对","Check"),info:l("仅供参考","FYI")};
+  const ordered = uniqueAdvice(advice);
+  const list = group ? advice.filter(a => a.group === group) : ordered;
+  const urgent = ordered.filter(a => a.priority === "now").length;
   return <section className="owner-decisions" aria-label={l("管理决策", "Decisions")}>
-    <div className="owner-decisions-heading"><h3>{l("管理决策", "Decisions")}</h3>
-      <small>{l("按项目与时段筛选 · 点击查看依据", "Project & period · Select to inspect")}</small></div>
-    <div className="owner-decision-grid">
-      {groups.map(({key, title, entries}) => {
-        const top = entries[0];
-        return <button type="button" key={key} data-queue={key} disabled={!top} aria-expanded={expanded === key}
-          onClick={() => setExpanded(expanded === key ? undefined : key)}>
-          <span>{title}<strong>{entries.length}</strong></span>
-          <small>{top ? "#" + top.item.number + " · " + top.evidence : l("暂无", "None")}</small>
+    <div className="owner-decisions-heading">
+      <h3>{l("管理决策","Decisions")}</h3>
+      {ordered.length > 0 && <span>{urgent ? l(`先处理 ${urgent} 项`,`${urgent} to address first`)
+        : l("暂无紧急提醒", "No urgent alerts")}</span>}
+      <small>{l("按本地记录判断 · 不会自动派工或暂停","Local rules · No automatic dispatch or pause")}</small>
+    </div>
+    <div className="owner-line owner-queues">
+      <button aria-pressed={!group} onClick={() => {setGroup(undefined); setMore(false);}}>
+        {l("按优先级","By priority")} <strong>{ordered.length}</strong>
+      </button>
+      {(Object.keys(groups) as AdviceGroup[]).map(key => {
+        const count = advice.filter(a => a.group === key).length;
+        return <button key={key} data-queue={key} disabled={!count} aria-pressed={group === key}
+          onClick={() => {setGroup(group === key ? undefined : key); setMore(false);}}>
+          {groups[key]} <strong>{count}</strong>
         </button>;
       })}
     </div>
-    {active && active.entries.length > 0 && <div className="owner-decision-list" data-list={active.key}>
-      {active.entries.map(entry => <div key={entry.item.id}>
-        <button type="button" onClick={() => open(entry.item)}>
-          <b>#{entry.item.number} {entry.item.title}</b>
-          <small>{entry.evidence}{choices[entry.item.id] && " · " + actions[choices[entry.item.id].action]}</small>
+    <div className="owner-decision-list" data-list={group ?? "priority"}>
+      {list.slice(0,more ? undefined : 3).map(a => <div key={a.item.id}>
+        <button className="owner-suggestion" onClick={() => open(a.item,a.group)}>
+          <span className="owner-priority" data-priority={a.priority}>{priority[a.priority]}</span>
+          <span className="owner-evidence">
+            <b title={a.item.title}>#{a.item.number} {a.item.title.replace(/^(?:\[[^\]]+\]\s*)+/, "") || a.item.title}</b>
+            <small>{project(a.item.project)} · {a.fact}</small>
+            {a.group === "stuck" && a.item.state === "waiting" && a.item.latestNote &&
+              <small className="owner-quote" title={a.item.latestNote.text}>{l("事项原文","Item update")} · {a.item.latestNote.text}</small>}
+            {a.group === "pending" && a.item.question && <small className="owner-quote">{a.item.question}</small>}
+          </span>
+          <span className="owner-action">{a.action} ›
+            {choices[a.item.id] && <small>{l("本机记录","Recorded here")} · {actions[choices[a.item.id].action]}</small>}
+          </span>
         </button>
-        {entry.downstream?.map(i =>
-          <button type="button" key={i.id} title={i.title} onClick={() => open(i)}>#{i.number}</button>)}
+        {a.group === "shared" && <LinkedItems advice={a} open={open} />}
       </div>)}
+      {!list.length && <small>{l("当前范围的可用记录没有触发提醒。","No alerts in available records for this scope.")}</small>}
+    </div>
+    {list.length > 3 && <button className="owner-more" aria-expanded={more} onClick={() => setMore(!more)}>
+      {more ? l("收起","Show less") : l(`查看其余 ${list.length-3} 项`,`Show ${list.length-3} more`)}
+    </button>}
+  </section>;
+}
+
+function LinkedItems({advice,open}:{advice:Advice;open:(item:OwnerItem)=>void}) {
+  const { l } = useLabels();
+  return <>{([advice.blocked,advice.hints]).map((items,i) => items?.length ? <div className="owner-line owner-dependents" key={i}>
+    <small>{i ? l("仅提及","Mentions") : l("确认依赖","Confirmed")}</small>
+    {items.map(item => <button key={item.id} title={item.title} onClick={() => open(item)}>#{item.number}</button>)}
+  </div> : null)}</>;
+}
+
+function AdviceDetails({advice, item, open}:{advice:Advice[];item:OwnerItem;open:(item:OwnerItem)=>void}) {
+  const { l, stamp } = useLabels();
+  if (!advice.length) return null;
+  return <section className="owner-guidance">
+    {advice.map(a => <div key={a.group}>
+      <strong>{a.action}</strong>
+      <small>{a.fact}</small>
+      <div>{a.guide}</div>
+      <LinkedItems advice={a} open={open}/>
+    </div>)}
+    {item.latestNote && <div className="owner-note">
+      <small>{l("事项原文","Item update")} · {stamp(item.latestNote.at)}</small>
+      {item.latestNote.text}
     </div>}
   </section>;
 }
@@ -144,7 +176,8 @@ function closureLabel(m: Investment, l: ReturnType<typeof useLabels>["l"], token
 
 type InspectItem = (item: OwnerItem, view: "sessions" | "review") => void;
 
-function ItemDetails({ item, snapshot, limits, decision, decide, open, dismiss, inspect }: {
+function ItemDetails({ advice, item, snapshot, limits, decision, decide, open, dismiss, inspect }: {
+  advice: Advice[];
   inspect: InspectItem;
   item: OwnerItem; snapshot: OwnerSnapshot; limits: Limits; decision?: Decision;
   decide: (action?: Decision["action"]) => void; open: (item: OwnerItem) => void; dismiss: () => void;
@@ -152,12 +185,15 @@ function ItemDetails({ item, snapshot, limits, decision, decide, open, dismiss, 
   const { l, project, stamp, states, actions, missing, tokens, money, alert, runtime } = useLabels();
   const { now } = snapshot;
   const { lifetime: m, signals, streak, cycles, spike, continued, afterClose } = evaluateItem(item, 0, now, limits);
-  const [view, setView] = useState<"changes" | "runs">("changes");
+  const [view, setView] = useState<"changes" | "runs">(continued || signals.includes("failures") ? "runs" : "changes");
   const upstream = blockers([item], snapshot.items);
+  const followUps = item.closed === null ? [] : item.runs.filter(r => r.start >= item.closed! && r.taskTitle);
   return <WorkspaceDialog label={item.title} className="owner owner-detail" onDismiss={dismiss}>
     <header><span>#{item.number} · {project(item.project)} · {states[item.state]}</span>
       <button onClick={dismiss}>{l("关闭", "Close")} ×</button></header>
     <h2>{item.title}</h2>
+    {item.question && <div className="owner-question">{item.question}</div>}
+    <AdviceDetails advice={advice} item={item} open={open}/>
     {item.runs.some(run => run.sessionId) && <div className="owner-line owner-links">
       <button type="button" onClick={() => inspect(item,"sessions")}>{l("关联会话", "Linked sessions")} ↗</button>
       <button type="button" onClick={() => inspect(item,"review")}>{l("会话回顾", "Session review")} ↗</button>
@@ -165,6 +201,10 @@ function ItemDetails({ item, snapshot, limits, decision, decide, open, dismiss, 
     {continued && afterClose && <p className="owner-warning">
       {stamp(item.closed!)} {l("关闭后", "after closure")} · {closureLabel(afterClose,l,tokens)}
     </p>}
+    {continued && followUps.length > 0 && <details className="owner-chain owner-followups" open>
+      <summary>{l("关闭后派工 · 全周期","Dispatched after closure · Lifetime")}</summary>
+      {followUps.map(run => <div key={run.id}><small>{stamp(run.start)}</small> · {run.taskTitle}</div>)}
+    </details>}
     <p>{l("全周期", "Lifetime")} · {l("有效运行", "Active")} {runtime(m)} · {l("派工用时", "Dispatch time")} {duration(m.elapsed)} · {l("跨度", "Span")} {duration(m.wall)}
       {" · "}{m.covered ? tokens(m.tokens) + " Token" : missing} · {money(m.cost)} · {l("重试", "Retries")} {m.retries}
       {" · "}{l("失败", "Failures")} {m.failures} · {l("连续失败", "Streak")} {streak} · {l("往返", "Cycles")} {cycles}</p>
@@ -172,7 +212,6 @@ function ItemDetails({ item, snapshot, limits, decision, decide, open, dismiss, 
     {upstream.map(g => <button key={g.upstream.id} onClick={() => open(g.upstream)}>
       {g.hints.length ? l("可能依赖", "Possible dependency") : l("依赖", "Depends on")} #{g.upstream.number} · {g.upstream.title}</button>)}
     <ModelTable metrics={m} />
-    {item.question && <p className="owner-question">{item.question}</p>}
     <section className="owner-choice">
       <strong>{l("记录决策", "Record decision")}</strong> · {l("仅保存在本机，不会通知或控制 Agent", "Local only. Does not notify or control agents.")}
       <div className="owner-line">{decisions.map(a => <button key={a} aria-pressed={decision?.action === a} onClick={() => decide(a)}>{actions[a]}</button>)}
@@ -182,6 +221,7 @@ function ItemDetails({ item, snapshot, limits, decision, decide, open, dismiss, 
       <button aria-pressed={view === "changes"} onClick={() => setView("changes")}>{l("状态时间轴", "Timeline")} · {item.changes.length}</button>
       <button aria-pressed={view === "runs"} onClick={() => setView("runs")}>{l("执行记录", "Executions")} · {item.runs.length}</button>
     </div>
+    {view === "runs" && <small>{l("执行完成只表示进程结束，验收结果请查看会话回顾。","Run completion does not verify acceptance. Check the session review.")}</small>}
     {view === "changes" ? <ol>{item.changes.map((c,i) => <li key={i}>
       <strong>{states[c.state] || c.state}</strong> · {stamp(c.at)} · {duration((item.changes[i+1]?.at ?? item.closed ?? now) - c.at)}
       {c.note && <p>{c.note}</p>}
@@ -191,6 +231,7 @@ function ItemDetails({ item, snapshot, limits, decision, decide, open, dismiss, 
         <strong>{run.agent} · {run.model || models[0]?.model || missing} {run.effort}</strong> · {states[run.exit] || run.exit}
         {item.closed !== null && run.start >= item.closed && <span className="owner-warning"> · {l("关闭后派工", "Dispatched after closure")}</span>}
         {run.retry && <> · {l("重试", "Retry")}</>} · {run.id}
+        {run.taskTitle && <div>{run.taskTitle}</div>}
         <p>{stamp(run.start)} → {run.end ? stamp(run.end) : l("至今", "Now")} · {duration((run.end ?? now)-run.start)}
           {" · "}{l("有效运行", "Active")} {run.turns.length ? duration(activeTime(run,0,now)) : missing}</p>
         {models.length ? models.map(u => <p key={u.model}>{u.model} · {sumTokens(u).toLocaleString()} Token · {money(u.cost)}</p>) : missing}
@@ -212,6 +253,7 @@ export function OwnerDashboard({ snapshot, setSnapshot, scope, changeProject, li
   navigate: (view: "sessions" | "review") => void;
 }) {
   const { l, runtime, alert, title, labels, stamp, sortNames, signal, project, states, missing, tokens, money, currency, actions } = useLabels();
+  const { locale } = useI18n();
   const [failed, setFailed] = useState(false);
   const [sequence, setSequence] = useState(0);
   const [range, setRange] = useState<OwnerRange>("24h");
@@ -219,6 +261,7 @@ export function OwnerDashboard({ snapshot, setSnapshot, scope, changeProject, li
   const [grouped, setGrouped] = useState(false);
   const [sort, setSort] = useState<SortKey>("tokens");
   const [selected, setSelected] = useState<OwnerItem>();
+  const [focusGroup, setFocusGroup] = useState<AdviceGroup>();
   const [limits, setLimits] = useState<Limits>(() => ({ ...defaults, ...load(limitKey, {}) }));
   const [choices, setChoices] = useState<Record<string, Decision>>(() => load(decisionKey, {}));
   const [search, setSearch] = useState("");
@@ -234,8 +277,11 @@ export function OwnerDashboard({ snapshot, setSnapshot, scope, changeProject, li
   const { now, items } = snapshot ?? { now: 0, items: [] };
   const from = rangeStart(range, now);
   const rows = useMemo(() => items.filter(i => (!scope || sessionProjectKey(i.project) === scope) && (!linkedId || i.id === linkedId)
-    && (i.closed === null || i.closed >= from || i.runs.some(r => (r.end ?? now) >= from) || i.changes.some(c => c.at >= from)))
+    && inOwnerWindow(i,from,now))
     .map(item => evaluateItem(item, from, now, limits)), [items, scope, linkedId, from, now, limits]);
+  const advice = useMemo(() => ownerAdvice(rows,items,now,locale), [rows,items,now,locale]);
+  const selectedAdvice = advice.filter(a => a.item.id === selected?.id)
+    .sort((a,b) => Number(b.group === focusGroup) - Number(a.group === focusGroup));
   const matches = (r: typeof rows[number], f: Filter) => f === "all" || (f === "attention" ? r.continued || r.signals.length > 0 : r[f]);
   const visible = rows.filter(r => matches(r, filter) && ("#" + r.item.number + " " + r.item.title).toLowerCase().includes(search.trim().toLowerCase()));
   const filtered = visible.map(r => r.item);
@@ -290,12 +336,12 @@ export function OwnerDashboard({ snapshot, setSnapshot, scope, changeProject, li
     </form>}
     {snapshot?.warnings.map(w => <p key={w} className="owner-warning">{warnings[w]}</p>)}
     {snapshot && items.length > 0 && <>
-      <DecisionPanel rows={rows} all={items} open={setSelected} choices={choices} />
+      <DecisionPanel key={JSON.stringify([scope,linkedId,range,limits])} advice={advice} open={(item,group) => {setFocusGroup(group); setSelected(item);}} choices={choices} />
       <div className="owner-stats">{filters.map(f => <button key={f} data-filter={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
         {labels[f]}<strong>{rows.filter(r => matches(r,f)).length}</strong>
       </button>)}</div>
       {chains.length > 0 && <details className="owner-chain"><summary>{l("上游阻塞与线索", "Upstream blockers & hints")} · {chains.length}
-        <span> #{chains[0].upstream.number} → {chains[0].blocked.length + chains[0].hints.length} {l("项", "items")}</span></summary>
+        <span> #{chains[0].upstream.number} · {l("确认依赖","Confirmed")} {chains[0].blocked.length} · {l("仅提及","Mentions")} {chains[0].hints.length}</span></summary>
         {chains.map(g => <div className="owner-line" key={g.upstream.id}>
           <button onClick={() => setSelected(g.upstream)}>#{g.upstream.number} {g.upstream.title}</button> →
           {g.blocked.map(i => <button key={i.id} onClick={() => setSelected(i)}>#{i.number}</button>)}
@@ -336,8 +382,8 @@ export function OwnerDashboard({ snapshot, setSnapshot, scope, changeProject, li
       })}
       {!ranking.length && <p>{l("当前筛选没有匹配事项", "No matching items")}</p>}
       {ranking.length > count && <button onClick={() => setCount(count + 50)}>{l("显示更多", "Show more")} · {ranking.length - count}</button>}
-      {selected && <ItemDetails key={selected.id} item={selected} snapshot={snapshot} limits={limits} open={setSelected}
-        inspect={(item,view) => { setSelected(undefined); setSearch(""); setFilter("all"); inspect(item, view); }} dismiss={() => setSelected(undefined)}
+      {selected && <ItemDetails advice={selectedAdvice} key={selected.id} item={selected} snapshot={snapshot} limits={limits} open={setSelected}
+        inspect={(item,view) => { setFocusGroup(undefined); setSelected(undefined); setSearch(""); setFilter("all"); inspect(item, view); }} dismiss={() => {setSelected(undefined); setFocusGroup(undefined);}}
         decision={choices[selected.id]} decide={action => {
           const next = {...choices};
           if (action) next[selected.id] = {action, at: Date.now()};

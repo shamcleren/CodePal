@@ -13,13 +13,14 @@ export type Usage = {
 };
 export type Interval = { start: number; end: number };
 export type Execution = {
-  turns: Interval[]; sessionId?: string;
+  turns: Interval[]; sessionId?: string; taskTitle?: string;
   id: string; agent: string; model: string; effort: string; start: number; end: number | null;
   exit: string; retry: boolean; note?: string; usage: Usage[]; ambiguous?: boolean;
 };
 export type OwnerItem = {
   id: string; number: number; title: string; project: string; state: string;
   created: number; closed: number | null; changes: Change[]; runs: Execution[];
+  latestNote?: { at: number; text: string };
   question?: string; dependencies: number[]; references: number[];
 };
 export type OwnerSnapshot = {
@@ -166,7 +167,7 @@ export function evaluateItem(item: OwnerItem, from: number, now: number, limits:
     ? investment([item], Math.max(from, item.closed), now, limits)
     : undefined;
   const continued = Boolean(afterClose && (afterClose.dispatches || afterClose.active || afterClose.tokens));
-  return { item, metrics, lifetime, signals, spike, since, stalled, stuck, afterClose, continued, cycles, oscillating, streak,
+  return { item, metrics, lifetime, signals, spike, since, lastProgress, stalled, stuck, afterClose, continued, cycles, oscillating, streak,
     advanced: advanced && item.state !== "canceled", decision: item.state === "needs_you" };
 }
 export type ItemRow = ReturnType<typeof evaluateItem>;
@@ -186,6 +187,11 @@ export function blockers(items: OwnerItem[], all: OwnerItem[]) {
     }
   }
   return [...groups.values()].sort((a,b) => b.blocked.length + b.hints.length - a.blocked.length - a.hints.length);
+}
+
+export function inOwnerWindow(item: OwnerItem, from: number, now: number) {
+  return item.closed === null || item.closed >= from || item.runs.some(r => (r.end ?? now) >= from)
+    || item.changes.some(c => c.at >= from);
 }
 
 export function decisionQueues(rows: ItemRow[], all: OwnerItem[]) {

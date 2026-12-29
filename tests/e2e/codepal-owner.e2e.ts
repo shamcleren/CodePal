@@ -35,10 +35,25 @@ test("owner dashboard uses local dispatch evidence and persists local decisions"
       await expect(nav).toHaveCount(3);
       await expect(nav.first()).toHaveText(zh ? "工作台" : "Workbench");
       await expect(page.locator('[data-view="owner"]')).toHaveAttribute("aria-pressed","true");
+      const advice = page.locator(".owner-suggestion");
+      await expect(advice).toHaveCount(1);
+      await expect(advice).toContainText("Ready to freeze?");
+      await expect(advice).toContainText(zh ? "先处理" : "Act first");
       await expect(page.locator('[data-queue="shared"] strong')).toHaveText("1");
       await page.locator('[data-queue="shared"]').click();
       await expect(page.locator('[data-list="shared"]')).toContainText("#3");
+      await expect(advice).toContainText(zh ? "1 项仅提及" : "1 unverified");
+      await advice.click();
+      await expect(page.locator(".owner-guidance strong").first()).toContainText(zh ? "上游交付时间" : "upstream delivery");
+      await page.keyboard.press("Escape");
       await page.locator('[data-queue="shared"]').click();
+      await page.locator('[data-queue="stuck"]').click();
+      await expect(advice).toContainText(zh ? "连续失败" : "finished runs failed");
+      await advice.click();
+      await expect(page.locator(".owner-guidance strong").first()).toContainText(zh ? "暂缓重试" : "before retrying");
+      await expect(page.locator(".owner-detail")).toContainText(zh ? "验收结果" : "verify acceptance");
+      await page.keyboard.press("Escape");
+      await page.locator('[data-queue="stuck"]').click();
       const rows = page.locator(".owner-row");
       await expect(rows).toHaveCount(4);
       // USD 0.26826 converts before rounding. Converting the displayed $0.27 would give ¥1.94.

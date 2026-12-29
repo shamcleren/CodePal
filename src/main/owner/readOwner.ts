@@ -12,7 +12,7 @@ export type OwnerInput = {
 type Dispatch = {
   id: string; task: string; origin: string | null; session: string; start: string; end: string | null;
   agent: string; model: string; effort: string; project: string; exit: string; retry: string | null;
-  note: string | null; deps: string;
+  note: string | null; deps: string; title: string | null;
 };
 
 function read<T>(file: string, query: (db: DatabaseSync) => T): T {
@@ -39,11 +39,18 @@ function loadItems(db: DatabaseSync) {
       changes: [], runs: [], dependencies: [], references: [] });
     chats.set(id, String(row.chat_id));
   }
-  for (const row of db.prepare(`SELECT item_uid, created_at, coalesce(json_extract(data,'$.to'),
-      json_extract(data,'$.status')) state, substr(json_extract(data,'$.note'),1,2048) note
-      FROM item_events WHERE kind IN ('made','status') AND json_valid(data) ORDER BY created_at,id`).iterate()) {
+  for (const row of db.prepare(`SELECT item_uid, kind, created_at, coalesce(json_extract(data,'$.to'),
+      json_extract(data,'$.status')) state, substr(CASE kind WHEN 'commented' THEN json_extract(data,'$.text')
+        ELSE json_extract(data,'$.note') END,1,2048) note
+      FROM item_events WHERE kind IN ('made','status','commented') AND json_valid(data) ORDER BY created_at,id`).iterate()) {
     const item = items.get(String(row.item_uid));
-    if (!item || !row.state) continue;
+    if (!item) continue;
+    // Quotes are display-only. Comments never create transitions or blocker links.
+    if (row.kind === "commented" || (row.state && item.changes.at(-1)?.state !== row.state) || row.note) {
+      const text = typeof row.note === "string" ? row.note.trim().slice(0,600) : "";
+      if (text || row.kind !== "commented") item.latestNote = text ? { at:Number(row.created_at), text } : undefined;
+    }
+    if (row.kind === "commented" || !row.state) continue;
     const last = item.changes.at(-1);
     const note = row.note ? String(row.note) : undefined;
     if (last?.state === row.state) {
@@ -72,12 +79,14 @@ function loadItems(db: DatabaseSync) {
 }
 
 function loadDispatches(db: DatabaseSync) {
+  const hasTitle = db.prepare("SELECT 1 FROM pragma_table_info('tasks') WHERE name='task_title'").get();
   return db.prepare(`SELECT c.id, c.task_id task, c.origin_ref origin, c.assignee_orca_session_id session,
       c.dispatched_at start, c.completed_at end, c.retry_of_dispatch_id retry, substr(c.last_failure,1,300) note,
       CASE WHEN w.state='stopped' THEN 'stopped' ELSE c.status END AS exit, w.worktree_id project,
       coalesce(json_extract(w.start_options,'$.launch.effective.agent'),json_extract(w.start_options,'$.agent')) agent,
       coalesce(json_extract(w.start_options,'$.launch.effective.model'),d.model) model,
-      json_extract(w.start_options,'$.launch.effective.effort') effort, t.deps
+      json_extract(w.start_options,'$.launch.effective.effort') effort, t.deps,
+      ${hasTitle ? "substr(t.task_title,1,240)" : "NULL"} title
     FROM dispatch_contexts c LEFT JOIN worker_dispatches w ON w.dispatch_id=c.id
     LEFT JOIN worker_dock_facts d ON d.dispatch_id=c.id LEFT JOIN tasks t ON t.id=c.task_id
     WHERE c.dispatched_at IS NOT NULL ORDER BY c.dispatched_at,c.id`).all() as Dispatch[];
@@ -195,7 +204,7 @@ export function readOwner(input: OwnerInput, now = Date.now()): OwnerSnapshot {
     if (!Number.isFinite(start) || start > now || (end !== null && (!Number.isFinite(end) || end < start))) continue;
     const active = (turns.get(d.session) ?? []).filter(t => t.end > start && t.start < (end ?? now));
     const run: Execution = { turns: active, id: d.id, start, end, model: d.model || "", effort: d.effort || "",
-      agent: d.agent || "", exit: d.exit, retry: Boolean(d.retry), note: d.note || undefined, usage: [] };
+      agent: d.agent || "", exit: d.exit, taskTitle: d.title || undefined, retry: Boolean(d.retry), note: d.note || undefined, usage: [] };
     const session = sessions.get(d.session);
     if (session) {
       run.sessionId = session;
