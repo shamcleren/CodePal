@@ -1663,6 +1663,45 @@ describe("createHistoryStore", () => {
       const recent = store.getRecentSessions({ maxAgeMs: 86_400_000, limit: 100 });
       expect(recent).toEqual([]);
     });
+
+    it("returns most recent sessions without an age cutoff when maxAgeMs is omitted", () => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-history-"));
+      const dbPath = path.join(tmpDir, "history.sqlite");
+      store = createHistoryStore({ dbPath, now: () => 10_000_000_000 });
+
+      store.writeSessionEvent({
+        session: {
+          id: "older-session",
+          tool: "claude",
+          status: "completed",
+          title: "Older task",
+          latestTask: "Older task",
+          updatedAt: 1_000,
+          lastUserMessageAt: 900,
+          hasPendingActions: false,
+        },
+        activityItems: [],
+      });
+      store.writeSessionEvent({
+        session: {
+          id: "newer-session",
+          tool: "codex",
+          status: "completed",
+          title: "Newer task",
+          latestTask: "Newer task",
+          updatedAt: 2_000,
+          lastUserMessageAt: 1_900,
+          hasPendingActions: false,
+        },
+        activityItems: [],
+      });
+
+      const recent = store.getRecentSessions({ limit: 1 });
+      expect(recent.map((row) => row.id)).toEqual(["newer-session"]);
+
+      const allRecent = store.getRecentSessions({ limit: 10 });
+      expect(allRecent.map((row) => row.id)).toEqual(["newer-session", "older-session"]);
+    });
   });
 
   describe("getSessionStats", () => {

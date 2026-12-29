@@ -10,7 +10,7 @@ import { ToolGlyph } from "./ToolGlyph";
 import { useI18n } from "../i18n";
 import type { MonitorSessionRow } from "../monitorSession";
 import { toolDisplay } from "../agentDisplay";
-import { formatUsageCost } from "../usageFormat";
+import { formatUsageCost, formatUsageTokens } from "../usageFormat";
 import { SessionHistoryTimeline } from "./SessionHistoryTimeline";
 
 function normalizeComparableText(text: string): string {
@@ -56,6 +56,10 @@ function formatDiagnosticPill(
     case "cost_spike":
       return t("diag.costSpike", {
         cost: formatUsageCost(diag.costUsd ?? 0, { currency: "USD", locale }),
+      });
+    case "session_bloat":
+      return t("diag.sessionBloat", {
+        tokens: formatUsageTokens(diag.cachedInputTokens ?? 0, locale),
       });
     case "context_cliff":
       return null;

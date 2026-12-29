@@ -8,6 +8,7 @@ export type SessionDiagnosticKind =
   | "context_cliff"
   | "cache_drop"
   | "cost_spike"
+  | "session_bloat"
   | "workspace_collision";
 
 export type SessionDiagnosticSeverity = "warning" | "critical";
@@ -19,6 +20,7 @@ export type SessionDiagnostic = {
   errorCount?: number;
   percent?: number;
   costUsd?: number;
+  cachedInputTokens?: number;
   peerCount?: number;
 };
 
@@ -29,6 +31,8 @@ export type WorkspaceCollision = {
 };
 
 const DEFAULT_COST_SPIKE_USD = 5;
+const DEFAULT_SESSION_BLOAT_CACHED_TOKENS = 100_000_000;
+const CRITICAL_SESSION_BLOAT_CACHED_TOKENS = 300_000_000;
 const MIN_CACHE_AUDIT_TOKENS = 20_000;
 const LOW_CACHE_HIT_RATIO = 0.25;
 const TOOL_THRASH_CONSECUTIVE_ERRORS = 3;
@@ -201,6 +205,19 @@ export function diagnoseSession(
       kind: "cost_spike",
       severity: costUsd >= threshold * 2 ? "critical" : "warning",
       costUsd,
+    });
+  }
+
+  const cachedInput = usage?.tokens?.cachedInput;
+  if (
+    typeof cachedInput === "number" &&
+    Number.isFinite(cachedInput) &&
+    cachedInput >= DEFAULT_SESSION_BLOAT_CACHED_TOKENS
+  ) {
+    diagnostics.push({
+      kind: "session_bloat",
+      severity: isActive && cachedInput >= CRITICAL_SESSION_BLOAT_CACHED_TOKENS ? "critical" : "warning",
+      cachedInputTokens: Math.round(cachedInput),
     });
   }
 

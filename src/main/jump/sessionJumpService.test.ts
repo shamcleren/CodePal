@@ -1,5 +1,9 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
-import { createSessionJumpService, type ExecFileLike } from "./sessionJumpService";
+import { createSessionJumpService, lookupOrcaSessionInDb, type ExecFileLike } from "./sessionJumpService";
 
 function mockExec(
   responder: (file: string, args: readonly string[]) => "ok" | "fail",
@@ -368,5 +372,89 @@ describe("sessionJumpService", () => {
       (c) => c.file === "osascript" && (c.args[1] ?? "").includes(`tell application "Terminal"`),
     );
     expect(osa?.args[1]).toContain("/dev/ttys007");
+  });
+
+  it("activates the Orca worktree and Orca app instead of standalone Codex/Antigravity for Orca-hosted worktree sessions", async () => {
+    const { exec, calls } = mockExec(() => "ok");
+    const service = createSessionJumpService({
+      execFileImpl: exec,
+      pathExists: (p) => p === "/Applications/Orca.app/Contents/Resources/bin/orca",
+      resolveOrcaSession: () => ({
+        orcaSessionId: "f1e3e801-20b1-4d24-9f97-91c59e2eccf5",
+        workspaceId: "repo-1::/Users/dev/CodePal/codepal",
+        workspaceKind: "git-worktree",
+      }),
+    });
+
+    const result = await service.jumpTo({
+      agent: "antigravity",
+      appName: "Antigravity",
+      sessionId: "antigravity:a09c10e2-e0cc-48e0-a22e-0da56bd99729",
+      workspacePath: "/Users/dev/CodePal/codepal",
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "precise" });
+    expect(calls[0]).toEqual({
+      file: "/Applications/Orca.app/Contents/Resources/bin/orca",
+      args: ["worktree", "activate", "--worktree", "id:repo-1::/Users/dev/CodePal/codepal", "--json"],
+    });
+    expect(calls[1]).toEqual({ file: "open", args: ["-a", "Orca"] });
+    expect(calls.some((c) => c.args.includes("Antigravity"))).toBe(false);
+  });
+
+  it("activates Orca app instead of codex:// deep-link for Orca folder/bot sessions", async () => {
+    const { exec, calls } = mockExec(() => "ok");
+    const service = createSessionJumpService({
+      execFileImpl: exec,
+      resolveOrcaSession: () => ({
+        orcaSessionId: "29875ede-4320-4777-adbe-671196196a64",
+        workspaceId: "folder:58efcf67-1ec8-42d4-a4c2-b1732ee2892a",
+        workspaceKind: "folder",
+      }),
+    });
+
+    const result = await service.jumpTo({
+      agent: "codex",
+      appName: "Codex",
+      sessionId: "01a2b02c-92bf-7a51-a905-a70216224ee2",
+      conversationId: "01a2b02c-92bf-7a51-a905-a70216224ee2",
+      fallbackBehavior: "activate_app",
+    });
+
+    expect(result).toEqual({ ok: true, mode: "activate_app" });
+    expect(calls).toEqual([{ file: "open", args: ["-a", "Orca"] }]);
+  });
+
+  it("resolves native thread/session IDs from Orca agent-session-domain.db read-only", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codepal-orca-jump-"));
+    const dbPath = path.join(tmpDir, "agent-session-domain.db");
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      CREATE TABLE agent_session_records (
+        session_id TEXT PRIMARY KEY,
+        record_json TEXT NOT NULL
+      );
+    `);
+    db.prepare("INSERT INTO agent_session_records (session_id, record_json) VALUES (?, ?)").run(
+      "orca-sess-1",
+      JSON.stringify({
+        sessionId: "orca-sess-1",
+        location: { workspaceId: "repo-1::/Users/dev/app", workspaceKind: "git-worktree" },
+        providerHandleChain: [{ handle: { threadId: "01a2b02c-92bf-7a51-a905-a70216224ee2" } }],
+      }),
+    );
+    db.close();
+
+    try {
+      expect(lookupOrcaSessionInDb(dbPath, ["01a2b02c-92bf-7a51-a905-a70216224ee2"])).toEqual({
+        orcaSessionId: "orca-sess-1",
+        workspaceId: "repo-1::/Users/dev/app",
+        workspaceKind: "git-worktree",
+      });
+      expect(lookupOrcaSessionInDb(dbPath, ["non-existent-id"])).toBeNull();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -258,7 +258,7 @@ export type SessionSeedRecord = {
 };
 
 export type GetRecentSessionsOptions = {
-  maxAgeMs: number;
+  maxAgeMs?: number;
   limit: number;
 };
 
@@ -1699,7 +1699,10 @@ export function createHistoryStore(options: { dbPath: string; now?: () => number
 
   function getRecentSessions(opts: GetRecentSessionsOptions): SessionSeedRecord[] {
     assertOpen();
-    const cutoff = now() - opts.maxAgeMs;
+    const cutoff =
+      typeof opts.maxAgeMs === "number" && Number.isFinite(opts.maxAgeMs)
+        ? now() - opts.maxAgeMs
+        : 0;
     const limit = Math.max(1, Math.min(opts.limit, 500));
     const rows = recentSessionsStmt.all(cutoff, limit) as Array<{
       id: string;

@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import type { SessionJumpTarget } from "../../shared/sessionTypes";
 import { normalizeCodexThreadId } from "../../shared/capabilityResolver";
@@ -22,11 +24,18 @@ export type SessionJumpService = {
   jumpTo(target: SessionJumpTarget): Promise<SessionJumpResult>;
 };
 
+export type OrcaSessionLocation = {
+  orcaSessionId: string;
+  workspaceId?: string;
+  workspaceKind?: string;
+};
+
 type SessionJumpServiceDeps = {
   findWindow?: (target: SessionJumpTarget) => Promise<boolean>;
   activateApp?: (appName: string, workspacePath?: string) => Promise<boolean>;
   execFileImpl?: ExecFileLike;
   pathExists?: (targetPath: string) => boolean;
+  resolveOrcaSession?: (target: SessionJumpTarget) => OrcaSessionLocation | null;
 };
 
 const FOLDER_CAPABLE_APPS = new Set([
@@ -424,6 +433,132 @@ function buildDefaultActivateApp(
   };
 }
 
+function collectNativeSessionCandidateIds(target: SessionJumpTarget): string[] {
+  const candidates = new Set<string>();
+  const add = (raw: string | undefined) => {
+    const trimmed = raw?.trim();
+    if (!trimmed) return;
+    candidates.add(trimmed);
+    const stripped = trimmed.replace(/^(?:antigravity|claude|codex|cursor|codebuddy|opencode|gemini):/i, "");
+    if (stripped && stripped !== trimmed) {
+      candidates.add(stripped);
+    }
+    const codexId = normalizeCodexThreadId(trimmed);
+    if (codexId) {
+      candidates.add(codexId);
+    }
+  };
+  add(target.conversationId);
+  add(target.sessionId);
+  return [...candidates];
+}
+
+export function lookupOrcaSessionInDb(
+  dbPath: string,
+  candidateIds: readonly string[],
+): OrcaSessionLocation | null {
+  if (candidateIds.length === 0 || !fs.existsSync(dbPath)) return null;
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true, allowExtension: false });
+    db.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;");
+    const stmt = db.prepare(`
+      SELECT session_id AS orcaSessionId,
+             json_extract(record_json, '$.location.workspaceId') AS workspaceId,
+             json_extract(record_json, '$.location.workspaceKind') AS workspaceKind
+      FROM agent_session_records, json_each(record_json, '$.providerHandleChain') h
+      WHERE json_valid(record_json)
+        AND coalesce(
+          json_extract(h.value, '$.handle.threadId'),
+          json_extract(h.value, '$.handle.sessionId'),
+          json_extract(h.value, '$.handle.nativeId')
+        ) = ?
+      ORDER BY agent_session_records.rowid DESC
+      LIMIT 1
+    `);
+    for (const id of candidateIds) {
+      const row = stmt.get(id) as
+        | { orcaSessionId?: unknown; workspaceId?: unknown; workspaceKind?: unknown }
+        | undefined;
+      if (row && typeof row.orcaSessionId === "string" && row.orcaSessionId.trim()) {
+        return {
+          orcaSessionId: row.orcaSessionId.trim(),
+          ...(typeof row.workspaceId === "string" && row.workspaceId.trim()
+            ? { workspaceId: row.workspaceId.trim() }
+            : {}),
+          ...(typeof row.workspaceKind === "string" && row.workspaceKind.trim()
+            ? { workspaceKind: row.workspaceKind.trim() }
+            : {}),
+        };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // ignore close errors
+    }
+  }
+}
+
+function defaultResolveOrcaSession(target: SessionJumpTarget): OrcaSessionLocation | null {
+  const candidateIds = collectNativeSessionCandidateIds(target);
+  if (candidateIds.length === 0) return null;
+  const dbPath = path.join(os.homedir(), "Library", "Application Support", "Orca", "agent-session-domain.db");
+  return lookupOrcaSessionInDb(dbPath, candidateIds);
+}
+
+function resolveOrcaCliPath(pathExists: (targetPath: string) => boolean): string {
+  const knownPaths = [
+    "/Applications/Orca.app/Contents/Resources/bin/orca",
+    "/opt/homebrew/bin/orca",
+    "/usr/local/bin/orca",
+  ];
+  for (const candidate of knownPaths) {
+    if (pathExists(candidate)) return candidate;
+  }
+  return "orca";
+}
+
+async function jumpToOrcaSession(
+  location: OrcaSessionLocation,
+  exec: ExecFileLike,
+  pathExists: (targetPath: string) => boolean,
+): Promise<SessionJumpResult | null> {
+  const workspaceId = location.workspaceId?.trim();
+  const isGitWorktree =
+    Boolean(workspaceId) &&
+    !workspaceId!.startsWith("folder:") &&
+    (location.workspaceKind === "git-worktree" || workspaceId!.includes("::"));
+
+  if (isGitWorktree && workspaceId) {
+    const orcaBin = resolveOrcaCliPath(pathExists);
+    const activatedWorktree = await execQuiet(exec, orcaBin, [
+      "worktree",
+      "activate",
+      "--worktree",
+      `id:${workspaceId}`,
+      "--json",
+    ]);
+    const openedApp = await execQuiet(exec, "open", ["-a", "Orca"]);
+    if (activatedWorktree && openedApp) {
+      return { ok: true, mode: "precise" };
+    }
+    if (openedApp || activatedWorktree) {
+      return { ok: true, mode: "activate_app" };
+    }
+    return null;
+  }
+
+  if (await execQuiet(exec, "open", ["-a", "Orca"])) {
+    return { ok: true, mode: "activate_app" };
+  }
+  return null;
+}
+
 export function createSessionJumpService(
   deps: SessionJumpServiceDeps = {},
 ): SessionJumpService {
@@ -431,9 +566,18 @@ export function createSessionJumpService(
   const pathExists = deps.pathExists ?? ((targetPath: string) => fs.existsSync(targetPath));
   const findWindow = deps.findWindow ?? buildDefaultFindWindow(exec);
   const activateApp = deps.activateApp ?? buildDefaultActivateApp(exec, pathExists);
+  const resolveOrcaSession = deps.resolveOrcaSession ?? defaultResolveOrcaSession;
 
   return {
     async jumpTo(target: SessionJumpTarget): Promise<SessionJumpResult> {
+      const orcaLocation = resolveOrcaSession(target);
+      if (orcaLocation) {
+        const orcaResult = await jumpToOrcaSession(orcaLocation, exec, pathExists);
+        if (orcaResult) {
+          return orcaResult;
+        }
+      }
+
       if (await findWindow(target)) {
         return { ok: true, mode: "precise" };
       }

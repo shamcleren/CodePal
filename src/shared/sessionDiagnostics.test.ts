@@ -74,6 +74,53 @@ describe("sessionDiagnostics", () => {
     expect(diags.find((d) => d.kind === "cache_drop")?.percent).toBe(10);
   });
 
+  it("flags session_bloat when cumulative cached input tokens snowball", () => {
+    const activeWarning = diagnoseSession(
+      { id: "s-warn", status: "running", activityItems: [] },
+      {
+        agent: "codex",
+        sessionId: "s-warn",
+        updatedAt: Date.now(),
+        sources: ["session-derived"],
+        completeness: "full",
+        tokens: { input: 2_000_000, cachedInput: 150_000_000, output: 300_000 },
+      },
+    );
+    expect(activeWarning).toEqual([
+      { kind: "session_bloat", severity: "warning", cachedInputTokens: 150_000_000 },
+    ]);
+
+    const activeCritical = diagnoseSession(
+      { id: "s-crit", status: "running", activityItems: [] },
+      {
+        agent: "codex",
+        sessionId: "s-crit",
+        updatedAt: Date.now(),
+        sources: ["session-derived"],
+        completeness: "full",
+        tokens: { input: 10_000_000, cachedInput: 500_000_000, output: 1_000_000 },
+      },
+    );
+    expect(activeCritical).toEqual([
+      { kind: "session_bloat", severity: "critical", cachedInputTokens: 500_000_000 },
+    ]);
+
+    const completedBloat = diagnoseSession(
+      { id: "s-done", status: "completed", activityItems: [] },
+      {
+        agent: "codex",
+        sessionId: "s-done",
+        updatedAt: Date.now(),
+        sources: ["session-derived"],
+        completeness: "full",
+        tokens: { input: 10_000_000, cachedInput: 500_000_000, output: 1_000_000 },
+      },
+    );
+    expect(completedBloat).toEqual([
+      { kind: "session_bloat", severity: "warning", cachedInputTokens: 500_000_000 },
+    ]);
+  });
+
   it("computes USD saved by prompt caching from model pricing", () => {
     const savings = computeCacheSavingsUsd(
       [{ agent: "claude", model: "claude-sonnet-4-6", cacheReadTokens: 2_000_000 }],

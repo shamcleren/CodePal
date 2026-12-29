@@ -9,6 +9,7 @@ import {
 } from "../../shared/appSettings";
 import { redactSensitiveText } from "../../shared/handoffPack";
 import { isUnknownProjectPath, projectDisplayName } from "../../shared/projectAttribution";
+import { detectToolThrash } from "../../shared/sessionDiagnostics";
 import type { ActivityItem, SessionRecord } from "../../shared/sessionTypes";
 import type { AnalysisGeneration } from "../history/sessionActivityAnalysis";
 
@@ -16,6 +17,136 @@ const MAX_OTLP_FIELD_CHARS = 65_536;
 const DEFAULT_DEBOUNCE_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 const MAX_SPANS_PER_REQUEST = 200;
+const OTLP_EXPORT_SCHEMA_VERSION = 3;
+const TURN_CACHE_AUDIT_MIN_TOKENS = 20_000;
+const TURN_LOW_CACHE_HIT_RATIO = 0.25;
+const TURN_COST_SPIKE_USD = 1.0;
+const SESSION_BLOAT_CACHED_TOKENS = 100_000_000;
+const PRE_TURN_WINDOW_MS = 5 * 60 * 1000;
+const GENERATION_GAP_SPLIT_MS = 30 * 60 * 1000;
+const ACTIVE_GAP_CAP_MS = 5 * 60 * 1000;
+
+function sanitizeLangfuseEnvironment(tool: string): string {
+  const cleaned = tool
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  if (!cleaned || cleaned.startsWith("langfuse")) return "codepal";
+  return cleaned;
+}
+
+type TurnDiagnosticsSummary = {
+  tags: string[];
+  level: "DEFAULT" | "WARNING" | "ERROR";
+  statusMessage?: string;
+  toolErrorCount: number;
+  turnCostUsd: number;
+  cacheHitRatio: number | null;
+  cumulativeCachedTokens: number;
+};
+
+function computeTurnDiagnostics(
+  turn: TurnBucket,
+  toolSpans: PairedToolSpan[],
+  rootHasError: boolean,
+  cumulativeCachedTokensBefore: number,
+): TurnDiagnosticsSummary {
+  const diagTags: string[] = [];
+  const reasons: string[] = [];
+  let level: "DEFAULT" | "WARNING" | "ERROR" = "DEFAULT";
+
+  const toolErrorCount = toolSpans.filter((t) => t.isError).length;
+  const thrash = detectToolThrash(turn.toolItems);
+  if (thrash) {
+    diagTags.push("diag:tool_thrash");
+    reasons.push(`Tool thrash (${thrash.toolName} x${thrash.errorCount})`);
+    level = "ERROR";
+  } else if (toolErrorCount > 0) {
+    diagTags.push("diag:tool_error");
+    reasons.push(`${toolErrorCount} tool error${toolErrorCount > 1 ? "s" : ""}`);
+    level = "WARNING";
+  }
+
+  if (rootHasError) {
+    diagTags.push("diag:turn_error");
+    const errText = shortLine(turn.errorItems[0]?.body, 100);
+    reasons.push(errText ? `Turn error: ${errText}` : "Turn ended with error");
+    level = "ERROR";
+  }
+
+  let inputTokens = 0;
+  let cacheReadTokens = 0;
+  let turnCostUsd = 0;
+  for (const gen of turn.generations) {
+    inputTokens += Math.max(0, gen.inputTokens);
+    cacheReadTokens += Math.max(0, gen.cacheReadTokens);
+    if (gen.cost !== null && Number.isFinite(gen.cost) && gen.cost > 0) {
+      turnCostUsd += gen.cost;
+    }
+  }
+
+  const cumulativeCachedTokens = cumulativeCachedTokensBefore + cacheReadTokens;
+  const cacheDenom = inputTokens + cacheReadTokens;
+  const cacheHitRatio = cacheDenom > 0 ? cacheReadTokens / cacheDenom : null;
+  // Skip turn 0 cold-start where prompt cache cannot exist yet.
+  if (
+    turn.index > 0 &&
+    cacheDenom >= TURN_CACHE_AUDIT_MIN_TOKENS &&
+    cacheHitRatio !== null &&
+    cacheHitRatio < TURN_LOW_CACHE_HIT_RATIO
+  ) {
+    diagTags.push("diag:cache_drop");
+    reasons.push(`Cache hit dropped to ${Math.round(cacheHitRatio * 100)}%`);
+    if (level === "DEFAULT") level = "WARNING";
+  }
+
+  if (turnCostUsd >= TURN_COST_SPIKE_USD) {
+    diagTags.push("diag:cost_spike");
+    reasons.push(`Turn cost $${turnCostUsd.toFixed(2)}`);
+    if (level === "DEFAULT") level = "WARNING";
+  }
+
+  if (turn.generations.length > 0 && cumulativeCachedTokens >= SESSION_BLOAT_CACHED_TOKENS) {
+    diagTags.push("diag:session_bloat");
+    const millions = Math.round(cumulativeCachedTokens / 1_000_000);
+    reasons.push(`Session snowball (${millions}M cumulative cached tokens)`);
+    if (level === "DEFAULT") level = "WARNING";
+  }
+
+  return {
+    tags: diagTags,
+    level,
+    ...(reasons.length > 0 ? { statusMessage: reasons.join(" · ") } : {}),
+    toolErrorCount,
+    turnCostUsd,
+    cacheHitRatio,
+    cumulativeCachedTokens,
+  };
+}
+
+function computeTurnActiveMs(turn: TurnBucket, toolSpans: PairedToolSpan[]): number {
+  const timestamps: number[] = [];
+  for (const m of turn.userMessages) timestamps.push(m.timestamp);
+  for (const m of turn.assistantMessages) timestamps.push(m.timestamp);
+  for (const e of turn.errorItems) timestamps.push(e.timestamp);
+  for (const t of toolSpans) {
+    timestamps.push(t.startMs);
+    timestamps.push(t.endMs);
+  }
+  for (const g of turn.generations) timestamps.push(g.timestamp);
+  if (timestamps.length <= 1) {
+    return Math.max(0, turn.endMs - turn.startMs);
+  }
+  timestamps.sort((a, b) => a - b);
+  let activeMs = 0;
+  for (let i = 1; i < timestamps.length; i += 1) {
+    const gap = Math.max(0, timestamps[i] - timestamps[i - 1]);
+    activeMs += Math.min(gap, ACTIVE_GAP_CAP_MS);
+  }
+  return activeMs;
+}
 
 export type OtlpExportSessionMeta = {
   id: string;
@@ -229,6 +360,46 @@ export function mergeSessionExportBundle(
   };
 }
 
+function isSubstantiveTurnItem(item: ActivityItem): boolean {
+  if (item.kind === "message" && (item.source === "user" || item.source === "assistant")) return true;
+  if (item.kind === "tool") return true;
+  if (item.meta?.subagent && typeof item.meta.subagent === "object") return true;
+  if (item.tone === "error") return true;
+  return false;
+}
+
+function clusterGenerationsIntoBuckets(
+  prefix: string,
+  gens: readonly AnalysisGeneration[],
+): TurnBucket[] {
+  if (gens.length === 0) return [];
+  const sorted = [...gens].sort((a, b) => a.timestamp - b.timestamp);
+  const clustered: TurnBucket[] = [];
+  let active: TurnBucket | null = null;
+  for (const gen of sorted) {
+    if (!active || gen.timestamp - active.endMs > GENERATION_GAP_SPLIT_MS) {
+      active = {
+        index: 0,
+        turnKey: `${prefix}:${gen.timestamp}`,
+        startMs: gen.timestamp,
+        endMs: gen.timestamp,
+        userMessages: [],
+        assistantMessages: [],
+        toolItems: [],
+        subagentItems: [],
+        errorItems: [],
+        generations: [],
+        itemIds: [],
+      };
+      clustered.push(active);
+    }
+    active.generations.push(gen);
+    active.startMs = Math.min(active.startMs, gen.timestamp);
+    active.endMs = Math.max(active.endMs, gen.timestamp);
+  }
+  return clustered;
+}
+
 function segmentIntoTurns(
   session: OtlpExportSessionMeta,
   items: readonly ActivityItem[],
@@ -258,9 +429,14 @@ function segmentIntoTurns(
   };
 
   for (const item of items) {
+    const substantive = isSubstantiveTurnItem(item);
     const isUser = item.kind === "message" && item.source === "user" && Boolean((item.body || item.title).trim());
     if (isUser) {
       startBucket(item.id, item.timestamp);
+    } else if (!substantive) {
+      // Passive system/heartbeat notes ("Working", "Auto-inferred: success") must not
+      // create empty turns or stretch an earlier turn across overnight idle gaps.
+      continue;
     } else if (!current) {
       startBucket(item.id, item.timestamp);
     }
@@ -284,35 +460,70 @@ function segmentIntoTurns(
   }
 
   if (buckets.length === 0 && generations.length > 0) {
-    const firstTs = generations[0].timestamp;
-    startBucket(`gen-${firstTs}`, firstTs);
+    const synthetic = clusterGenerationsIntoBuckets("gen", generations);
+    return synthetic.map((b, i) => ({ ...b, index: i }));
   }
 
   if (buckets.length === 0) {
     return [];
   }
 
-  // Assign each generation row to its matching turn by timestamp.
-  for (const gen of generations) {
-    let target = buckets[0];
+  // Assign each generation row to its matching turn by timestamp without letting
+  // truncated pre-window history or post-idle detached calls stretch real turns.
+  const preWindowGens: AnalysisGeneration[] = [];
+  const detachedByAfterBucket = new Map<number, AnalysisGeneration[]>();
+  const sortedGens = [...generations].sort((a, b) => a.timestamp - b.timestamp);
+
+  for (const gen of sortedGens) {
+    if (gen.timestamp < buckets[0].startMs - PRE_TURN_WINDOW_MS) {
+      preWindowGens.push(gen);
+      continue;
+    }
+
+    let targetIndex = 0;
     for (let i = 0; i < buckets.length; i += 1) {
       const candidate = buckets[i];
       const next = buckets[i + 1];
       if (gen.timestamp >= candidate.startMs - 2_000 && (!next || gen.timestamp < next.startMs)) {
-        target = candidate;
+        targetIndex = i;
         break;
       }
       if (gen.timestamp >= candidate.startMs) {
-        target = candidate;
+        targetIndex = i;
       }
     }
+
+    const target = buckets[targetIndex];
+    if (gen.timestamp > target.endMs + GENERATION_GAP_SPLIT_MS) {
+      const list = detachedByAfterBucket.get(targetIndex) ?? [];
+      list.push(gen);
+      detachedByAfterBucket.set(targetIndex, list);
+      continue;
+    }
+
     target.generations.push(gen);
     target.startMs = Math.min(target.startMs, gen.timestamp);
     target.endMs = Math.max(target.endMs, gen.timestamp);
   }
 
-  // Ensure every bucket has at least a 1ms span range and falls back gracefully if empty.
-  for (const bucket of buckets) {
+  const finalBuckets: TurnBucket[] = [];
+  for (const pre of clusterGenerationsIntoBuckets("pre", preWindowGens)) {
+    finalBuckets.push(pre);
+  }
+  for (let i = 0; i < buckets.length; i += 1) {
+    finalBuckets.push(buckets[i]);
+    const detached = detachedByAfterBucket.get(i);
+    if (detached && detached.length > 0) {
+      for (const extra of clusterGenerationsIntoBuckets(`cont-${i}`, detached)) {
+        finalBuckets.push(extra);
+      }
+    }
+  }
+
+  // Ensure every bucket has a sequential index and a valid span range.
+  for (let i = 0; i < finalBuckets.length; i += 1) {
+    const bucket = finalBuckets[i];
+    bucket.index = i;
     if (bucket.endMs < bucket.startMs) {
       bucket.endMs = bucket.startMs;
     }
@@ -322,7 +533,7 @@ function segmentIntoTurns(
     }
   }
 
-  return buckets;
+  return finalBuckets;
 }
 
 type PairedToolSpan = {
@@ -415,10 +626,12 @@ export function buildSessionOtlpTurnBatches(
         ? projectDisplayName(validProjectPath)
         : undefined;
 
-  const tags = ["codepal", session.tool.trim().toLowerCase()];
-  if (projectName) tags.push(projectName);
+  const baseTags = ["codepal", session.tool.trim().toLowerCase()];
+  if (projectName) baseTags.push(projectName);
+  const langfuseEnv = sanitizeLangfuseEnvironment(session.tool);
 
   const batches: OtlpExportTurnBatch[] = [];
+  let cumulativeCachedTokens = 0;
 
   for (const turn of turns) {
     const traceId = deterministicTraceId(`${session.id}:${turn.turnKey}`);
@@ -442,18 +655,48 @@ export function buildSessionOtlpTurnBatches(
       .filter(Boolean)
       .join(" ");
 
+    const toolSpans = pairTurnToolItems(turn.toolItems);
+    const rootHasError = turn.errorItems.length > 0 && !assistantOutput;
+    const turnDiag = computeTurnDiagnostics(turn, toolSpans, rootHasError, cumulativeCachedTokens);
+    cumulativeCachedTokens = turnDiag.cumulativeCachedTokens;
+    const tags = [...baseTags, ...turnDiag.tags];
+    const wallMs = Math.max(0, turn.endMs - turn.startMs);
+    const activeMs = computeTurnActiveMs(turn, toolSpans);
+
     const rootAttrs: OtlpKeyValue[] = [
       strKv("langfuse.session.id", session.id),
+      strKv("langfuse.environment", langfuseEnv),
       strKv("langfuse.trace.name", traceName),
       strArrayKv("langfuse.trace.tags", tags),
       strKv("langfuse.observation.type", "agent"),
+      strKv("langfuse.observation.level", turnDiag.level),
       strKv("codepal.agent", session.tool),
       strKv("codepal.session.status", session.status),
       intKv("codepal.turn.index", turn.index + 1),
+      intKv("codepal.turn.wall_ms", wallMs),
+      intKv("codepal.turn.active_ms", activeMs),
     ];
+    if (turnDiag.statusMessage) {
+      rootAttrs.push(strKv("langfuse.observation.status_message", turnDiag.statusMessage));
+    }
+    if (turnDiag.tags.length > 0) {
+      rootAttrs.push(strArrayKv("codepal.diagnostics", turnDiag.tags));
+    }
+    if (turnDiag.toolErrorCount > 0) {
+      rootAttrs.push(intKv("codepal.turn.tool_errors", turnDiag.toolErrorCount));
+    }
+    if (turnDiag.cacheHitRatio !== null) {
+      rootAttrs.push(intKv("codepal.turn.cache_hit_pct", Math.round(turnDiag.cacheHitRatio * 100)));
+    }
+    if (turnDiag.cumulativeCachedTokens > 0) {
+      rootAttrs.push(intKv("codepal.session.cumulative_cache_tokens", turnDiag.cumulativeCachedTokens));
+    }
     if (projectName) rootAttrs.push(strKv("codepal.project.name", projectName));
     if (validProjectPath) rootAttrs.push(strKv("codepal.project.path", validProjectPath));
-    if (session.model) rootAttrs.push(strKv("gen_ai.request.model", session.model));
+    if (session.model) {
+      rootAttrs.push(strKv("gen_ai.request.model", session.model));
+      rootAttrs.push(strKv("langfuse.observation.model.name", session.model));
+    }
 
     if (userInput) {
       const cleanedInput = clipField(userInput, redact);
@@ -467,7 +710,6 @@ export function buildSessionOtlpTurnBatches(
     }
 
     const spans: OtlpExportSpan[] = [];
-    const rootHasError = turn.errorItems.length > 0 && !assistantOutput;
     spans.push({
       traceId,
       spanId: rootSpanId,
@@ -480,15 +722,18 @@ export function buildSessionOtlpTurnBatches(
     });
 
     // 1. Paired tool call spans
-    const toolSpans = pairTurnToolItems(turn.toolItems);
     for (let i = 0; i < toolSpans.length; i += 1) {
       const tool = toolSpans[i];
       const toolAttrs: OtlpKeyValue[] = [
         strKv("langfuse.session.id", session.id),
+        strKv("langfuse.environment", langfuseEnv),
+        strArrayKv("langfuse.trace.tags", tags),
         strKv("langfuse.observation.type", "tool"),
+        strKv("langfuse.observation.level", tool.isError ? "ERROR" : "DEFAULT"),
         strKv("gen_ai.tool.name", tool.name),
         strKv("codepal.agent", session.tool),
       ];
+      if (projectName) toolAttrs.push(strKv("codepal.project.name", projectName));
       if (tool.input) {
         toolAttrs.push(strKv("langfuse.observation.input", clipField(tool.input, redact)));
       }
@@ -527,11 +772,18 @@ export function buildSessionOtlpTurnBatches(
 
       const subAttrs: OtlpKeyValue[] = [
         strKv("langfuse.session.id", session.id),
+        strKv("langfuse.environment", langfuseEnv),
+        strArrayKv("langfuse.trace.tags", tags),
         strKv("langfuse.observation.type", "agent"),
+        strKv("langfuse.observation.level", subStatus === "error" ? "ERROR" : "DEFAULT"),
         strKv("codepal.subagent.role", role),
         strKv("codepal.agent", session.tool),
       ];
-      if (subModel) subAttrs.push(strKv("gen_ai.request.model", subModel));
+      if (projectName) subAttrs.push(strKv("codepal.project.name", projectName));
+      if (subModel) {
+        subAttrs.push(strKv("gen_ai.request.model", subModel));
+        subAttrs.push(strKv("langfuse.observation.model.name", subModel));
+      }
       if (subToolCalls !== undefined) subAttrs.push(intKv("codepal.subagent.tool_calls", subToolCalls));
       if (subPrompt) subAttrs.push(strKv("langfuse.observation.input", clipField(subPrompt, redact)));
       if (subResult) subAttrs.push(strKv("langfuse.observation.output", clipField(subResult, redact)));
@@ -570,7 +822,10 @@ export function buildSessionOtlpTurnBatches(
 
       const genAttrs: OtlpKeyValue[] = [
         strKv("langfuse.session.id", session.id),
+        strKv("langfuse.environment", langfuseEnv),
+        strArrayKv("langfuse.trace.tags", tags),
         strKv("langfuse.observation.type", "generation"),
+        strKv("langfuse.observation.model.name", model),
         strKv("gen_ai.system", provider),
         strKv("gen_ai.provider.name", provider),
         strKv("gen_ai.request.model", model),
@@ -580,6 +835,7 @@ export function buildSessionOtlpTurnBatches(
         strKv("langfuse.observation.usage_details", JSON.stringify(usageDetails)),
         strKv("codepal.agent", session.tool),
       ];
+      if (projectName) genAttrs.push(strKv("codepal.project.name", projectName));
       if (gen.cost !== null && Number.isFinite(gen.cost) && gen.cost >= 0) {
         genAttrs.push(
           strKv(
@@ -609,6 +865,7 @@ export function buildSessionOtlpTurnBatches(
 
     const fingerprint = sha256Hex(
       JSON.stringify({
+        schemaVersion: OTLP_EXPORT_SCHEMA_VERSION,
         turnKey: turn.turnKey,
         itemCount: turn.itemIds.length,
         lastItemId: turn.itemIds[turn.itemIds.length - 1] ?? "",
@@ -621,6 +878,7 @@ export function buildSessionOtlpTurnBatches(
           (sum, g) => sum + g.inputTokens + g.outputTokens + g.cacheReadTokens + g.cacheCreationTokens,
           0,
         ),
+        diagTags: turnDiag.tags,
         redact,
       }),
     ).slice(0, 16);

@@ -145,11 +145,216 @@ describe("otlpExporter", () => {
     expect(gen?.attributes.find((a) => a.key === "langfuse.observation.type")?.value).toEqual({
       stringValue: "generation",
     });
+    expect(gen?.attributes.find((a) => a.key === "langfuse.environment")?.value).toEqual({
+      stringValue: "antigravity",
+    });
+    expect(gen?.attributes.find((a) => a.key === "langfuse.observation.model.name")?.value).toEqual({
+      stringValue: "gemini-4-neon",
+    });
     expect(gen?.attributes.find((a) => a.key === "gen_ai.usage.input_tokens")?.value).toEqual({
       intValue: "5200",
     });
     expect(gen?.attributes.find((a) => a.key === "gen_ai.usage.output_tokens")?.value).toEqual({
       intValue: "350",
+    });
+  });
+
+  it("skips cold-start turn 0 for cache_drop, flags mid-session cache_drop/tool_thrash/cost_spike/session_bloat, and ignores passive system notes for turn duration", () => {
+    const t0 = 1_700_000_000_000;
+    const bundle: OtlpExportSessionBundle = {
+      session: {
+        id: "codex:thrash-1",
+        tool: "codex",
+        status: "running",
+        title: "Debug flaky build",
+        model: "gpt-6.3",
+        projectPath: "/Users/dev/CodePal",
+        projectName: "CodePal",
+        startedAt: t0,
+        updatedAt: t0 + 86_400_000,
+      },
+      items: [
+        // Turn 0: cold start (0% cache should NOT trigger diag:cache_drop)
+        {
+          id: "u0",
+          kind: "message",
+          source: "user",
+          title: "User",
+          body: "Inspect repo",
+          timestamp: t0 + 1_000,
+        },
+        {
+          id: "a0",
+          kind: "message",
+          source: "assistant",
+          title: "Assistant",
+          body: "Inspected repo.",
+          timestamp: t0 + 5_000,
+        },
+        // Passive watcher heartbeat arriving 10 hours later must NOT stretch Turn 0!
+        {
+          id: "note-heartbeat",
+          kind: "note",
+          source: "system",
+          title: "Working",
+          body: "Working",
+          timestamp: t0 + 36_000_000,
+        },
+        // Turn 1: mid-session cache drop + tool thrash + cost spike + session bloat
+        {
+          id: "u1",
+          kind: "message",
+          source: "user",
+          title: "User",
+          body: "Fix build",
+          timestamp: t0 + 36_010_000,
+        },
+        {
+          id: "t1",
+          kind: "tool",
+          source: "tool",
+          toolName: "run_command",
+          toolPhase: "result",
+          tone: "error",
+          title: "run_command",
+          body: "Command exited with code 1",
+          timestamp: t0 + 36_012_000,
+        },
+        {
+          id: "t2",
+          kind: "tool",
+          source: "tool",
+          toolName: "run_command",
+          toolPhase: "result",
+          tone: "error",
+          title: "run_command",
+          body: "Command exited with code 1",
+          timestamp: t0 + 36_013_000,
+        },
+        {
+          id: "t3",
+          kind: "tool",
+          source: "tool",
+          toolName: "run_command",
+          toolPhase: "result",
+          tone: "error",
+          title: "run_command",
+          body: "Command exited with code 1",
+          timestamp: t0 + 36_014_000,
+        },
+      ],
+      generations: [
+        // Pre-window generation 2 hours earlier -> must be isolated into its own bucket
+        {
+          timestamp: t0 - 7_200_000,
+          model: "gpt-6.3",
+          inputTokens: 5_000,
+          outputTokens: 500,
+          cacheReadTokens: 100_000_000,
+          cacheCreationTokens: 0,
+          cost: 0.4,
+        },
+        // Turn 0 cold start generation
+        {
+          timestamp: t0 + 3_000,
+          model: "gpt-6.3",
+          inputTokens: 30_000,
+          outputTokens: 400,
+          cacheReadTokens: 0,
+          cacheCreationTokens: 0,
+          cost: 0.2,
+        },
+        // Turn 1 mid-session generation with low cache + high cost + cumulative bloat
+        {
+          timestamp: t0 + 36_015_000,
+          model: "gpt-6.3",
+          inputTokens: 25_000,
+          outputTokens: 1_200,
+          cacheReadTokens: 1_000,
+          cacheCreationTokens: 0,
+          cost: 1.45,
+        },
+      ],
+    };
+
+    const batches = buildSessionOtlpTurnBatches(bundle);
+    // 3 buckets: pre-window generation + Turn 0 + Turn 1
+    expect(batches).toHaveLength(3);
+
+    // Pre-window bucket is index 0 -> no cache_drop, has session_bloat (100M cached)
+    const preRoot = batches[0].spans[0];
+    expect(preRoot.attributes.find((a) => a.key === "codepal.diagnostics")?.value).toEqual({
+      arrayValue: { values: [{ stringValue: "diag:session_bloat" }] },
+    });
+
+    // Turn 0 (index 1 in finalBuckets) duration must be 4_000ms (NOT 36_000_000ms from passive note!)
+    const turn0Root = batches[1].spans[0];
+    expect(turn0Root.attributes.find((a) => a.key === "codepal.turn.wall_ms")?.value).toEqual({
+      intValue: "4000",
+    });
+
+    // Turn 1 has tool_thrash + turn_error + cache_drop + cost_spike + session_bloat
+    const root = batches[2].spans[0];
+    const rootAttr = (key: string) => root.attributes.find((a) => a.key === key)?.value;
+
+    expect(rootAttr("langfuse.environment")).toEqual({ stringValue: "codex" });
+    expect(rootAttr("langfuse.observation.level")).toEqual({ stringValue: "ERROR" });
+    expect(rootAttr("codepal.diagnostics")).toEqual({
+      arrayValue: {
+        values: [
+          { stringValue: "diag:tool_thrash" },
+          { stringValue: "diag:turn_error" },
+          { stringValue: "diag:cache_drop" },
+          { stringValue: "diag:cost_spike" },
+          { stringValue: "diag:session_bloat" },
+        ],
+      },
+    });
+    expect(rootAttr("langfuse.observation.status_message")).toEqual({
+      stringValue: expect.stringContaining("Cache hit dropped to 4%"),
+    });
+
+    const failedTool = batches[2].spans.find((s) => s.name === "tool:run_command");
+    expect(failedTool?.attributes.find((a) => a.key === "langfuse.observation.level")?.value).toEqual({
+      stringValue: "ERROR",
+    });
+  });
+
+  it("does not trigger cache_drop on turn 0 cold start", () => {
+    const t0 = 1_700_000_000_000;
+    const bundle: OtlpExportSessionBundle = {
+      session: {
+        id: "antigravity:cold-1",
+        tool: "antigravity",
+        status: "completed",
+        title: "Fresh task",
+        model: "gemini-4-neon",
+        startedAt: t0,
+        updatedAt: t0 + 5_000,
+      },
+      items: [
+        { id: "u0", kind: "message", source: "user", title: "User", body: "Hello", timestamp: t0 + 1_000 },
+        { id: "a0", kind: "message", source: "assistant", title: "Assistant", body: "Hi", timestamp: t0 + 4_000 },
+      ],
+      generations: [
+        {
+          timestamp: t0 + 2_000,
+          model: "gemini-4-neon",
+          inputTokens: 40_000,
+          outputTokens: 300,
+          cacheReadTokens: 0,
+          cacheCreationTokens: 0,
+          cost: 0.15,
+        },
+      ],
+    };
+
+    const batches = buildSessionOtlpTurnBatches(bundle);
+    expect(batches).toHaveLength(1);
+    const root = batches[0].spans[0];
+    expect(root.attributes.find((a) => a.key === "codepal.diagnostics")).toBeUndefined();
+    expect(root.attributes.find((a) => a.key === "langfuse.observation.level")?.value).toEqual({
+      stringValue: "DEFAULT",
     });
   });
 

@@ -2,7 +2,7 @@ import type { SessionAttentionReason } from "../shared/sessionAttention";
 import type { SessionRecord } from "../shared/sessionTypes";
 import { formatSessionDuration } from "../shared/sessionTiming";
 import type { createI18nValue } from "./i18n";
-import { formatUsageCost } from "./usageFormat";
+import { formatUsageCost, formatUsageTokens } from "./usageFormat";
 
 export function describeAttention(
   reason: SessionAttentionReason,
@@ -46,6 +46,13 @@ export function describeAttention(
       return {
         reason: t("diag.costSpike", { cost: formatUsageCost(reason.costUsd ?? 0, { currency: "USD", locale }) }),
         action: t("tray.attention.action.cost"),
+      };
+    case "session_bloat":
+      return {
+        reason: t("tray.attention.reason.sessionBloat", {
+          tokens: formatUsageTokens(reason.cachedInputTokens ?? 0, locale),
+        }),
+        action: t("tray.attention.action.sessionBloat"),
       };
   }
 }
